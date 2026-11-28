@@ -35,12 +35,36 @@ jobs:
       - name: Test
         run: npm test
 
-      - name: Render budgets without competing test processes
-        run: npm run test:performance
-
       # The client bundle is generated, not committed — make sure it still builds.
       - name: Build client
         run: npm run build:client
+
+  performance:
+    runs-on: tyc-linux
+    strategy:
+      fail-fast: false
+      matrix:
+        node: ['24', '26']
+    name: performance (Node ${{ matrix.node }})
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
+        with:
+          node-version: ${{ matrix.node }}
+          cache: npm
+      - run: npm ci
+      - name: Benchmark runtime
+        run: |
+          node --input-type=module <<'JS'
+          import os from 'node:os';
+          console.log({
+            node: process.version,
+            cpu: os.cpus()[0]?.model,
+            cpus: os.availableParallelism(),
+          });
+          JS
+      - name: Render budgets without competing test processes
+        run: npm run test:performance
 
   # Real-server browser checks use isolated config and disable outputs.
   e2e:
@@ -129,7 +153,7 @@ jobs:
   # this one skipped, and a skipped required check counts as passed.
   gate:
     if: always()
-    needs: [check, e2e, python, audit]
+    needs: [check, performance, e2e, python, audit]
     runs-on: ubuntu-latest
     steps:
       - name: Every job succeeded

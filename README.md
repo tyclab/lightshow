@@ -2582,9 +2582,10 @@ install its Chromium with `npx playwright install chromium` when needed.
 uses the TypeScript 6 API compatibility package: TypeScript 7.0 has no compiler
 API, and the compatibility package's dependency also exports a `tsc` command.
 
-`npm run check` and both Node CI jobs run performance tests separately from the
-parallel correctness tests. The 3,000-unit render budget includes DDP, OpenRGB and
-Hue capabilities, real output guards, synthetic audio/picture inputs and assertions
+`npm run check` runs performance tests after the correctness tests. CI runs both
+supported Node versions' performance checks on the same self-hosted runner,
+separately from the hosted correctness jobs. The 3,000-unit render budget includes
+DDP, OpenRGB and Hue capabilities, real output guards, synthetic audio/picture inputs and assertions
 that rendered RGB bytes become visible. It includes first frames and averages all
 batches rather than selecting the cheapest. The preset CPU regression target is
 8 ms, scaled by a fixed arithmetic calibration on slower machines. An average CPU
