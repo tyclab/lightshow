@@ -2578,6 +2578,10 @@ are in `public-src/`; generated `public/app.bundle.js` and chunks are not
 committed. Playwright uses a temporary server/config with output disabled;
 install its Chromium with `npx playwright install chromium` when needed.
 
+`npm run typecheck` invokes TypeScript 7's native compiler explicitly. ESLint
+uses the TypeScript 6 API compatibility package: TypeScript 7.0 has no compiler
+API, and the compatibility package's dependency also exports a `tsc` command.
+
 `npm run check` and both Node CI jobs run performance tests separately from the
 parallel correctness tests. The 3,000-unit render budget includes DDP, OpenRGB and
 Hue capabilities, real output guards, synthetic audio/picture inputs and assertions
