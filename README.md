@@ -2590,6 +2590,18 @@ batches rather than selecting the cheapest. The preset CPU regression target is
 8 ms, scaled by a fixed arithmetic calibration on slower machines. An average CPU
 target does not certify individual frame deadlines or every legal parameter setting.
 
+The separate **Render calibration pilot** workflow measures why that arithmetic
+calibration sometimes disagrees with cold rendering cost. It runs a fixed source
+reference (`4290d513`), unchanged candidate, reference, candidate with 30% extra
+CPU, and reference in five fresh serial processes on each of Node 24 and 26.
+The extra CPU is spent after every measured batch and included in its CPU mean;
+wall times continue to describe rendering itself. All 92 rows and 374 batches
+are retained, including first frames. Artifacts contain base and added CPU,
+wall times, arithmetic readings, source hashes and machine details.
+This pilot collects measurements; its success is not a regression verdict and
+does not replace or loosen the production gate. Read the unchanged-control
+spread before choosing a workload calibration or regression tolerance.
+
 For a longer trace, run `node scripts/bench-effects-runtime.js --seconds=32`
 (`--all` includes every spatial preset). It reports every frame, the first second
 and later frames separately, with p50/p95/p99, maximum time and counts exceeding
