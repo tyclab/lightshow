@@ -7,6 +7,7 @@ import { resolve, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { assertBudgetVerdicts, compareMeasurements, MEASUREMENT_FLAGS, relativeLimit, PROFILE, REFERENCE_COMMIT, summarize,
   validateMeasurement, workerReceipt } from './render-budget.js';
+import { createPairedPlan, pairedVerdicts } from './render-budget-paired.js';
 
 function git(directory, ...args) {
   return execFileSync('git', ['-C', directory, ...args], { encoding: 'utf8' }).trim();
@@ -112,6 +113,43 @@ export function runBudget(candidate, reference, destination, qualification = fal
     if (qualification) {
       assertCleanRuntime(candidate);
       assertCleanRuntime(reference);
+    }
+  } catch (error) {
+    report.error = error.message;
+    throw error;
+  } finally {
+    report.finishedMs = performance.now();
+    report.elapsedMs = report.finishedMs - report.startedMs;
+    writeFileSync(join(destination, 'report.json'), JSON.stringify(report, null, 2) + '\n');
+  }
+  assertBudgetVerdicts(report.verdicts, qualification);
+  return report;
+}
+
+export function runPairedBudget(candidate, reference, destination, qualification = false) {
+  const report = createBudgetReport(candidate, reference, destination, qualification);
+  report.design = 'randomized-process-pairs-v1';
+  report.startedMs = performance.now();
+  try {
+    report.plan = createPairedPlan(report.reference, report.candidate, qualification);
+    const allocation = JSON.stringify(report.plan, null, 2) + '\n';
+    writeFileSync(join(destination, 'allocation.json'), allocation);
+    report.planFileSha256 = createHash('sha256').update(allocation).digest('hex');
+    report.planWrittenMs = performance.now();
+    report.defaultCalibration = measureDefaultCalibration(destination);
+    for (const entry of report.plan.samples) {
+      const root = entry.role === 'reference' ? resolve(reference) : candidate;
+      const sample = measureBudgetSample(root, destination, entry.label, entry.fraction);
+      assert.equal(sample.source, entry.source, 'measured source changed during the run');
+      report.samples.push({ ...entry, ...sample });
+    }
+    if (qualification) {
+      assertCleanRuntime(candidate);
+      assertCleanRuntime(reference);
+    }
+    report.verdicts = pairedVerdicts(report.plan, report.samples);
+    for (const [role, verdict] of Object.entries(report.verdicts)) {
+      console.log(`[budget] ${role}: ${verdict.pass ? 'PASS' : 'FAIL'}; exact paired p=${verdict.randomization.extremeCount}/${verdict.randomization.assignments}; ${JSON.stringify(verdict.failures)}`);
     }
   } catch (error) {
     report.error = error.message;

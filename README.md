@@ -2622,22 +2622,37 @@ path. The reference must be unmodified. A source or fixture incompatibility
 requires a documented reference/profile update with before/after evidence;
 the pin never advances automatically with the candidate.
 
-**Render budget qualification** runs reference, unchanged source, reference,
-a real 30% CPU mutation and reference on four fresh hosted jobs: Node 24 and 26,
-twice independently. This covers both supported versions and an independent
-repeat of each; it is not a statistical guarantee. Actual default-VM arithmetic
-coverage and CPU models are reported, never forced. Each candidate uses its two
-adjacent references under the same measurement flags.
+**Render budget qualification** currently pilots eight independently randomized
+reference/unchanged/real-30%-mutation triplets on one hosted job per Node version.
+The full allocation is saved before any measurement; all 24 fresh processes run.
+This tests a replacement for the fixed relative check, which rejected unchanged
+source in hosted qualification. Normal CI retains its reference/candidate/reference
+bracket while the pilot is measured. Default-VM arithmetic and CPU models report
+the machines actually used; flagged arithmetic cannot fill a coverage gap.
+
+The pilot pools every case across eight samples of each source, preserving the
+reference-derived 8 ms checks. Its supplemental relative check enumerates all 256
+within-pair source swaps, moving each process's three-group vector together. It
+rejects only when the maximum pooled group ratio exceeds sqrt(1.3) and the exact
+one-sided p-value is at most 0.005. Integer CPU totals and cross-products count
+ties exactly. Eight is the minimum pair count with that probability resolution,
+not a guarantee of 30% detection power. Qualification conditions on the third
+source's position to compare unchanged/reference and mutation/reference; shared
+references do not make those verdicts independent.
+Under the no-source-effect randomization null, the two-Node relative-check error
+bound is at most 2/256. It does not cover the absolute 8 ms check or prove
+equivalence when a difference is not rejected. Process isolation does not reset
+host caches or temperature; source-dependent carryover can violate that null.
 The mutation spends CPU after each batch; wall measurements remain rendering-only.
-All 92 cases, 374 batches and 15,428 frames are retained. Raw artifacts include
+All 92 cases, 374 batches and 15,428 frames per process are retained. Raw artifacts include
 base/added CPU, wall, arithmetic, source/profile hashes and machine details.
 Qualification fails if unchanged source is red or the mutation does not fail
 through a measured CPU comparison. Worker argv, Node/V8, source cleanliness and
 monotonic timestamps bind the measurements to their declared inputs. Preserve
 contradicting evidence; do not retry for green or adjust the fixed threshold to
-qualification results. Normal CI uses one fixed reference/candidate/
-reference bracket. These planned controls are retained in full, never retried
-until a preferred result appears.
+qualification results. Do not add samples or retry an allocation until a preferred
+result appears. A pilot pass establishes its measured verdicts and cost; it does
+not erase earlier contradictory measurements or promise universal reliability.
 
 For a longer trace, run `node scripts/bench-effects-runtime.js --seconds=32`
 (`--all` includes every spatial preset). It reports every frame, the first second
