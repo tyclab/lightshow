@@ -2616,6 +2616,13 @@ conditional false-rejection bound for this relative check across the two Node
 jobs is 2/256 under source-label exchangeability. It excludes the per-case 8 ms
 checks. A change confined to one cheap preset can fit both limits.
 
+In CI the render budget runs whenever the change can alter its verdict.
+`tests/helpers/render-budget-scope.js` reads, from the imports of the measuring
+entry points, every file the measured processes load and adds the dependencies,
+the workflow and itself; when the change touches none of them the render budget
+is skipped with the reason in the job summary, and whatever it cannot read for
+certain runs the full check. The other performance budgets always run.
+
 Render workers use `--no-concurrent-recompilation`. The default-VM and worker
 arithmetic diagnostics are recorded separately from the verdict. Mean CPU with
 controlled optimization does not measure production frame deadlines or compiler
