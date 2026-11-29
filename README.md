@@ -2587,9 +2587,11 @@ parallel correctness tests. The 3,000-unit render budget includes DDP, OpenRGB a
 Hue capabilities, real output guards, synthetic audio/picture inputs and assertions
 that rendered RGB bytes become visible. It includes first frames and averages all
 batches rather than selecting the cheapest. Every case has an 8 ms normalized
-CPU target. Fresh processes run an immutable renderer and lockfile (`08e03259`),
-the candidate, then the reference again. Corresponding reference row means are
-pooled; startup, warm patterns and Spatial work each get their own scale. The source and
+CPU target. Eight independently randomized pairs each run an immutable renderer and lockfile
+(`08e03259`) and the candidate in fresh processes, with source order randomized
+within each pair. The complete allocation is saved before any measurement, and
+all 16 processes contribute. Corresponding rows are pooled across all eight
+samples per source; startup, warm patterns and Spatial work each get their own scale. The source and
 measured anchors live in `tests/helpers/render-budget-profile.json`; candidate
 cost never sets its own budget. A separate default-VM process runs the original
 arithmetic diagnostic before rendering, so machine comparisons retain that VM
@@ -2597,15 +2599,25 @@ regime. The workers' own arithmetic readings are recorded separately. Neither
 diagnostic affects a budget or counts as a renderer sample.
 An average CPU target does not certify individual frame deadlines.
 
-The three groups also compare their complete CPU totals with the pooled reference.
-Each ratio must be at most sqrt(1.3), the geometric midpoint between unchanged
-cost (1) and the requested 30% slowdown (1.3). This fixed tolerance is derived
-from that effect, not fitted to noise or passing runs. Reference spread is a
-diagnostic; it cannot widen the limit. Candidate cost sets neither its scale nor
-its threshold. This practical regression check is not a significance test or
-noise bound. A slowdown can fit 8 ms and still fail the relative check; a small
-change confined to one cheap preset can remain below both limits. Every preset
-keeps its absolute normalized target. Missing cases and changed frame counts fail.
+The supplemental relative check compares the three complete group CPU totals
+with the pooled reference. Its statistic is the largest group ratio. It enumerates
+all 256 within-pair source swaps, moving each process's three-group vector together,
+and counts statistics at least as large as observed, including ties. Integer CPU
+totals and cross-products keep those comparisons exact. It rejects only when
+the largest ratio exceeds sqrt(1.3), the geometric midpoint between unchanged
+cost and a 30% slowdown, and the exact one-sided p-value is at most 0.005.
+Neither boundary is fitted to noise or passing runs. Reference spread remains
+diagnostic; candidate cost sets neither its scale nor its threshold.
+
+Eight is the minimum pair count with that probability resolution, not a guarantee
+of 30% detection power. Under the no-source-effect randomization null, the two-Node
+relative-check error bound is at most 2/256. It does not cover the separate
+absolute 8 ms checks or prove equivalence when a difference is not rejected.
+Process isolation does not reset host caches or temperature; source-dependent
+carryover can violate that null. A slowdown can fit 8 ms and still fail the
+relative check; a small change confined to one cheap preset can remain below
+both limits. Every preset keeps its absolute normalized target. Missing cases
+and changed frame counts fail.
 
 All measurement workers use `--no-concurrent-recompilation`. Optimizations
 requested during measured frames are charged synchronously there; compilation
@@ -2622,27 +2634,15 @@ path. The reference must be unmodified. A source or fixture incompatibility
 requires a documented reference/profile update with before/after evidence;
 the pin never advances automatically with the candidate.
 
-**Render budget qualification** currently pilots eight independently randomized
-reference/unchanged/real-30%-mutation triplets on one hosted job per Node version.
-The full allocation is saved before any measurement; all 24 fresh processes run.
-This tests a replacement for the fixed relative check, which rejected unchanged
-source in hosted qualification. Normal CI retains its reference/candidate/reference
-bracket while the pilot is measured. Default-VM arithmetic and CPU models report
-the machines actually used; flagged arithmetic cannot fill a coverage gap.
-
-The pilot pools every case across eight samples of each source, preserving the
-reference-derived 8 ms checks. Its supplemental relative check enumerates all 256
-within-pair source swaps, moving each process's three-group vector together. It
-rejects only when the maximum pooled group ratio exceeds sqrt(1.3) and the exact
-one-sided p-value is at most 0.005. Integer CPU totals and cross-products count
-ties exactly. Eight is the minimum pair count with that probability resolution,
-not a guarantee of 30% detection power. Qualification conditions on the third
-source's position to compare unchanged/reference and mutation/reference; shared
-references do not make those verdicts independent.
-Under the no-source-effect randomization null, the two-Node relative-check error
-bound is at most 2/256. It does not cover the absolute 8 ms check or prove
-equivalence when a difference is not rejected. Process isolation does not reset
-host caches or temperature; source-dependent carryover can violate that null.
+**Render budget qualification** uses the same comparison with eight independently
+randomized reference/unchanged/real-30%-mutation triplets: 24 fresh processes per
+job, on four hosted jobs (Node 24 and 26, twice independently). The job count
+exercises both supported versions more than once; it is not a reliability or
+power estimate. Qualification conditions on the third source's position to
+compare unchanged/reference and mutation/reference; shared references do not
+make those verdicts independent. The two-Node error bound above does not apply
+to this four-job family. Default-VM arithmetic and CPU models report the machines
+actually used; flagged arithmetic cannot fill a coverage gap.
 The mutation spends CPU after each batch; wall measurements remain rendering-only.
 All 92 cases, 374 batches and 15,428 frames per process are retained. Raw artifacts include
 base/added CPU, wall, arithmetic, source/profile hashes and machine details.
@@ -2651,8 +2651,13 @@ through a measured CPU comparison. Worker argv, Node/V8, source cleanliness and
 monotonic timestamps bind the measurements to their declared inputs. Preserve
 contradicting evidence; do not retry for green or adjust the fixed threshold to
 qualification results. Do not add samples or retry an allocation until a preferred
-result appears. A pilot pass establishes its measured verdicts and cost; it does
-not erase earlier contradictory measurements or promise universal reliability.
+result appears. The adoption pilot accepted unchanged source and rejected actual
+30% mutations on both Node versions, each on AMD EPYC 7763. Its 24-process jobs
+took 28.09 and 27.16 minutes of rendering; their unchanged controls project
+16.85 and 16.37 minutes for ordinary 16-process checks, before setup and other
+CI work. Both pilot machines were in the high arithmetic-calibration range, so
+that pilot alone does not establish low-range coverage. These measured verdicts
+do not erase earlier contradictory methods or promise universal reliability.
 
 For a longer trace, run `node scripts/bench-effects-runtime.js --seconds=32`
 (`--all` includes every spatial preset). It reports every frame, the first second

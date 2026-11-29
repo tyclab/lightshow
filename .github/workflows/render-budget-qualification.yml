@@ -16,13 +16,13 @@ permissions:
 jobs:
   measure:
     runs-on: ubuntu-latest
-    # ceil(3 * (20.65 minutes projected rendering + 0.3 minutes setup/upload)).
-    timeout-minutes: 63
+    # ceil(3 * (28.094 minutes observed rendering + 0.3 minutes setup/upload)).
+    timeout-minutes: 86
     strategy:
       fail-fast: false
       matrix:
         node: ['24', '26']
-        sample: [1]
+        sample: [1, 2]
     name: Qualify unchanged and mutation (Node ${{ matrix.node }}, sample ${{ matrix.sample }})
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7

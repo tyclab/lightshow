@@ -5,7 +5,7 @@ import { readFileSync, writeFileSync, mkdirSync } from 'node:fs';
 import { cpus, release } from 'node:os';
 import { resolve, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { assertBudgetVerdicts, compareMeasurements, MEASUREMENT_FLAGS, relativeLimit, PROFILE, REFERENCE_COMMIT, summarize,
+import { assertBudgetVerdicts, MEASUREMENT_FLAGS, relativeLimit, PROFILE, REFERENCE_COMMIT, summarize,
   validateMeasurement, workerReceipt } from './render-budget.js';
 import { createPairedPlan, pairedVerdicts } from './render-budget-paired.js';
 
@@ -85,45 +85,6 @@ function measureDefaultCalibration(destination) {
   assert.ok(Number.isFinite(receipt.calibrationMs) && receipt.calibrationMs > 0);
   writeFileSync(join(destination, 'default-calibration.json'), JSON.stringify(receipt, null, 2) + '\n');
   return { ...receipt, launchArgv, startedMs, finishedMs, elapsedMs: finishedMs - startedMs };
-}
-
-export function runBudget(candidate, reference, destination, qualification = false) {
-  const report = createBudgetReport(candidate, reference, destination, qualification);
-  reference = resolve(reference);
-  const sequence = [['reference-before', reference, 0], ['candidate', candidate, 0], ['reference-middle', reference, 0]];
-  if (qualification) sequence.push(['slowdown-30-percent', candidate, PROFILE.mutationFraction], ['reference-after', reference, 0]);
-  report.startedMs = performance.now();
-  try {
-    report.defaultCalibration = measureDefaultCalibration(destination);
-    for (const [label, root, fraction] of sequence) {
-      const sample = measureBudgetSample(root, destination, label, fraction);
-      report.samples.push(sample);
-      assert.equal(sample.source, root === reference ? report.reference : report.candidate, 'measured source changed during the run');
-      if (label === 'reference-middle' || label === 'reference-after') {
-        const bracket = report.samples.slice(-3);
-        const candidateLabel = bracket[1].label;
-        const verdict = compareMeasurements(...bracket.map(summarize));
-        report.verdicts[candidateLabel] = verdict;
-        for (const [group, values] of Object.entries(verdict.groups)) {
-          console.log(`[budget] ${candidateLabel} ${group}: budget ${values.budgetMs.toFixed(3)} ms = 8 × ${values.scale.toFixed(4)}; relative ${values.ratio.toFixed(4)} ≤ ${values.ratioLimit.toFixed(4)}; reference spread ${values.referenceSpread.toFixed(4)} (diagnostic)`);
-        }
-        console.log(`[budget] ${candidateLabel}: ${verdict.pass ? 'PASS' : 'FAIL'}; ${JSON.stringify(verdict.failures)}`);
-      }
-    }
-    if (qualification) {
-      assertCleanRuntime(candidate);
-      assertCleanRuntime(reference);
-    }
-  } catch (error) {
-    report.error = error.message;
-    throw error;
-  } finally {
-    report.finishedMs = performance.now();
-    report.elapsedMs = report.finishedMs - report.startedMs;
-    writeFileSync(join(destination, 'report.json'), JSON.stringify(report, null, 2) + '\n');
-  }
-  assertBudgetVerdicts(report.verdicts, qualification);
-  return report;
 }
 
 export function runPairedBudget(candidate, reference, destination, qualification = false) {
