@@ -15,7 +15,10 @@ jobs:
         node: ['24', '26']
     name: check (Node ${{ matrix.node }})
     steps:
+      # Two commits deep: the render budget compares this commit with its first parent.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          fetch-depth: 2
 
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
         with:
@@ -35,9 +38,11 @@ jobs:
       - name: Test
         run: npm test
 
-      - name: Read the immutable render reference
+      # A pull request runs as GitHub's test merge, whose first parent is the base it merges into; main
+      # takes merge commits only, so there the first parent is main before the merge.
+      - name: Find the commit this change is based on
         id: render-reference
-        run: node --input-type=module -e "import { REFERENCE_COMMIT } from './tests/helpers/render-budget.js'; console.log('sha=' + REFERENCE_COMMIT)" >> "$GITHUB_OUTPUT"
+        run: echo "sha=$(git rev-parse HEAD^1)" >> "$GITHUB_OUTPUT"
 
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:

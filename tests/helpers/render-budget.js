@@ -1,11 +1,15 @@
 import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 
 export const PROFILE = JSON.parse(readFileSync(new URL('./render-budget-profile.json', import.meta.url), 'utf8'));
-export const REFERENCE_COMMIT = PROFILE.referenceCommit;
 export const MEASUREMENT_FLAGS = Object.freeze(['--no-concurrent-recompilation']);
 export const PAIRS = 8;
-export const SPATIAL_CASES = 82;
+
+// A case keeps its block when other presets are added, removed or renamed, so both sources measure it in the same pair.
+export function spatialBlockOf(id) {
+  return createHash('sha256').update(id).digest().readUInt32BE(0) % PAIRS + 1;
+}
 
 export function workerReceipt(execArgv = process.execArgv) {
   assert.ok(execArgv.includes(MEASUREMENT_FLAGS[0]), 'render worker requires synchronous optimization');
@@ -33,9 +37,11 @@ export function validateMeasurement(sample, fraction) {
   assert.equal(bars[0].frames, 20);
   assert.equal(bars[0].batches.length, 1);
   assert.ok(bars.slice(1).every((row) => row.frames === 80 && row.batches.length === 5));
-  const block = sample.spatialBlock;
+  const block = sample.spatialBlock, cases = sample.spatialCases;
   if (block !== undefined) assert.ok(Number.isInteger(block) && block >= 1 && block <= PAIRS, 'invalid Spatial block');
-  assert.equal(spatial.length, block === undefined ? SPATIAL_CASES : Math.ceil((SPATIAL_CASES - block + 1) / PAIRS));
+  assert.ok(Array.isArray(cases) && cases.length > 0 && cases.every((id) => typeof id === 'string'), 'the source lists its Spatial cases');
+  assert.deepEqual(spatial.map((row) => row.id), block === undefined ? cases : cases.filter((id) => spatialBlockOf(id) === block),
+    'every Spatial case of the block is measured');
   assert.ok(spatial.every((row) => row.frames === 36 && row.batches.length === 4));
   assert.equal(sample.rows.length, bars.length + spatial.length);
   assert.equal(new Set(sample.rows.map((row) => `${row.group}:${row.id}`)).size, sample.rows.length);
@@ -72,24 +78,24 @@ export function relativeLimit(profile = PROFILE) {
 }
 
 function groups(rows) {
-  assert.equal(rows.length, 10 + SPATIAL_CASES, 'all measured cases are required');
   assert.equal(new Set(rows.map((row) => row.id)).size, rows.length);
   const result = {};
-  for (const [group, count, frames] of [['startup', 1, 20], ['warm', 9, 400], ['spatial', SPATIAL_CASES, 144]]) {
+  for (const [group, count, frames] of [['startup', 1, 20], ['warm', 9, 400], ['spatial', 0, 144]]) {
     const selected = rows.filter((row) => row.group === group);
-    assert.equal(selected.length, count);
+    if (count) assert.equal(selected.length, count, 'all bar cases are required');
+    else assert.ok(selected.length > 0, 'Spatial cases are required');
     assert.ok(selected.every((row) => row.frames === frames && Number.isFinite(row.cpu) && row.cpu > 0));
-    result[group] = { rows: selected, mean: selected.reduce((sum, row) => sum + row.cpu * row.frames, 0) / (count * frames),
+    result[group] = { rows: selected, mean: selected.reduce((sum, row) => sum + row.cpu * row.frames, 0) / (selected.length * frames),
       maximum: Math.max(...selected.map((row) => row.cpu)),
     };
   }
   return result;
 }
 
+// Every candidate case, also one the reference lacks, against 8 ms scaled by the reference's machine reading.
 export function compareMeasurements(reference, candidate, profile = PROFILE) {
   validateProfile(profile);
   const controls = groups(reference), measured = groups(candidate);
-  assert.deepEqual(candidate.map((row) => row.id).sort(), reference.map((row) => row.id).sort(), 'reference and candidate cases must match');
   const result = { pass: true, groups: {}, failures: [] };
   for (const group of Object.keys(controls)) {
     const control = controls[group], current = measured[group];

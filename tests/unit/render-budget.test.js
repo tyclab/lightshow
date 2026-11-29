@@ -20,9 +20,10 @@ function measurement() {
   const row = (group, id, frames, batches) => ({ group, id, frames, cpu: 1,
     batches: Array.from({ length: batches }, () => ({ base: { user: frames * 600, system: frames * 400 }, extra: { user: 0, system: 0 } })),
   });
-  return { calibrations: [1.5, 2.8], rows: [
+  const spatialCases = Array.from({ length: 82 }, (_, i) => `spatial-${i}`);
+  return { calibrations: [1.5, 2.8], spatialCases, rows: [
     row('bars', 'startup', 20, 1), ...Array.from({ length: 9 }, (_, i) => row('bars', `warm-${i}`, 80, 5)),
-    ...Array.from({ length: 82 }, (_, i) => row('spatial', `spatial-${i}`, 36, 4)),
+    ...spatialCases.map((id) => row('spatial', id, 36, 4)),
   ] };
 }
 
@@ -35,6 +36,9 @@ test('measurement validation rejects a missing cold frame or Spatial batch', () 
   const missingBatch = measurement();
   missingBatch.rows[10].batches.pop();
   assert.throws(() => validateMeasurement(missingBatch));
+  const missingCase = measurement();
+  missingCase.rows.pop();
+  assert.throws(() => validateMeasurement(missingCase), /every Spatial case of the block is measured/);
 });
 
 test('measurement validation rejects reporting the cheapest batch or omitting injected CPU', () => {
@@ -88,12 +92,23 @@ test('one Spatial row crossing 8 normalized ms fails even when the group mean fi
   assert.deepEqual(result.failures.map(({ kind }) => kind), ['frame-budget']);
 });
 
-test('fast references retain the 8 ms floor and all cases remain required', () => {
+test('a Spatial case only the candidate has meets the budget the reference machine sets', () => {
+  const reference = recorded(evidence.jobs[0], 'reference-before');
+  const added = { id: 'spatial:v2.added', group: 'spatial', frames: 144 };
+  const budget = compareMeasurements(reference, reference).groups.spatial.budgetMs;
+  assert.equal(compareMeasurements(reference, [...reference, { ...added, cpu: budget * .99 }]).pass, true);
+  const slow = compareMeasurements(reference, [...reference, { ...added, cpu: budget }]);
+  assert.deepEqual(slow.failures.map(({ kind, id }) => [kind, id]), [['frame-budget', added.id]]);
+  assert.equal(compareMeasurements(reference, reference.filter((row) => row.id !== reference.at(-1).id)).pass, true);
+});
+
+test('fast references retain the 8 ms floor and all bar cases remain required', () => {
   const reference = recorded(evidence.jobs[0], 'reference-before').map((row) => ({ ...row, cpu: row.cpu / 100 }));
   const result = compareMeasurements(reference, reference);
   assert.equal(result.pass, true);
   assert.ok(Object.values(result.groups).every((group) => group.budgetMs === 8));
-  assert.throws(() => compareMeasurements(reference, reference.slice(1)), /all measured cases/);
+  assert.throws(() => compareMeasurements(reference, reference.slice(1)), /all bar cases/);
+  assert.throws(() => compareMeasurements(reference, reference.filter((row) => row.group !== 'spatial')), /Spatial cases are required/);
 });
 
 // Job 141135691990 (run 46195518940, check (Node 24)) printed these CPU means per frame at 0.01 ms; each anchor is

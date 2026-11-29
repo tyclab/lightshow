@@ -6,14 +6,15 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createHash } from 'node:crypto';
-import { assertBudgetVerdicts, PROFILE, REFERENCE_COMMIT, workerReceipt, MEASUREMENT_FLAGS } from '../helpers/render-budget.js';
+import { assertBudgetVerdicts, PROFILE, spatialBlockOf, workerReceipt, MEASUREMENT_FLAGS } from '../helpers/render-budget.js';
 import { comparePairedMeasurements, createPairedPlan, pairedVerdicts, PAIRS, RELATIVE_ALPHA,
   validatePairedPlan, validatePairedSamples } from '../helpers/render-budget-paired.js';
 import { runPairedBudget } from '../helpers/render-budget-runner.js';
 
-const candidateSha = '2'.repeat(40);
+const referenceSha = '1'.repeat(40), candidateSha = '2'.repeat(40);
 const groups = ['startup', 'warm', 'spatial'];
-function measurement(costs = [1000, 1000, 1000], fraction = 0, spatialBlock = 1) {
+const CASES = Array.from({ length: 82 }, (_, i) => `spatial-${i}`);
+function measurement(costs = [1000, 1000, 1000], fraction = 0, spatialBlock = 1, spatialCases = CASES) {
   const row = (group, id, frames, count, groupIndex) => {
     const total = frames * costs[groupIndex], user = Math.floor(total * .6);
     const base = { user, system: total - user };
@@ -22,15 +23,15 @@ function measurement(costs = [1000, 1000, 1000], fraction = 0, spatialBlock = 1)
     return { group, id, frames, batches: Array.from({ length: count }, () => ({ base: { ...base }, extra: { ...extra } })),
       cpu: (base.user + base.system + extra.user + extra.system) / frames / 1000 };
   };
-  return { fraction, spatialBlock, worker: workerReceipt([...MEASUREMENT_FLAGS, '--test-concurrency=1']), calibrations: [1.5, 2.8], rows: [
+  return { fraction, spatialBlock, spatialCases, worker: workerReceipt([...MEASUREMENT_FLAGS, '--test-concurrency=1']), calibrations: [1.5, 2.8], rows: [
     row('bars', 'startup', 20, 1, 0), ...Array.from({ length: 9 }, (_, i) => row('bars', `warm-${i}`, 80, 5, 1)),
-    ...Array.from({ length: 82 }, (_, i) => i).filter((i) => i % PAIRS === spatialBlock - 1)
-      .map((i) => row('spatial', `spatial-${i}`, 36, 4, 2)),
+    ...spatialCases.filter((id) => spatialBlockOf(id) === spatialBlock).map((id) => row('spatial', id, 36, 4, 2)),
   ] };
 }
-const pairs = (reference = [1000, 1000, 1000], candidate = reference) =>
-  Array.from({ length: PAIRS }, (_, i) => ({ reference: measurement(reference, 0, i + 1), candidate: measurement(candidate, 0, i + 1) }));
-const plan = (qualification = true) => createPairedPlan(REFERENCE_COMMIT, candidateSha, qualification, (size) => size - 1);
+const pairs = (reference = [1000, 1000, 1000], candidate = reference, cases = { reference: CASES, candidate: CASES }) =>
+  Array.from({ length: PAIRS }, (_, i) => ({ reference: measurement(reference, 0, i + 1, cases.reference),
+    candidate: measurement(candidate, 0, i + 1, cases.candidate) }));
+const plan = (qualification = true) => createPairedPlan(referenceSha, candidateSha, qualification, (size) => size - 1);
 const samples = (allocation) => allocation.samples.map((entry) => ({ ...entry, ...measurement(undefined, entry.fraction, entry.block) }));
 
 test('eight is the minimum exact resolution for the declared per-job policy', () => {
@@ -142,24 +143,53 @@ test('each Spatial case is measured once per source and in the same paired block
   const result = comparePairedMeasurements(data);
   assert.equal(result.groups.spatial.referenceCpuUs, String(82 * 144 * 1000));
   assert.equal(result.groups.warm.referenceCpuUs, String(PAIRS * 9 * 400 * 1000));
-  data[1].reference.rows[10].id = data[0].reference.rows[10].id;
-  assert.throws(() => comparePairedMeasurements(data), /paired cases differ/);
-  data[1].candidate.rows[10].id = data[1].reference.rows[10].id;
-  assert.throws(() => comparePairedMeasurements(data), /incorrect measurement count/);
+  const moved = structuredClone(data);
+  moved[1].reference.rows[10].id = data[0].reference.rows[10].id;
+  assert.throws(() => comparePairedMeasurements(moved), /every Spatial case of the block is measured/);
+  const relisted = structuredClone(data);
+  relisted[1].candidate = measurement(undefined, 0, 2, CASES.slice(1));
+  assert.throws(() => comparePairedMeasurements(relisted), /changed its Spatial cases/);
+});
+
+test('a preset added, removed or renamed by the candidate is paired by id, not by position', () => {
+  const candidateCases = [...CASES.slice(2), 'v2.added', 'spatial-1 renamed'];
+  const cases = { reference: CASES, candidate: candidateCases };
+  const unchanged = comparePairedMeasurements(pairs(undefined, undefined, cases));
+  assert.equal(unchanged.pass, true);
+  assert.deepEqual(unchanged.cases, { added: ['v2.added', 'spatial-1 renamed'], removed: ['spatial-0', 'spatial-1'] });
+  assert.equal(unchanged.groups.spatial.referenceCpuUs, String(80 * 144 * 1000));
+  assert.equal(unchanged.groups.spatial.referenceMean, 1);
+  assert.equal(unchanged.randomization.p, 1);
+  const slowAdded = pairs(undefined, undefined, cases);
+  for (const pair of slowAdded) {
+    for (const row of pair.candidate.rows.filter(({ id }) => id === 'v2.added')) {
+      for (const batch of row.batches) { batch.base.user *= 7; batch.base.system *= 7; }
+      row.cpu = 7;
+    }
+  }
+  assert.equal(comparePairedMeasurements(slowAdded).pass, true, 'a new case is held by the 8 ms target, not by the cases it joins');
+  for (const row of slowAdded.flatMap((pair) => pair.candidate.rows).filter(({ id }) => id === 'v2.added')) {
+    for (const batch of row.batches) { batch.base.user = batch.base.user / 7 * 8; batch.base.system = batch.base.system / 7 * 8; }
+    row.cpu = 8;
+  }
+  assert.deepEqual(comparePairedMeasurements(slowAdded).failures.map(({ kind, id }) => [kind, id]), [['frame-budget', 'spatial:v2.added']]);
+  const slower = comparePairedMeasurements(pairs(undefined, [1000, 1000, 1300], cases));
+  assert.deepEqual(slower.failures.map(({ kind, group }) => [kind, group]), [['relative-cost', 'spatial']]);
+  assert.equal(slower.randomization.p, 1 / 256);
 });
 
 test('each independently requested uniform choice has all six complete triplet orders', () => {
   const observed = new Set();
   for (let choice = 0; choice < 6; choice++) {
     let calls = 0;
-    const allocation = createPairedPlan(REFERENCE_COMMIT, candidateSha, true, (size) => { calls++; assert.equal(size, 6); return choice; });
+    const allocation = createPairedPlan(referenceSha, candidateSha, true, (size) => { calls++; assert.equal(size, 6); return choice; });
     assert.equal(calls, 8);
     observed.add(allocation.samples.slice(0, 3).map(({ role }) => role).join(','));
     validatePairedPlan(allocation);
   }
   assert.equal(observed.size, 6);
   assert.equal(plan(false).samples.length, 16);
-  assert.throws(() => createPairedPlan(REFERENCE_COMMIT, candidateSha, true, () => 6));
+  assert.throws(() => createPairedPlan(referenceSha, candidateSha, true, () => 6));
 });
 
 test('missing, duplicated, reordered or relabelled allocations and raw samples cannot qualify', () => {
@@ -205,13 +235,19 @@ test('runner saves allocation before calibration and retains all 24 fake process
   const original = { execFileSync: childProcess.execFileSync, spawnSync: childProcess.spawnSync };
   const candidate = join(directory, 'candidate'), reference = join(directory, 'reference');
   let workers = 0, calibration = 0;
+  let based = true, dirty = false, renderer = 'unchanged runtime tree';
   childProcess.execFileSync = (command, args) => {
     assert.equal(command, 'git');
     const operation = args.slice(2);
-    if (operation[0] === 'rev-parse') return args[1] === reference ? REFERENCE_COMMIT : candidateSha;
-    if (operation[0] === 'status') return '';
+    if (operation[0] === 'rev-parse') return args[1] === reference ? referenceSha : candidateSha;
+    if (operation[0] === 'status') return dirty && args[1] === reference ? ' M src/server/renderer.ts' : '';
+    if (operation[0] === 'merge-base') {
+      assert.deepEqual([args[1], ...operation], [candidate, 'merge-base', '--is-ancestor', referenceSha, 'HEAD']);
+      if (!based) throw new Error('git exited with status 1');
+      return '';
+    }
     assert.equal(operation[0], 'ls-tree');
-    return 'unchanged runtime tree';
+    return args[1] === candidate ? renderer : 'unchanged runtime tree';
   };
   childProcess.spawnSync = (command, args, options) => {
     assert.equal(command, process.execPath);
@@ -245,6 +281,15 @@ test('runner saves allocation before calibration and retains all 24 fake process
     assert.equal(report.verdicts['slowdown-30-percent'].pass, false);
     assert.equal(report.profileFileSha256, createHash('sha256').update(readFileSync(new URL('../helpers/render-budget-profile.json', import.meta.url))).digest('hex'));
     assert.equal(report.relativeLimit, Math.sqrt(1 + PROFILE.mutationFraction));
+    assert.equal(report.reference, referenceSha);
+    based = false;
+    assert.throws(() => runPairedBudget(candidate, reference, directory, true), /the commit the candidate is based on/);
+    based = true;
+    dirty = true;
+    assert.throws(() => runPairedBudget(candidate, reference, directory, true), /reference must be unmodified/);
+    dirty = false;
+    renderer = 'changed runtime tree';
+    assert.throws(() => runPairedBudget(candidate, reference, directory, true), /unchanged renderer/);
   } finally {
     Object.assign(childProcess, original);
     syncBuiltinESMExports();

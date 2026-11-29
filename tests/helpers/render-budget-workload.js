@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { addCpuCost, PAIRS, SPATIAL_CASES } from './render-budget.js';
+import { addCpuCost, PAIRS, spatialBlockOf } from './render-budget.js';
 
 const CELLS = 16;
 export function calibrate(tries = 5) {
@@ -114,9 +114,8 @@ export async function measureRenderBudget(sourceRoot, fraction, spatialBlock) {
   const rows = [...V2_PRESETS, slowShell('room', 'anchor'), slowShell('plan', 'anchor'), slowShell('room', 'random'),
     { id: 'room-limited wash', flashLimit: true, spec: validateSpec({ kind: 'v2.wash', palette: ['#FFFFFF'],
       params: { shape: 'envelope', cycleBeats: 0.25, envelope: { attack: 0, hold: 0.04, release: 0.02, curve: 'linear' } } }) }];
-  assert.equal(rows.length, SPATIAL_CASES, 'the complete Spatial workload must match the reference profile');
-  for (let index = spatialBlock - 1; index < rows.length; index += PAIRS) {
-    const preset = rows[index];
+  result.spatialCases = rows.map((row) => row.id);
+  for (const preset of rows.filter((row) => spatialBlockOf(row.id) === spatialBlock)) {
     const renderer = createRenderer({ profileOf, now: 0 });
     renderer.setSpace(space);
     const store = universes.createUniverseStore(universes.allocateShared());
