@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert';
 
 import * as universes from '../../src/server/universes.ts';
+import { transmitStore } from '../../src/server/transmit.ts';
 
 test.beforeEach(() => universes.reset());
 test.after(() => universes.reset());
@@ -32,6 +33,23 @@ test('a universe that leaves the patch is handed back once for a blackout frame'
 
   assert.deepStrictEqual(universes.list(), [0], 'then it is gone');
   assert.deepStrictEqual(universes.drainRetired(), [], 'and is only blacked out once');
+});
+
+test('a render thread ends a retired universe on its blackout frame, protective, and then stops sending it', () => {
+  const store = universes.createUniverseStore();
+  store.sync([0, 7]);
+  store.getBuffer(7).fill(255);
+  store.sync([0]);
+  const sent = [];
+  const transmitter = { send: (universe, frame, outputs, options) => sent.push({ universe, frame: Array.from(frame), options }),
+    endFrame: () => true };
+  assert.equal(transmitStore(transmitter, store, { hue: null }, false), true);
+  const last = sent.findLast(({ universe }) => universe === 7);
+  assert.deepStrictEqual(last.options, { immediate: true, terminate: true });
+  assert.deepStrictEqual(last.frame, new Array(512).fill(0), 'the last frame it is sent is dark');
+  sent.length = 0;
+  transmitStore(transmitter, store, { hue: null }, false);
+  assert.deepStrictEqual(sent.map(({ universe }) => universe), [0], 'and then it is not sent any more');
 });
 
 test('a universe that comes back before its blackout frame is not retired', () => {

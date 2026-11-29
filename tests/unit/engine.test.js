@@ -128,7 +128,8 @@ test('a fixture on another universe writes into that universe, not universe 0', 
 
 // A universe nobody is patched on any more must be blacked out once and then
 // dropped, or its node holds the last look it was sent for the rest of the set.
-test('a universe that leaves the patch is retired with a final blackout frame', async () => {
+// The dark frame it is owed is held in universes.test.js; here the engine drops it.
+test('a universe that leaves the patch is dropped from what the engine transmits', async () => {
   const fix = state.fixtures[0];
   const home = universeOf(fix);
   const away = home + 11;
