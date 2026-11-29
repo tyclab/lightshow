@@ -2587,7 +2587,7 @@ parallel correctness tests. The 3,000-unit render budget includes DDP, OpenRGB a
 Hue capabilities, real output guards, synthetic audio/picture inputs and assertions
 that rendered RGB bytes become visible. It includes first frames and averages all
 batches rather than selecting the cheapest. Every case has an 8 ms normalized
-CPU target. Fresh processes run an immutable renderer and lockfile (`4290d513`),
+CPU target. Fresh processes run an immutable renderer and lockfile (`08e03259`),
 the candidate, then the reference again. Corresponding reference row means are
 pooled; startup, warm patterns and Spatial work each get their own scale. The source and
 measured anchors live in `tests/helpers/render-budget-profile.json`; candidate
