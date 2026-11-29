@@ -2591,20 +2591,29 @@ CPU target. Fresh processes run an immutable renderer and lockfile (`4290d513`),
 the candidate, then the reference again. Corresponding reference row means are
 pooled; startup, warm patterns and Spatial work each get their own scale. The source and
 measured anchors live in `tests/helpers/render-budget-profile.json`; candidate
-cost never sets its own budget. Arithmetic timing is recorded only as a diagnostic.
+cost never sets its own budget. A separate default-VM process runs the original
+arithmetic diagnostic before rendering, so machine comparisons retain that VM
+regime. The workers' own arithmetic readings are recorded separately. Neither
+diagnostic affects a budget or counts as a renderer sample.
 An average CPU target does not certify individual frame deadlines.
 
 The three groups also compare their complete CPU totals with the pooled reference.
-For each group, the frozen pilot ratio is L; this job's ratio between the larger
-and smaller reference means is S. The comparison uses E = max(L, S). Candidate
-cost cannot set the scale or uncertainty. This assumes the observed references
-bound the relevant variation; it is empirical, not a statistical guarantee.
-It detects a global slowdown that still fits 8 ms; it
-does not promise to detect a small change confined to one cheap preset. Every
-individual preset still has the absolute normalized target. Missing cases and
-changed frame counts fail. If no group has E² < 1.3, the bracket cannot establish
-global 30% sensitivity and fails as inconclusive. High Spatial uncertainty alone
-does not invalidate a bracket when other groups still establish that sensitivity.
+Each ratio must be at most sqrt(1.3), the geometric midpoint between unchanged
+cost (1) and the requested 30% slowdown (1.3). This fixed tolerance is derived
+from that effect, not fitted to noise or passing runs. Reference spread is a
+diagnostic; it cannot widen the limit. Candidate cost sets neither its scale nor
+its threshold. This practical regression check is not a significance test or
+noise bound. A slowdown can fit 8 ms and still fail the relative check; a small
+change confined to one cheap preset can remain below both limits. Every preset
+keeps its absolute normalized target. Missing cases and changed frame counts fail.
+
+All measurement workers use `--no-concurrent-recompilation`. Optimizations
+requested during measured frames are charged synchronously there; compilation
+triggered by untimed imports or setup can finish before the frame interval.
+Every original frame, batch and whole-process CPU counter stays included, but
+this controlled scheduling is not identical to default production startup cost
+or concurrent-compiler tail latency. JIT tiers remain enabled; GC and other VM
+settings remain at their defaults. Production runtime flags are unchanged.
 
 CI prepares the reference automatically. For local performance checks, prepare
 a separate checkout at the profile's `referenceCommit`, install its locked
@@ -2613,25 +2622,20 @@ path. The reference must be unmodified. A source or fixture incompatibility
 requires a documented reference/profile update with before/after evidence;
 the pin never advances automatically with the candidate.
 
-**Render compiler scheduling pilot** compares default V8 scheduling with
-`--no-concurrent-recompilation` on the same hosted machine: one job each for Node
-24 and 26. Each mode runs reference, unchanged source, reference, a real 30% CPU
-mutation and reference. Modes alternate at each phase, with Node 24 leading with
-default and Node 26 with synchronous optimization. All ten processes are retained.
-Each candidate uses its two adjacent references from the same mode.
+**Render budget qualification** runs reference, unchanged source, reference,
+a real 30% CPU mutation and reference on four fresh hosted jobs: Node 24 and 26,
+twice independently. This covers both supported versions and an independent
+repeat of each; it is not a statistical guarantee. Actual default-VM arithmetic
+coverage and CPU models are reported, never forced. Each candidate uses its two
+adjacent references under the same measurement flags.
 The mutation spends CPU after each batch; wall measurements remain rendering-only.
 All 92 cases, 374 batches and 15,428 frames are retained. Raw artifacts include
 base/added CPU, wall, arithmetic, source/profile hashes and machine details.
-The experimental job fails if synchronous unchanged source is red, its mutation
-is green, or either synchronous bracket is inconclusive about global sensitivity.
-Default-mode verdicts remain visible even when they fail. Worker argv, Node/V8 and
-monotonic phase timestamps identify the actual measurement mode. This pilot tests
-a compiler-scheduling hypothesis; a passing job does not establish its cause or
-certify default production scheduling. Synchronous optimization keeps the JIT but
-changes when compiled code becomes available; GC and other VM settings stay at
-their defaults. Ordinary CI continues to use default V8 scheduling.
-Preserve that evidence and diagnose it; do not retry for green or fit a wider
-envelope to qualification results. Normal CI uses one fixed reference/candidate/
+Qualification fails if unchanged source is red or the mutation does not fail
+through a measured CPU comparison. Worker argv, Node/V8, source cleanliness and
+monotonic timestamps bind the measurements to their declared inputs. Preserve
+contradicting evidence; do not retry for green or adjust the fixed threshold to
+qualification results. Normal CI uses one fixed reference/candidate/
 reference bracket. These planned controls are retained in full, never retried
 until a preferred result appears.
 

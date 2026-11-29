@@ -4,7 +4,7 @@ import { pathToFileURL } from 'node:url';
 import { addCpuCost } from './render-budget.js';
 
 const CELLS = 16;
-function calibrate(tries = 5) {
+export function calibrate(tries = 5) {
   let best = Infinity;
   let sink = 0;
   for (let t = 0; t < tries; t++) {

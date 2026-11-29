@@ -3,6 +3,12 @@ import { readFileSync } from 'node:fs';
 
 export const PROFILE = JSON.parse(readFileSync(new URL('./render-budget-profile.json', import.meta.url), 'utf8'));
 export const REFERENCE_COMMIT = PROFILE.referenceCommit;
+export const MEASUREMENT_FLAGS = Object.freeze(['--no-concurrent-recompilation']);
+
+export function workerReceipt(execArgv = process.execArgv) {
+  assert.ok(execArgv.includes(MEASUREMENT_FLAGS[0]), 'render worker requires synchronous optimization');
+  return { execArgv: [...execArgv], node: process.version, v8: process.versions.v8 };
+}
 
 export function addCpuCost(base, fraction, clock = process.cpuUsage) {
   assert.ok(Number.isFinite(fraction) && fraction >= 0);
@@ -14,7 +20,8 @@ export function addCpuCost(base, fraction, clock = process.cpuUsage) {
   return extra;
 }
 
-export function validateMeasurement(sample) {
+export function validateMeasurement(sample, fraction) {
+  if (fraction !== undefined) assert.ok(fraction === 0 || fraction === PROFILE.mutationFraction);
   assert.equal(sample.calibrations.length, 2);
   assert.ok(sample.calibrations.every((value) => Number.isFinite(value) && value > 0));
   const bars = sample.rows.filter((row) => row.group === 'bars');
@@ -28,6 +35,12 @@ export function validateMeasurement(sample) {
   assert.ok(spatial.every((row) => row.frames === 36 && row.batches.length === 4));
   assert.equal(new Set(sample.rows.map((row) => `${row.group}:${row.id}`)).size, 92);
   for (const row of sample.rows) {
+    for (const { base, extra } of row.batches) {
+      assert.ok([base.user, base.system, extra.user, extra.system].every((value) => Number.isInteger(value) && value >= 0));
+      const used = base.user + base.system, added = extra.user + extra.system;
+      assert.ok(used > 0);
+      if (fraction !== undefined) assert.ok(fraction === 0 ? added === 0 : added >= Math.ceil(used * fraction), 'missing real mutation or mutated control');
+    }
     const total = row.batches.reduce((sum, { base, extra }) => sum + base.user + base.system + extra.user + extra.system, 0);
     assert.ok(Math.abs(row.cpu - total / 1000 / row.frames / row.batches.length) < 1e-9, `${row.id}: every batch contributes`);
   }
@@ -41,22 +54,12 @@ export function summarize(sample) {
   }));
 }
 
-export function noiseLimits(profile = PROFILE) {
+export function relativeLimit(profile = PROFILE) {
   assert.equal(profile.targetMs, 8, 'the normalized frame target stays 8 ms');
   assert.equal(profile.mutationFraction, 0.3, 'qualification must add 30% CPU');
   assert.deepEqual(Object.keys(profile.anchorsMs).sort(), ['spatial', 'startup', 'warm']);
   assert.ok(Object.values(profile.anchorsMs).every((value) => Number.isFinite(value) && value > 0));
-  assert.ok(profile.controls.length > 0, 'reference observations are required');
-  const limits = Object.fromEntries(Object.keys(profile.anchorsMs).map((group) => [group,
-    Math.max(...profile.controls.map(({ means }) => {
-      const values = means[group];
-      assert.ok(values.length >= 2 && values.every((value) => Number.isFinite(value) && value > 0));
-      return Math.max(...values) / Math.min(...values);
-    })),
-  ]));
-  assert.ok(Object.values(limits).some((limit) => limit ** 2 < 1 + profile.mutationFraction),
-    'reference noise overlaps the global 30% mutation in every group; profile cannot qualify the gate');
-  return limits;
+  return Math.sqrt(1 + profile.mutationFraction);
 }
 
 function groups(rows) {
@@ -75,36 +78,41 @@ function groups(rows) {
 }
 
 export function compareMeasurements(before, candidate, after, profile = PROFILE) {
-  const limits = noiseLimits(profile);
+  const ratioLimit = relativeLimit(profile);
   const first = groups(before), last = groups(after), measured = groups(candidate);
   const ids = (rows) => rows.map((row) => row.id).sort();
   assert.deepEqual(ids(candidate), ids(before), 'reference and candidate cases must match');
   assert.deepEqual(ids(after), ids(before), 'both references must measure the same cases');
   const lastById = new Map(after.map((row) => [row.id, row]));
   const controls = groups(before.map((row) => ({ ...row, cpu: (row.cpu + lastById.get(row.id).cpu) / 2 })));
-  const result = { pass: true, separationEstablished: false, groups: {}, failures: [] };
+  const result = { pass: true, groups: {}, failures: [] };
   for (const group of Object.keys(controls)) {
     const control = controls[group], current = measured[group];
     const referenceBeforeMean = first[group].mean, referenceAfterMean = last[group].mean;
     const referenceSpread = Math.max(referenceBeforeMean, referenceAfterMean) / Math.min(referenceBeforeMean, referenceAfterMean);
-    const effectiveLimit = Math.max(limits[group], referenceSpread);
     const statistic = group === 'spatial' ? control.maximum : control.mean;
     const scale = Math.max(1, statistic / profile.anchorsMs[group]);
     const budgetMs = profile.targetMs * scale;
     const ratio = current.mean / control.mean;
     result.groups[group] = { scale, budgetMs, referenceMean: control.mean, referenceBeforeMean, referenceAfterMean,
-      candidateMean: current.mean, ratio, profileLimit: limits[group], referenceSpread, noiseLimit: effectiveLimit,
-      separatesGlobalMutation: effectiveLimit ** 2 < 1 + profile.mutationFraction,
+      candidateMean: current.mean, ratio, ratioLimit, referenceSpread,
     };
     for (const row of current.rows) {
       if (row.cpu >= budgetMs) result.failures.push({ kind: 'frame-budget', group, id: row.id, cpu: row.cpu, budgetMs });
     }
-    if (ratio > effectiveLimit) result.failures.push({ kind: 'reference-envelope', group, ratio, limit: effectiveLimit });
+    if (ratio > ratioLimit) result.failures.push({ kind: 'relative-cost', group, ratio, limit: ratioLimit });
   }
-  result.separationEstablished = Object.values(result.groups).some((group) => group.separatesGlobalMutation);
-  if (!result.separationEstablished) result.failures.push({ kind: 'reference-uncertainty',
-    message: 'this bracket cannot separate the global 30% mutation over the observed reference variation',
-  });
   result.pass = result.failures.length === 0;
   return result;
+}
+
+export function assertBudgetVerdicts(verdicts, qualification) {
+  assert.ok(verdicts.candidate.pass, qualification
+    ? 'unchanged source failed qualification; preserve evidence without retry or refitting'
+    : 'render cost exceeds the normalized 8 ms target or fixed relative limit; see report.json');
+  if (qualification) {
+    const mutation = verdicts['slowdown-30-percent'];
+    assert.ok(!mutation.pass && mutation.failures.some(({ kind }) => kind === 'frame-budget' || kind === 'relative-cost'),
+      '30% mutation passed or lacks a measured cost failure; qualification failed');
+  }
 }
