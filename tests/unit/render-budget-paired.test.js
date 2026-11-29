@@ -6,7 +6,7 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createHash } from 'node:crypto';
-import { assertBudgetVerdicts, PROFILE, spatialBlockOf, workerReceipt, MEASUREMENT_FLAGS } from '../helpers/render-budget.js';
+import { assertBudgetVerdicts, PROFILE, workerReceipt, MEASUREMENT_FLAGS } from '../helpers/render-budget.js';
 import { comparePairedMeasurements, createPairedPlan, pairedVerdicts, PAIRS, RELATIVE_ALPHA,
   validatePairedPlan, validatePairedSamples } from '../helpers/render-budget-paired.js';
 import { runPairedBudget } from '../helpers/render-budget-runner.js';
@@ -25,7 +25,7 @@ function measurement(costs = [1000, 1000, 1000], fraction = 0, spatialBlock = 1,
   };
   return { fraction, spatialBlock, spatialCases, worker: workerReceipt([...MEASUREMENT_FLAGS, '--test-concurrency=1']), calibrations: [1.5, 2.8], rows: [
     row('bars', 'startup', 20, 1, 0), ...Array.from({ length: 9 }, (_, i) => row('bars', `warm-${i}`, 80, 5, 1)),
-    ...spatialCases.filter((id) => spatialBlockOf(id) === spatialBlock).map((id) => row('spatial', id, 36, 4, 2)),
+    ...spatialCases.map((id) => row('spatial', id, 36, 1, 2)),
   ] };
 }
 const pairs = (reference = [1000, 1000, 1000], candidate = reference, cases = { reference: CASES, candidate: CASES }) =>
@@ -91,14 +91,16 @@ test('the exact fixed midpoint rejects only the upper side without fitting a noi
 
 test('one Spatial preset at 8 ms fails even though the other 81 presets are cheap', () => {
   const data = pairs();
-  const row = data[7].candidate.rows.at(-1);
-  for (const batch of row.batches) { batch.base.user *= 8; batch.base.system *= 8; }
-  row.cpu = 8;
+  for (const pair of data) {
+    const row = pair.candidate.rows.at(-1);
+    for (const batch of row.batches) { batch.base.user *= 8; batch.base.system *= 8; }
+    row.cpu = 8;
+  }
   const result = comparePairedMeasurements(data);
-  assert.equal(result.randomization.extremeCount, 128);
+  assert.equal(result.randomization.extremeCount, 1, 'the preset is in every pair, so every pair carries the slowdown');
   assert.equal(result.pass, false);
   assert.deepEqual(result.failures.map(({ kind }) => kind), ['frame-budget']);
-  assert.equal(result.failures[0].id, `spatial:${row.id}`);
+  assert.equal(result.failures[0].id, `spatial:${CASES.at(-1)}`);
   assert.equal(result.failures[0].budgetMs, 8);
 });
 
@@ -134,21 +136,31 @@ test('all batches, system CPU, real extra CPU, first frames and case order remai
   assert.throws(() => comparePairedMeasurements(real), /missing real mutation/);
 });
 
-test('each Spatial case is measured once per source and in the same paired block', () => {
+test('every pair measures every Spatial case, so a slowdown of any case moves all eight pairs', () => {
   const data = pairs();
   for (const role of ['reference', 'candidate']) {
     const rows = data.flatMap((pair) => pair[role].rows);
-    assert.equal(rows.reduce((sum, row) => sum + row.frames * row.batches.length, 0), 40_768);
+    assert.equal(rows.reduce((sum, row) => sum + row.frames * row.batches.length, 0), PAIRS * (20 + 9 * 400 + 82 * 36));
   }
   const result = comparePairedMeasurements(data);
-  assert.equal(result.groups.spatial.referenceCpuUs, String(82 * 144 * 1000));
+  assert.equal(result.groups.spatial.referenceCpuUs, String(PAIRS * 82 * 36 * 1000));
   assert.equal(result.groups.warm.referenceCpuUs, String(PAIRS * 9 * 400 * 1000));
-  const moved = structuredClone(data);
-  moved[1].reference.rows[10].id = data[0].reference.rows[10].id;
-  assert.throws(() => comparePairedMeasurements(moved), /every Spatial case of the block is measured/);
+  const missing = structuredClone(data);
+  missing[3].candidate.rows.pop();
+  assert.throws(() => comparePairedMeasurements(missing), /every Spatial case is measured in every pair/);
   const relisted = structuredClone(data);
   relisted[1].candidate = measurement(undefined, 0, 2, CASES.slice(1));
   assert.throws(() => comparePairedMeasurements(relisted), /changed its Spatial cases/);
+});
+
+test('a Spatial case measured in one pair only is refused', () => {
+  const lone = 'v2.only-in-one-pair';
+  const data = pairs();
+  data[0] = { reference: measurement(undefined, 0, 1, [...CASES, lone]), candidate: measurement(undefined, 0, 1, [...CASES, lone]) };
+  assert.throws(() => comparePairedMeasurements(data), /changed its Spatial cases|measured in every pair/);
+  const listed = structuredClone(data);
+  for (const pair of listed.slice(1)) for (const role of ['reference', 'candidate']) pair[role].spatialCases = [...CASES, lone];
+  assert.throws(() => comparePairedMeasurements(listed), /every Spatial case is measured in every pair/);
 });
 
 test('a preset added, removed or renamed by the candidate is paired by id, not by position', () => {
@@ -157,7 +169,7 @@ test('a preset added, removed or renamed by the candidate is paired by id, not b
   const unchanged = comparePairedMeasurements(pairs(undefined, undefined, cases));
   assert.equal(unchanged.pass, true);
   assert.deepEqual(unchanged.cases, { added: ['v2.added', 'spatial-1 renamed'], removed: ['spatial-0', 'spatial-1'] });
-  assert.equal(unchanged.groups.spatial.referenceCpuUs, String(80 * 144 * 1000));
+  assert.equal(unchanged.groups.spatial.referenceCpuUs, String(PAIRS * 80 * 36 * 1000));
   assert.equal(unchanged.groups.spatial.referenceMean, 1);
   assert.equal(unchanged.randomization.p, 1);
   const slowAdded = pairs(undefined, undefined, cases);

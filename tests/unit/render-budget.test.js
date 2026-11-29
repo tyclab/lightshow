@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { addCpuCost, compareMeasurements, MEASUREMENT_FLAGS, relativeLimit, PROFILE,
+import { addCpuCost, compareMeasurements, MEASUREMENT_FLAGS, relativeLimit, PROFILE, SPATIAL_FRAMES,
   validateMeasurement, workerReceipt } from '../helpers/render-budget.js';
 
 test('the mutation adds real user and system CPU until its fraction is reached', () => {
@@ -23,7 +23,7 @@ function measurement() {
   const spatialCases = Array.from({ length: 82 }, (_, i) => `spatial-${i}`);
   return { calibrations: [1.5, 2.8], spatialCases, rows: [
     row('bars', 'startup', 20, 1), ...Array.from({ length: 9 }, (_, i) => row('bars', `warm-${i}`, 80, 5)),
-    ...spatialCases.map((id) => row('spatial', id, 36, 4)),
+    ...spatialCases.map((id) => row('spatial', id, 36, 1)),
   ] };
 }
 
@@ -38,12 +38,12 @@ test('measurement validation rejects a missing cold frame or Spatial batch', () 
   assert.throws(() => validateMeasurement(missingBatch));
   const missingCase = measurement();
   missingCase.rows.pop();
-  assert.throws(() => validateMeasurement(missingCase), /every Spatial case of the block is measured/);
+  assert.throws(() => validateMeasurement(missingCase), /every Spatial case is measured in every pair/);
 });
 
 test('measurement validation rejects reporting the cheapest batch or omitting injected CPU', () => {
   const cheapest = measurement();
-  cheapest.rows[10].batches[3].base.user += 36_000;
+  cheapest.rows[1].batches[3].base.user += 80_000;
   assert.throws(() => validateMeasurement(cheapest), /every batch contributes/);
   const omitted = measurement();
   omitted.rows[0].batches[0].extra.user = 6000;
@@ -69,7 +69,9 @@ test('qualification requires actual added CPU in every batch and unchanged contr
 });
 
 const evidence = JSON.parse(readFileSync(new URL('./render-budget-evidence.json', import.meta.url), 'utf8'));
-const recorded = (job, label) => evidence.cases.map(([id, group, frames], index) => ({ id, group, frames, cpu: job.costs[label][index] }));
+// The pilot's CPU per frame, with each case's frames as one sample of today's workload holds them.
+const FRAMES = { startup: 20, warm: 400, spatial: SPATIAL_FRAMES };
+const recorded = (job, label) => evidence.cases.map(([id, group], index) => ({ id, group, frames: FRAMES[group], cpu: job.costs[label][index] }));
 
 test('candidate slowdown cannot increase its own machine scale', () => {
   const reference = recorded(evidence.jobs[0], 'reference-before');
@@ -94,7 +96,7 @@ test('one Spatial row crossing 8 normalized ms fails even when the group mean fi
 
 test('a Spatial case only the candidate has meets the budget the reference machine sets', () => {
   const reference = recorded(evidence.jobs[0], 'reference-before');
-  const added = { id: 'spatial:v2.added', group: 'spatial', frames: 144 };
+  const added = { id: 'spatial:v2.added', group: 'spatial', frames: SPATIAL_FRAMES };
   const budget = compareMeasurements(reference, reference).groups.spatial.budgetMs;
   assert.equal(compareMeasurements(reference, [...reference, { ...added, cpu: budget * .99 }]).pass, true);
   const slow = compareMeasurements(reference, [...reference, { ...added, cpu: budget }]);

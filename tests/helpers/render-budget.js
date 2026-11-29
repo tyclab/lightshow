@@ -1,15 +1,11 @@
 import assert from 'node:assert/strict';
-import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 
 export const PROFILE = JSON.parse(readFileSync(new URL('./render-budget-profile.json', import.meta.url), 'utf8'));
 export const MEASUREMENT_FLAGS = Object.freeze(['--no-concurrent-recompilation']);
 export const PAIRS = 8;
-
-// A case keeps its block when other presets are added, removed or renamed, so both sources measure it in the same pair.
-export function spatialBlockOf(id) {
-  return createHash('sha256').update(id).digest().readUInt32BE(0) % PAIRS + 1;
-}
+// Every pair measures every Spatial case once, so a slowdown of any of them moves all eight pairs.
+export const SPATIAL_FRAMES = 36;
 
 export function workerReceipt(execArgv = process.execArgv) {
   assert.ok(execArgv.includes(MEASUREMENT_FLAGS[0]), 'render worker requires synchronous optimization');
@@ -40,9 +36,8 @@ export function validateMeasurement(sample, fraction) {
   const block = sample.spatialBlock, cases = sample.spatialCases;
   if (block !== undefined) assert.ok(Number.isInteger(block) && block >= 1 && block <= PAIRS, 'invalid Spatial block');
   assert.ok(Array.isArray(cases) && cases.length > 0 && cases.every((id) => typeof id === 'string'), 'the source lists its Spatial cases');
-  assert.deepEqual(spatial.map((row) => row.id), block === undefined ? cases : cases.filter((id) => spatialBlockOf(id) === block),
-    'every Spatial case of the block is measured');
-  assert.ok(spatial.every((row) => row.frames === 36 && row.batches.length === 4));
+  assert.deepEqual(spatial.map((row) => row.id), cases, 'every Spatial case is measured in every pair');
+  assert.ok(spatial.every((row) => row.frames === SPATIAL_FRAMES && row.batches.length === 1));
   assert.equal(sample.rows.length, bars.length + spatial.length);
   assert.equal(new Set(sample.rows.map((row) => `${row.group}:${row.id}`)).size, sample.rows.length);
   for (const row of sample.rows) {
@@ -80,7 +75,7 @@ export function relativeLimit(profile = PROFILE) {
 function groups(rows) {
   assert.equal(new Set(rows.map((row) => row.id)).size, rows.length);
   const result = {};
-  for (const [group, count, frames] of [['startup', 1, 20], ['warm', 9, 400], ['spatial', 0, 144]]) {
+  for (const [group, count, frames] of [['startup', 1, 20], ['warm', 9, 400], ['spatial', 0, SPATIAL_FRAMES]]) {
     const selected = rows.filter((row) => row.group === group);
     if (count) assert.equal(selected.length, count, 'all bar cases are required');
     else assert.ok(selected.length > 0, 'Spatial cases are required');

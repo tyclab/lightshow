@@ -2595,16 +2595,16 @@ request that causes it. It allocates eight reference/candidate pairs before
 measuring and randomizes their order within each pair. Each process measures the
 cold 20-frame startup and the nine warm bar patterns in sequence so the
 crossfade has its preceding look. Every Spatial preset, plus four costly fixed
-cases, constructs its own renderer, clock and universe store. A hash of its id
-assigns each case to one of the eight pairs, so a preset keeps its pair when
-others are added, removed or renamed, and both sides of a pair measure the same
-cases, including all four consecutive 36-frame batches per preset. Each case is
-measured once per source; with the current 82 cases that is 40,768 frames per
-source and 81,536 per Node job. Each block starts a new process, so more Spatial
-presets encounter cold code than in a single long run.
+cases, constructs its own renderer, clock and universe store, and every pair
+measures every one of them for 36 frames, from the first frame it lights; a case
+that does not light within 288 frames (the frames all pairs measure together)
+fails. A slowdown of any preset therefore moves all eight pairs, which the
+relative check needs: it rejects only when every pair agrees. Each case gets 288
+frames per source; with the current 82 cases that is 52,576 frames per source
+and 105,152 per Node job.
 
 Every case has an 8 ms normalized mean CPU target. Startup and warm bar costs
-are averaged over their eight measurements. Each Spatial case uses its own 144
+are averaged over their eight measurements. Each Spatial case uses its 288
 frames. Machine scales use the reference observations and fixed historical
 anchors; `tests/unit/render-budget.test.js` holds the job readings they come
 from. A preset only the candidate has meets the same target. A separate relative

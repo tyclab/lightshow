@@ -111,7 +111,7 @@ export function comparePairedMeasurements(pairs, profile = PROFILE) {
     return vector;
   });
   const pooled = (role) => Array.from(totals[role].values(), ({ row, cpu, samples }) => {
-    assert.equal(samples, row.group === 'spatial' ? 1 : PAIRS, `incorrect measurement count for ${row.id}`);
+    assert.equal(samples, PAIRS, `${row.id} is measured in every pair`);
     return { ...row, cpu: Number(cpu) / samples / row.frames / 1000 };
   });
   const result = compareMeasurements(pooled('reference'), pooled('candidate'), profile);
