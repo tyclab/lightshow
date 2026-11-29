@@ -59,11 +59,15 @@ export function summarize(sample, fraction) {
   }));
 }
 
-export function relativeLimit(profile = PROFILE) {
+function validateProfile(profile) {
   assert.equal(profile.targetMs, 8, 'the normalized frame target stays 8 ms');
   assert.equal(profile.mutationFraction, 0.3, 'qualification must add 30% CPU');
   assert.deepEqual(Object.keys(profile.anchorsMs).sort(), ['spatial', 'startup', 'warm']);
   assert.ok(Object.values(profile.anchorsMs).every((value) => Number.isFinite(value) && value > 0));
+}
+
+export function relativeLimit(profile = PROFILE) {
+  validateProfile(profile);
   return Math.sqrt(1 + profile.mutationFraction);
 }
 
@@ -82,30 +86,20 @@ function groups(rows) {
   return result;
 }
 
-export function compareMeasurements(before, candidate, after, profile = PROFILE) {
-  const ratioLimit = relativeLimit(profile);
-  const first = groups(before), last = groups(after), measured = groups(candidate);
-  const ids = (rows) => rows.map((row) => row.id).sort();
-  assert.deepEqual(ids(candidate), ids(before), 'reference and candidate cases must match');
-  assert.deepEqual(ids(after), ids(before), 'both references must measure the same cases');
-  const lastById = new Map(after.map((row) => [row.id, row]));
-  const controls = groups(before.map((row) => ({ ...row, cpu: (row.cpu + lastById.get(row.id).cpu) / 2 })));
+export function compareMeasurements(reference, candidate, profile = PROFILE) {
+  validateProfile(profile);
+  const controls = groups(reference), measured = groups(candidate);
+  assert.deepEqual(candidate.map((row) => row.id).sort(), reference.map((row) => row.id).sort(), 'reference and candidate cases must match');
   const result = { pass: true, groups: {}, failures: [] };
   for (const group of Object.keys(controls)) {
     const control = controls[group], current = measured[group];
-    const referenceBeforeMean = first[group].mean, referenceAfterMean = last[group].mean;
-    const referenceSpread = Math.max(referenceBeforeMean, referenceAfterMean) / Math.min(referenceBeforeMean, referenceAfterMean);
     const statistic = group === 'spatial' ? control.maximum : control.mean;
     const scale = Math.max(1, statistic / profile.anchorsMs[group]);
     const budgetMs = profile.targetMs * scale;
-    const ratio = current.mean / control.mean;
-    result.groups[group] = { scale, budgetMs, referenceMean: control.mean, referenceBeforeMean, referenceAfterMean,
-      candidateMean: current.mean, ratio, ratioLimit, referenceSpread,
-    };
+    result.groups[group] = { scale, budgetMs, referenceMean: control.mean, candidateMean: current.mean };
     for (const row of current.rows) {
       if (row.cpu >= budgetMs) result.failures.push({ kind: 'frame-budget', group, id: row.id, cpu: row.cpu, budgetMs });
     }
-    if (ratio > ratioLimit) result.failures.push({ kind: 'relative-cost', group, ratio, limit: ratioLimit });
   }
   result.pass = result.failures.length === 0;
   return result;

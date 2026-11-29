@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { randomInt } from 'node:crypto';
-import { compareMeasurements, PAIRS, PROFILE, summarize, validateMeasurement, workerReceipt } from './render-budget.js';
+import { compareMeasurements, PAIRS, PROFILE, relativeLimit, summarize, validateMeasurement, workerReceipt } from './render-budget.js';
 
 export { PAIRS };
 export const RELATIVE_ALPHA = 0.005;
@@ -109,8 +109,8 @@ export function comparePairedMeasurements(pairs, profile = PROFILE) {
     return { ...row, cpu: Number(total[role]) / samples / row.frames / 1000 };
   });
   const reference = pooled('reference'), candidate = pooled('candidate');
-  const result = compareMeasurements(reference, candidate, reference, profile);
-  result.failures = result.failures.filter(({ kind }) => kind !== 'relative-cost');
+  const result = compareMeasurements(reference, candidate, profile);
+  const ratioLimit = relativeLimit(profile);
   const referenceTotals = sumVectors(vectors.map((pair) => pair.reference));
   const candidateTotals = sumVectors(vectors.map((pair) => pair.candidate));
   const observed = maximumRatio(candidateTotals, referenceTotals);
@@ -132,14 +132,12 @@ export function comparePairedMeasurements(pairs, profile = PROFILE) {
   for (const [index, group] of GROUPS.entries()) {
     const control = referenceTotals[index], current = candidateTotals[index];
     const values = result.groups[group];
-    delete values.referenceBeforeMean;
-    delete values.referenceAfterMean;
-    delete values.referenceSpread;
     values.referenceCpuUs = control.toString();
     values.candidateCpuUs = current.toString();
     values.ratio = Number(current) / Number(control);
+    values.ratioLimit = ratioLimit;
     if (10n * current * current > 13n * control * control && p <= RELATIVE_ALPHA) {
-      result.failures.push({ kind: 'relative-cost', group, ratio: values.ratio, limit: values.ratioLimit, p, alpha: RELATIVE_ALPHA });
+      result.failures.push({ kind: 'relative-cost', group, ratio: values.ratio, limit: ratioLimit, p, alpha: RELATIVE_ALPHA });
     }
   }
   result.pass = result.failures.length === 0;
