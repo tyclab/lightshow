@@ -13,7 +13,7 @@ import { UV_BOOST, colourMixer, isPale, mixColours } from '../../src/shared/colo
 import { HEX_COLOUR, START_COLOURS, parseHex, toHex } from '../../src/shared/palette-model.ts';
 import { samplePalette } from '../../src/shared/effects/palette.ts';
 import { COLOR_PRESETS, PATTERNS } from '../../src/server/presets.ts';
-import { DUOS, PALETTE_IDS, PALETTE_NAMES, TETRADS, TRIADS, WHITE_LOOKS } from '../../src/server/palettes.ts';
+import { DUOS, PALETTE_NAMES, TETRADS, TRIADS, WHITE_LOOKS } from '../../src/server/palettes.ts';
 import { ALL_PALETTES } from '../../src/server/palette-catalogue.ts';
 import { CATALOGUE, LEGACY_PRESETS, presetById } from '../../src/shared/effects/catalogue.ts';
 import { KINDS } from '../../src/shared/effects/registry.ts';
@@ -48,7 +48,8 @@ test('the line between pale and saturated: the four white presets fall on the pa
 
 test('only the looks whose name says white hold white or pale presets, at every size', () => {
   assert.deepEqual([...WHITE_LOOKS].map((id) => PALETTE_NAMES[id]).sort(), ['Arctic', 'Lunar', 'Whiteout']);
-  for (const id of PALETTE_IDS) {
+  // Over the named looks, so a bank that lost one fails here instead of being skipped.
+  for (const id of Object.keys(PALETTE_NAMES)) {
     for (const [size, bank] of [[4, TETRADS], [3, TRIADS], [2, DUOS]]) {
       const pale = bank[id].filter((i) => isPale(COLOR_PRESETS[i])).map((i) => COLOR_PRESETS[i].name);
       if (WHITE_LOOKS.has(id)) continue;
@@ -115,7 +116,8 @@ test('a mix of two colours that are not pale is never pale', () => {
   assert.deepEqual(mixColours(cyan, { r: 0, g: 112, b: 128 }, 0.5), { r: 0, g: 169, b: 192, w: 0, a: 0, uv: 0 }, 'one hue: a plain mix');
 });
 
-// Every unit's colour, folded as transport folds it for a lamp without the dies, at a level that is more than rounding.
+// Every unit's colour, folded as transport folds it for a lamp without the dies, at a level that is more than rounding;
+// lit counts the unit frames above that level, so a walk over dark frames cannot pass for one over colour.
 const LIT = 24;
 function rendered(id, slots, background) {
   const { fixtures, profileOf } = syntheticRig();
@@ -134,6 +136,7 @@ function rendered(id, slots, background) {
     safety: { acknowledged: true, hdFlashIntervalMs: 350 }, effect: presetById(id)?.spec ?? null,
   };
   const pale = [];
+  let lit = 0;
   for (let k = 0; k < 48; k++) {
     const beatPos = k * 0.6667 + 0.01, ms = beatPos * 500;
     input.audio = { ...DEMO_AUDIO_SOURCE.frameAt(ms * 120 / DEMO_BPM), t: ms };
@@ -148,26 +151,48 @@ function rendered(id, slots, background) {
       const colour = { r: at(m.red), g: at(m.green), b: at(m.blue), w: Math.max(at(m.white), at(m.coolWhite)),
         a: Math.max(at(m.amber), at(m.warmWhite)), uv: at(m.uv) / UV_BOOST };
       const peak = Math.max(colour.r + colour.w + colour.a + colour.uv * 0.45, colour.g + colour.w + colour.a, colour.b + colour.w + colour.uv);
-      if (Math.min(255, peak) * (u.dimmer === undefined ? 1 : at(u.dimmer) / 255) >= LIT && isPale(colour)) pale.push(`beat ${beatPos.toFixed(2)} ${JSON.stringify(colour)}`);
+      if (Math.min(255, peak) * (u.dimmer === undefined ? 1 : at(u.dimmer) / 255) < LIT) continue;
+      lit++;
+      if (isPale(colour)) pale.push(`beat ${beatPos.toFixed(2)} ${JSON.stringify(colour)}`);
     }
   }
-  return pale;
+  return { pale, lit };
 }
 
 // The looks to render on: the fresh start's opposites side by side, amber next to blue, UV next to cyan, and a duo.
 const LOOKS = [['the fresh start', [0, 6, 4, 8]], ['Royal', TETRADS.royal], ['Noir UV', TETRADS.noirUv],
   ['Halloween', TETRADS.halloween], ['Hard Techno as a duo', [...DUOS.hardTechno, ...DUOS.hardTechno]]];
 const IDS = [...new Set([...CATALOGUE.map((p) => p.id), ...PATTERNS.map((p) => p.id)])].filter((id) => !WHITE_PICKS.has(id));
+// Dark here by design: Blackout and Kill, and the picture flash, which draws only a picture the render has none of.
+const DARK = ['ldj.visualizer.flash', 'ldj.Blackout', 'energy.kill'];
+
+function palePerEffect(slots, background) {
+  const found = [], dark = [];
+  for (const id of IDS) {
+    const { pale, lit } = rendered(id, slots, background);
+    if (!lit) dark.push(id);
+    if (pale.length) found.push(`${id}: ${pale[0]}`);
+  }
+  return { found, dark };
+}
+
+test('the walk sees light: a white preset picked in every slot renders pale light it reports', () => {
+  const coolWhite = COLOR_PRESETS.findIndex((preset) => preset.name === 'Cool White');
+  const { pale, lit } = rendered('solid', [coolWhite, coolWhite, coolWhite, coolWhite]);
+  assert.ok(lit > 0 && pale.length === lit, `${pale.length} of ${lit} lit unit frames reported pale`);
+});
 
 for (const [name, slots] of LOOKS) {
   test(`every effect and classic pattern renders no pale light on ${name}`, () => {
-    const found = IDS.flatMap((id) => rendered(id, slots).slice(0, 1).map((first) => `${id}: ${first}`));
+    const { found, dark } = palePerEffect(slots);
+    assert.deepEqual(dark, DARK, 'every other effect lights a unit, so its colours are read');
     assert.deepEqual(found, []);
   });
 }
 
 test('a Fixed background opposite the look mixes into no pale light', () => {
   const background = { version: 1, mode: 'fixed', level: 0.6, colour: { r: 0, g: 225, b: 255, w: 0, a: 0, uv: 0 } };
-  const found = IDS.flatMap((id) => rendered(id, [0, 8, 1, 6], background).slice(0, 1).map((first) => `${id}: ${first}`));
+  const { found, dark } = palePerEffect([0, 8, 1, 6], background);
+  assert.deepEqual(dark, DARK.filter((id) => id !== 'ldj.visualizer.flash'), 'the background lights what the look leaves dark');
   assert.deepEqual(found, []);
 });

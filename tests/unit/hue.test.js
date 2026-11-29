@@ -61,20 +61,7 @@ test('several channels are laid out back to back in order', () => {
   assert.strictEqual(packet.readUInt16BE(62), 65535, 'its green');
 });
 
-// ── Colour widening ─────────────────────────────────────────────────────────
-// ×257 rather than <<8: the naive shift can never reach full output, so a rig
-// at 100% would sit a step below the Hue app's own maximum.
-test('8-bit colour widens to the full 16-bit range', () => {
-  assert.strictEqual(stream.to16(0), 0);
-  assert.strictEqual(stream.to16(255), 65535);
-  assert.strictEqual(stream.to16(128), 32896);
-});
-
-test('out-of-range colour is clamped rather than wrapping', () => {
-  assert.strictEqual(stream.to16(-5), 0);
-  assert.strictEqual(stream.to16(300), 65535);
-  assert.strictEqual(stream.to16(undefined), 0);
-});
+// Colour widening (×257, so 255 reaches the Hue app's own maximum) is held in frame-levels.test.js.
 
 // ── Configuration ───────────────────────────────────────────────────────────
 
