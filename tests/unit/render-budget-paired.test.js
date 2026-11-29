@@ -13,7 +13,7 @@ import { runPairedBudget } from '../helpers/render-budget-runner.js';
 
 const candidateSha = '2'.repeat(40);
 const groups = ['startup', 'warm', 'spatial'];
-function measurement(costs = [1000, 1000, 1000], fraction = 0) {
+function measurement(costs = [1000, 1000, 1000], fraction = 0, spatialBlock = 1) {
   const row = (group, id, frames, count, groupIndex) => {
     const total = frames * costs[groupIndex], user = Math.floor(total * .6);
     const base = { user, system: total - user };
@@ -22,15 +22,16 @@ function measurement(costs = [1000, 1000, 1000], fraction = 0) {
     return { group, id, frames, batches: Array.from({ length: count }, () => ({ base: { ...base }, extra: { ...extra } })),
       cpu: (base.user + base.system + extra.user + extra.system) / frames / 1000 };
   };
-  return { fraction, worker: workerReceipt([...MEASUREMENT_FLAGS, '--test-concurrency=1']), calibrations: [1.5, 2.8], rows: [
+  return { fraction, spatialBlock, worker: workerReceipt([...MEASUREMENT_FLAGS, '--test-concurrency=1']), calibrations: [1.5, 2.8], rows: [
     row('bars', 'startup', 20, 1, 0), ...Array.from({ length: 9 }, (_, i) => row('bars', `warm-${i}`, 80, 5, 1)),
-    ...Array.from({ length: 82 }, (_, i) => row('spatial', `spatial-${i}`, 36, 4, 2)),
+    ...Array.from({ length: 82 }, (_, i) => i).filter((i) => i % PAIRS === spatialBlock - 1)
+      .map((i) => row('spatial', `spatial-${i}`, 36, 4, 2)),
   ] };
 }
 const pairs = (reference = [1000, 1000, 1000], candidate = reference) =>
-  Array.from({ length: PAIRS }, () => ({ reference: measurement(reference), candidate: measurement(candidate) }));
+  Array.from({ length: PAIRS }, (_, i) => ({ reference: measurement(reference, 0, i + 1), candidate: measurement(candidate, 0, i + 1) }));
 const plan = (qualification = true) => createPairedPlan(REFERENCE_COMMIT, candidateSha, qualification, (size) => size - 1);
-const samples = (allocation) => allocation.samples.map((entry) => ({ ...entry, ...measurement(undefined, entry.fraction) }));
+const samples = (allocation) => allocation.samples.map((entry) => ({ ...entry, ...measurement(undefined, entry.fraction, entry.block) }));
 
 test('eight is the minimum exact resolution for the declared per-job policy', () => {
   assert.equal(PAIRS, 8);
@@ -62,7 +63,7 @@ test('each group including cold startup independently rejects 30% with all other
 
 test('one equal pair prevents rejection despite a pooled ratio above the effect boundary', () => {
   const data = pairs(undefined, [1300, 1300, 1300]);
-  data[7].candidate = measurement();
+  data[7].candidate = measurement(undefined, 0, 8);
   const result = comparePairedMeasurements(data);
   assert.ok(result.groups.startup.ratio > Math.sqrt(1.3));
   assert.equal(result.randomization.extremeCount, 2);
@@ -87,18 +88,16 @@ test('the exact fixed midpoint rejects only the upper side without fitting a noi
   assert.ok(above.failures.every(({ kind }) => kind === 'relative-cost'));
 });
 
-test('a pooled row at 8 ms fails independently of the joint relative p-value', () => {
+test('one Spatial preset at 8 ms fails even though the other 81 presets are cheap', () => {
   const data = pairs();
-  for (const pair of data) {
-    const row = pair.candidate.rows[10];
-    for (const batch of row.batches) { batch.base.user *= 8; batch.base.system *= 8; }
-    row.cpu = 8;
-  }
-  data[7].reference = structuredClone(data[7].candidate);
+  const row = data[7].candidate.rows.at(-1);
+  for (const batch of row.batches) { batch.base.user *= 8; batch.base.system *= 8; }
+  row.cpu = 8;
   const result = comparePairedMeasurements(data);
-  assert.equal(result.randomization.extremeCount, 2);
+  assert.equal(result.randomization.extremeCount, 128);
   assert.equal(result.pass, false);
   assert.deepEqual(result.failures.map(({ kind }) => kind), ['frame-budget']);
+  assert.equal(result.failures[0].id, `spatial:${row.id}`);
   assert.equal(result.failures[0].budgetMs, 8);
 });
 
@@ -125,13 +124,28 @@ test('all batches, system CPU, real extra CPU, first frames and case order remai
     corrupt(data[0].candidate);
     assert.throws(() => comparePairedMeasurements(data));
   }
-  const real = pairs().map((pair) => ({ ...pair, candidate: measurement(undefined, .3) }));
+  const real = pairs().map((pair, i) => ({ ...pair, candidate: measurement(undefined, .3, i + 1) }));
   const result = comparePairedMeasurements(real);
   assert.equal(result.randomization.extremeCount, 1);
   assert.equal(result.groups.startup.candidateCpuUs, String(8 * 20 * 1300));
   real[0].candidate.rows[0].batches[0].extra.system--;
   real[0].candidate.rows[0].cpu -= 1 / 20 / 1000;
   assert.throws(() => comparePairedMeasurements(real), /missing real mutation/);
+});
+
+test('each Spatial case is measured once per source and in the same paired block', () => {
+  const data = pairs();
+  for (const role of ['reference', 'candidate']) {
+    const rows = data.flatMap((pair) => pair[role].rows);
+    assert.equal(rows.reduce((sum, row) => sum + row.frames * row.batches.length, 0), 40_768);
+  }
+  const result = comparePairedMeasurements(data);
+  assert.equal(result.groups.spatial.referenceCpuUs, String(82 * 144 * 1000));
+  assert.equal(result.groups.warm.referenceCpuUs, String(PAIRS * 9 * 400 * 1000));
+  data[1].reference.rows[10].id = data[0].reference.rows[10].id;
+  assert.throws(() => comparePairedMeasurements(data), /paired cases differ/);
+  data[1].candidate.rows[10].id = data[1].reference.rows[10].id;
+  assert.throws(() => comparePairedMeasurements(data), /incorrect measurement count/);
 });
 
 test('each independently requested uniform choice has all six complete triplet orders', () => {
@@ -167,6 +181,7 @@ test('missing, duplicated, reordered or relabelled allocations and raw samples c
     (value) => { value[1] = structuredClone(value[0]); },
     (value) => { [value[0], value[1]] = [value[1], value[0]]; },
     (value) => { value[0].source = '3'.repeat(40); },
+    (value) => { value[0].spatialBlock = 2; },
     (value) => { value[0].worker.execArgv = []; },
   ]) {
     const invalid = structuredClone(raw);
@@ -212,7 +227,8 @@ test('runner saves allocation before calibration and retains all 24 fake process
     assert.deepEqual(args.slice(0, 3), [...MEASUREMENT_FLAGS, '--test', '--test-concurrency=1']);
     const entry = allocation.samples[workers++];
     assert.equal(options.env.LIGHTSHOW_BUDGET_SOURCE, entry.role === 'reference' ? reference : candidate);
-    const fake = measurement(entry.role === 'candidate' ? [1300, 1300, 1300] : undefined, entry.fraction);
+    assert.equal(Number(options.env.LIGHTSHOW_BUDGET_BLOCK), entry.block);
+    const fake = measurement(entry.role === 'candidate' ? [1300, 1300, 1300] : undefined, entry.fraction, entry.block);
     writeFileSync(options.env.LIGHTSHOW_BUDGET_OUTPUT, JSON.stringify(fake));
     return { status: 0, stdout: '', stderr: '' };
   };

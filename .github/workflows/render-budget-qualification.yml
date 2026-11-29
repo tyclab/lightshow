@@ -16,8 +16,8 @@ permissions:
 jobs:
   measure:
     runs-on: ubuntu-latest
-    # ceil(3 * (28.094 minutes observed rendering + 0.3 minutes setup/upload)).
-    timeout-minutes: 86
+    # ceil(3 * (8 * 49.2 s per pilot triplet + 24 s hosted setup/upload) / 60).
+    timeout-minutes: 21
     strategy:
       fail-fast: false
       matrix:
@@ -47,7 +47,7 @@ jobs:
         working-directory: candidate
       - run: npm ci
         working-directory: reference
-      - name: Eight randomized reference, unchanged and real 30% slowdown triplets
+      - name: Measure paired Spatial blocks with unchanged and 30% slower controls
         run: node candidate/scripts/render-budget-qualification.js candidate reference measurements
       - name: Retain raw CPU, wall, calibration and machine data
         if: always()

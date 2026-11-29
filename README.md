@@ -2583,81 +2583,48 @@ uses the TypeScript 6 API compatibility package: TypeScript 7.0 has no compiler
 API, and the compatibility package's dependency also exports a `tsc` command.
 
 `npm run check` and both Node CI jobs run performance tests separately from the
-parallel correctness tests. The 3,000-unit render budget includes DDP, OpenRGB and
-Hue capabilities, real output guards, synthetic audio/picture inputs and assertions
-that rendered RGB bytes become visible. It includes first frames and averages all
-batches rather than selecting the cheapest. Every case has an 8 ms normalized
-CPU target. Eight independently randomized pairs each run an immutable renderer and lockfile
-(`08e03259`) and the candidate in fresh processes, with source order randomized
-within each pair. The complete allocation is saved before any measurement, and
-all 16 processes contribute. Corresponding rows are pooled across all eight
-samples per source; startup, warm patterns and Spatial work each get their own scale. The source and
-measured anchors live in `tests/helpers/render-budget-profile.json`; candidate
-cost never sets its own budget. A separate default-VM process runs the original
-arithmetic diagnostic before rendering, so machine comparisons retain that VM
-regime. The workers' own arithmetic readings are recorded separately. Neither
-diagnostic affects a budget or counts as a renderer sample.
-An average CPU target does not certify individual frame deadlines.
+parallel correctness tests. The render benchmark measures first frames and every
+batch of whole-process user and system CPU. It exercises real output guards, DDP,
+OpenRGB and Hue capabilities on a 3,000-unit rig with synthetic audio and picture
+inputs. Each Spatial preset must produce visible RGB bytes.
 
-The supplemental relative check compares the three complete group CPU totals
-with the pooled reference. Its statistic is the largest group ratio. It enumerates
-all 256 within-pair source swaps, moving each process's three-group vector together,
-and counts statistics at least as large as observed, including ties. Integer CPU
-totals and cross-products keep those comparisons exact. It rejects only when
-the largest ratio exceeds sqrt(1.3), the geometric midpoint between unchanged
-cost and a 30% slowdown, and the exact one-sided p-value is at most 0.005.
-Neither boundary is fitted to noise or passing runs. Reference spread remains
-diagnostic; candidate cost sets neither its scale nor its threshold.
+CI compares the candidate with the pinned renderer and lockfile in
+`tests/helpers/render-budget-profile.json` on the same machine. It allocates
+eight reference/candidate pairs before measuring and randomizes their order
+within each pair. Each process measures the cold 20-frame startup and the nine
+warm bar patterns in sequence so the crossfade has its preceding look. The 82
+Spatial cases each construct their own renderer, clock and universe store. They
+are divided round-robin among the pairs. Both sides of a pair measure the same
+10 or 11 presets, including all four consecutive 36-frame batches per preset.
+That is 40,768 frames per source and 81,536 per Node job. Each block starts a new
+process, so more Spatial presets encounter cold code than in a single long run.
 
-Eight is the minimum pair count with that probability resolution, not a guarantee
-of 30% detection power. Under the no-source-effect randomization null, the two-Node
-relative-check error bound is at most 2/256. It does not cover the separate
-absolute 8 ms checks or prove equivalence when a difference is not rejected.
-Process isolation does not reset host caches or temperature; source-dependent
-carryover can violate that null. A slowdown can fit 8 ms and still fail the
-relative check; a small change confined to one cheap preset can remain below
-both limits. Every preset keeps its absolute normalized target. Missing cases
-and changed frame counts fail.
+Every case has an 8 ms normalized mean CPU target. Startup and warm bar costs
+are averaged over their eight measurements. Each Spatial case uses its own 144
+frames. Machine scales use the reference observations and fixed historical
+anchors. A separate relative check compares total CPU for startup, warm bars
+and Spatial effects. It rejects an increase above sqrt(1.3) when the exact
+one-sided probability is at most 0.005. It counts all 256 possible swaps of the
+matched process pairs, including ties, keeping each block's three totals together.
+The conditional false-rejection bound for this relative check across the two Node
+jobs is 2/256 under source-label exchangeability. It excludes the per-case 8 ms
+checks. A change confined to one cheap preset can fit both limits.
 
-All measurement workers use `--no-concurrent-recompilation`. Optimizations
-requested during measured frames are charged synchronously there; compilation
-triggered by untimed imports or setup can finish before the frame interval.
-Every original frame, batch and whole-process CPU counter stays included, but
-this controlled scheduling is not identical to default production startup cost
-or concurrent-compiler tail latency. JIT tiers remain enabled; GC and other VM
-settings remain at their defaults. Production runtime flags are unchanged.
+Render workers use `--no-concurrent-recompilation`. The default-VM and worker
+arithmetic diagnostics are recorded separately from the verdict. Mean CPU with
+controlled optimization does not measure production frame deadlines or compiler
+tail latency. For local performance checks, check out the profile's
+`referenceCommit` in a separate clean directory, install its locked dependencies
+with `npm ci`, and set `LIGHTSHOW_RENDER_REFERENCE` to that directory. CI prepares
+it automatically.
 
-CI prepares the reference automatically. For local performance checks, prepare
-a separate checkout at the profile's `referenceCommit`, install its locked
-dependencies with `npm ci`, and set `LIGHTSHOW_RENDER_REFERENCE` to its absolute
-path. The reference must be unmodified. A source or fixture incompatibility
-requires a documented reference/profile update with before/after evidence;
-the pin never advances automatically with the candidate.
-
-**Render budget qualification** uses the same comparison with eight independently
-randomized reference/unchanged/real-30%-mutation triplets: 24 fresh processes per
-job, on four hosted jobs (Node 24 and 26, twice independently). The job count
-exercises both supported versions more than once; it is not a reliability or
-power estimate. Qualification conditions on the third source's position to
-compare unchanged/reference and mutation/reference; shared references do not
-make those verdicts independent. The two-Node error bound above does not apply
-to this four-job family. Default-VM arithmetic and CPU models report the machines
-actually used; flagged arithmetic cannot fill a coverage gap.
-The mutation spends CPU after each batch; wall measurements remain rendering-only.
-All 92 cases, 374 batches and 15,428 frames per process are retained. Raw artifacts include
-base/added CPU, wall, arithmetic, source/profile hashes and machine details.
-Qualification fails if unchanged source is red or the mutation does not fail
-through a measured CPU comparison. Worker argv, Node/V8, source cleanliness and
-monotonic timestamps bind the measurements to their declared inputs. Preserve
-contradicting evidence; do not retry for green or adjust the fixed threshold to
-qualification results. Do not add samples or retry an allocation until a preferred
-result appears. The adoption pilot accepted unchanged source and rejected actual
-30% mutations on both Node versions, each on AMD EPYC 7763. Its 24-process jobs
-took 28.09 and 27.16 minutes of rendering; their unchanged controls project
-16.85 and 16.37 minutes for ordinary 16-process checks, before setup and other
-CI work. Both pilot machines were in the high arithmetic-calibration range, so
-that pilot alone does not establish low-range coverage. These measured verdicts
-do not erase earlier contradictory methods or promise universal reliability.
+**Render budget qualification** runs when the benchmark changes or on request.
+Four hosted jobs exercise Node 24 and 26 twice each. Within each of the eight
+blocks they randomize the order of the reference, unchanged candidate and
+candidate with at least 30% real CPU added after every measured batch.
+Qualification requires the unchanged control to pass and the slowdown to fail.
+The saved allocation, source/profile hashes, machine details, worker timings and
+per-batch CPU counters let the results be checked independently.
 
 For a longer trace, run `node scripts/bench-effects-runtime.js --seconds=32`
 (`--all` includes every spatial preset). It reports every frame, the first second

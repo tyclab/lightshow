@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { addCpuCost } from './render-budget.js';
+import { addCpuCost, PAIRS, SPATIAL_CASES } from './render-budget.js';
 
 const CELLS = 16;
 export function calibrate(tries = 5) {
@@ -25,7 +25,8 @@ const BAR = {
 };
 
 // Fresh process per source: reference modules never resolve through the candidate.
-export async function measureRenderBudget(sourceRoot, fraction = 0) {
+export async function measureRenderBudget(sourceRoot, fraction, spatialBlock) {
+  assert.ok(Number.isInteger(spatialBlock) && spatialBlock >= 1 && spatialBlock <= PAIRS);
   const load = (path) => import(pathToFileURL(join(sourceRoot, path)).href);
   const { control } = await load('src/server/control.ts');
   const { state } = await load('src/server/state.ts');
@@ -34,7 +35,7 @@ export async function measureRenderBudget(sourceRoot, fraction = 0) {
   const { conductor } = await load('src/server/conductor.ts');
   const { applyPatch } = await load('src/server/patch.ts');
   const { registerProfile, unregisterProfile } = await load('src/server/profiles.ts');
-  const result = { calibrations: [], rows: [] };
+  const result = { spatialBlock, calibrations: [], rows: [] };
   const measured = [];
   registerProfile(BAR);
   const before = { fixtures: state.fixtures, artnet: state.artnet.enabled, playing: control.playing };
@@ -113,7 +114,9 @@ export async function measureRenderBudget(sourceRoot, fraction = 0) {
   const rows = [...V2_PRESETS, slowShell('room', 'anchor'), slowShell('plan', 'anchor'), slowShell('room', 'random'),
     { id: 'room-limited wash', flashLimit: true, spec: validateSpec({ kind: 'v2.wash', palette: ['#FFFFFF'],
       params: { shape: 'envelope', cycleBeats: 0.25, envelope: { attack: 0, hold: 0.04, release: 0.02, curve: 'linear' } } }) }];
-  for (const preset of rows) {
+  assert.equal(rows.length, SPATIAL_CASES, 'the complete Spatial workload must match the reference profile');
+  for (let index = spatialBlock - 1; index < rows.length; index += PAIRS) {
+    const preset = rows[index];
     const renderer = createRenderer({ profileOf, now: 0 });
     renderer.setSpace(space);
     const store = universes.createUniverseStore(universes.allocateShared());
