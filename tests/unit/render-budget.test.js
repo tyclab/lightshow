@@ -96,6 +96,17 @@ test('fast references retain the 8 ms floor and all cases remain required', () =
   assert.throws(() => compareMeasurements(reference, reference.slice(1)), /all measured cases/);
 });
 
+// Job 141135691990 (run 46195518940, check (Node 24)) printed these CPU means per frame at 0.01 ms; each anchor is
+// one of its readings, so a lower anchor, which raises every budget on a slower machine, is an edit of this record.
+const ANCHOR_JOB = { job: 141135691990, node: 'v24.22.3', image: 'ubuntu-26.04 20261122.9.1', roundingMs: 0.01,
+  startup: 4.99, warm: [1.37, 1.66, 0.78, 0.60, 1.15, 1.19, 0.61, 0.60, 2.79], slowestSpatial: 4.93 };
+
+test('the machine anchors are the readings of the job they name', () => {
+  const { job, node, image, roundingMs, startup, warm, slowestSpatial } = ANCHOR_JOB;
+  assert.deepEqual(PROFILE.anchorSource, { job, node, image, roundingMs });
+  assert.deepEqual(PROFILE.anchorsMs, { startup, warm: warm.reduce((sum, value) => sum + value, 0) / warm.length, spatial: slowestSpatial });
+});
+
 test('the relative decision is the geometric midpoint and the 8 ms target stays fixed', () => {
   assert.equal(relativeLimit(), Math.sqrt(1.3));
   assert.ok(Math.abs(1.3 / relativeLimit() - relativeLimit()) < 1e-15);
