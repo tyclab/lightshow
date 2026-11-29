@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { compareMeasurements, PROFILE, summarize } from './render-budget.js';
-import { createBudgetReport, measureBudgetSample } from './render-budget-runner.js';
+import { assertCleanRuntime, createBudgetReport, measureBudgetSample } from './render-budget-runner.js';
 import { vmFlags, workerReceipt } from './render-budget-vm.js';
 
 export function runVmSequence(report, measure, major) {
@@ -53,6 +53,8 @@ export function runVmPilot(candidate, reference, destination) {
     runVmSequence(report, ({ label, role, fraction, mode }) =>
       measureBudgetSample(role === 'reference' ? reference : candidate, join(destination, mode), label, fraction, mode),
     Number(process.versions.node.split('.')[0]));
+    assertCleanRuntime(candidate);
+    assertCleanRuntime(reference);
   } catch (error) {
     report.error = error.message;
     throw error;

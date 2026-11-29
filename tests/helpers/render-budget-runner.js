@@ -12,6 +12,12 @@ function git(directory, ...args) {
   return execFileSync('git', ['-C', directory, ...args], { encoding: 'utf8' }).trim();
 }
 
+export function assertCleanRuntime(directory) {
+  assert.equal(git(directory, 'status', '--porcelain', '--untracked-files=no', '--',
+    'src', 'package.json', 'package-lock.json', 'tests/helpers/runtime-rig.js'), '',
+  'qualification runtime must match its committed tree');
+}
+
 export function createBudgetReport(candidate, reference, destination, qualification) {
   assert.ok(reference, 'set LIGHTSHOW_RENDER_REFERENCE to the pinned checkout; see README');
   reference = resolve(reference);
@@ -19,7 +25,10 @@ export function createBudgetReport(candidate, reference, destination, qualificat
   assert.equal(git(reference, 'rev-parse', 'HEAD'), REFERENCE_COMMIT);
   assert.equal(git(reference, 'status', '--porcelain', '--untracked-files=no'), '', 'reference must be unmodified');
   const runtimeTree = (root) => git(root, 'ls-tree', '-r', 'HEAD', '--', 'src', 'package.json', 'package-lock.json', 'tests/helpers/runtime-rig.js');
-  if (qualification) assert.equal(runtimeTree(candidate), runtimeTree(reference), 'qualification requires unchanged renderer/dependencies');
+  if (qualification) {
+    assertCleanRuntime(candidate);
+    assert.equal(runtimeTree(candidate), runtimeTree(reference), 'qualification requires unchanged renderer/dependencies');
+  }
   const limits = noiseLimits();
   mkdirSync(destination, { recursive: true });
   return {
