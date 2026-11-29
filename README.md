@@ -2613,14 +2613,23 @@ path. The reference must be unmodified. A source or fixture incompatibility
 requires a documented reference/profile update with before/after evidence;
 the pin never advances automatically with the candidate.
 
-**Render budget qualification** runs reference, unchanged source, reference,
-a real 30% CPU mutation and reference on four fresh hosted jobs: Node 24 and 26,
-twice independently. Each candidate uses its two adjacent references.
+**Render compiler scheduling pilot** compares default V8 scheduling with
+`--no-concurrent-recompilation` on the same hosted machine: one job each for Node
+24 and 26. Each mode runs reference, unchanged source, reference, a real 30% CPU
+mutation and reference. Modes alternate at each phase, with Node 24 leading with
+default and Node 26 with synchronous optimization. All ten processes are retained.
+Each candidate uses its two adjacent references from the same mode.
 The mutation spends CPU after each batch; wall measurements remain rendering-only.
 All 92 cases, 374 batches and 15,428 frames are retained. Raw artifacts include
 base/added CPU, wall, arithmetic, source/profile hashes and machine details.
-Qualification fails if unchanged source is red, the mutation is green, or either
-bracket is inconclusive about global sensitivity.
+The experimental job fails if synchronous unchanged source is red, its mutation
+is green, or either synchronous bracket is inconclusive about global sensitivity.
+Default-mode verdicts remain visible even when they fail. Worker argv, Node/V8 and
+monotonic phase timestamps identify the actual measurement mode. This pilot tests
+a compiler-scheduling hypothesis; a passing job does not establish its cause or
+certify default production scheduling. Synchronous optimization keeps the JIT but
+changes when compiled code becomes available; GC and other VM settings stay at
+their defaults. Ordinary CI continues to use default V8 scheduling.
 Preserve that evidence and diagnose it; do not retry for green or fit a wider
 envelope to qualification results. Normal CI uses one fixed reference/candidate/
 reference bracket. These planned controls are retained in full, never retried
