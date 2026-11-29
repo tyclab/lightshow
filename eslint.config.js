@@ -55,6 +55,7 @@ export default [
   {
     ignores: [
       'node_modules/**',
+      '.render-reference/**',
       'public/app.bundle.js',      // generated
       'public/chunks/**',          // generated
       'cache/**',

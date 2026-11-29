@@ -35,8 +35,30 @@ jobs:
       - name: Test
         run: npm test
 
+      - name: Read the immutable render reference
+        id: render-reference
+        run: node --input-type=module -e "import { REFERENCE_COMMIT } from './tests/helpers/render-budget.js'; console.log('sha=' + REFERENCE_COMMIT)" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: ${{ steps.render-reference.outputs.sha }}
+          path: .render-reference
+
+      - run: npm ci
+        working-directory: .render-reference
+
       - name: Render budgets without competing test processes
         run: npm run test:performance
+        env:
+          LIGHTSHOW_RENDER_REFERENCE: ${{ github.workspace }}/.render-reference
+
+      - name: Keep render measurements
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: render-budget-node-${{ matrix.node }}
+          path: test-results/render-budget-*/
+          if-no-files-found: ignore
 
       # The client bundle is generated, not committed — make sure it still builds.
       - name: Build client

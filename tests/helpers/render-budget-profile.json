@@ -1,0 +1,16 @@
+{
+  "referenceCommit": "08e03259723556fbe201c49e18a126b22725a179",
+  "targetMs": 8,
+  "mutationFraction": 0.3,
+  "anchorSource": {
+    "job": 141135691990,
+    "node": "v24.22.3",
+    "image": "ubuntu-26.04 20261122.9.1",
+    "roundingMs": 0.01
+  },
+  "anchorsMs": {
+    "startup": 4.99,
+    "warm": 1.1944444444444444,
+    "spatial": 4.93
+  }
+}
