@@ -4,7 +4,7 @@ import test from 'node:test';
 import assert from 'node:assert';
 
 import { COLOR_PRESETS } from '../../src/server/presets.ts';
-import { TETRADS, TRIADS, DUOS, PALETTE_IDS, WHITE_LOOKS } from '../../src/server/palettes.ts';
+import { TETRADS, TRIADS, DUOS, PALETTE_IDS, PALETTE_NAMES, WHITE_LOOKS } from '../../src/server/palettes.ts';
 
 /**
  * What a preset looks like once the emitters mix, rather than what its r/g/b
@@ -54,6 +54,15 @@ const isPale = (c) => !c.isUv && !c.isBlack && c.sat < 0.55;
 
 const saturated = all.filter(isHue);
 const pale = all.filter(isPale);
+// The looks the operator picks by name; the walks below go over these, so a bank that lost a look fails, not skips.
+const LOOKS = Object.keys(PALETTE_NAMES);
+
+test('every named look has a duo, a triad and a tetrad, and no bank holds a look without a name', () => {
+  assert.ok(LOOKS.length > 0, 'the looks have names');
+  for (const bank of [DUOS, TRIADS, TETRADS]) assert.deepEqual(Object.keys(bank).sort(), [...LOOKS].sort());
+  assert.deepEqual([...PALETTE_IDS].sort(), [...LOOKS].sort());
+  for (const id of WHITE_LOOKS) assert.ok(LOOKS.includes(id), `${id} is a named look`);
+});
 
 test('the saturated presets are spread around the wheel, not clustered', () => {
   // 30° is roughly where two washes stop being "the same colour, a bit off" at
@@ -104,8 +113,8 @@ test('no look holds two saturated colours from the same family', () => {
   // A tetrad is meant to be four distinguishable things. Two hues within 30° of
   // each other read as one colour plus noise, which is how `violetDream` used
   // to spend three of its four slots on purple.
-  for (const [id, colors] of Object.entries(TETRADS)) {
-    const hues = colors.map(mixed).filter(isHue);
+  for (const id of LOOKS) {
+    const hues = TETRADS[id].map(mixed).filter(isHue);
     for (let i = 0; i < hues.length; i++) {
       for (let j = i + 1; j < hues.length; j++) {
         const gap = hueGap(hues[i].hue, hues[j].hue);
@@ -122,7 +131,7 @@ test('every duo is a real split rather than two shades of one colour', () => {
   // Two lamps means the pair *is* the look — there is no third colour to carry
   // the contrast, so the two have to be opposite each other or, failing that,
   // on clearly different saturation tiers (white against a deep blue).
-  for (const id of PALETTE_IDS) {
+  for (const id of LOOKS) {
     const [a, b] = DUOS[id].map(mixed);
     const gap = hueGap(a.hue, b.hue);
     const tiers = isHue(a) !== isHue(b) || a.isUv !== b.isUv;
@@ -136,8 +145,8 @@ test('every duo is a real split rather than two shades of one colour', () => {
 test('the fourth slot is white or pale only in the looks whose name says white', () => {
   // No white except where white is what was picked (the operator, 2026-11-18): slot D, the bed the classic
   // looks rest on, is a saturated hue or UV everywhere else.
-  for (const [id, colors] of Object.entries(TETRADS)) {
-    const bed = mixed(colors[3]);
+  for (const id of LOOKS) {
+    const bed = mixed(TETRADS[id][3]);
     assert.equal(isPale(bed), WHITE_LOOKS.has(id), `${id} ends on ${bed.name}`);
   }
 });
