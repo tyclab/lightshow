@@ -2586,21 +2586,38 @@ API, and the compatibility package's dependency also exports a `tsc` command.
 parallel correctness tests. The 3,000-unit render budget includes DDP, OpenRGB and
 Hue capabilities, real output guards, synthetic audio/picture inputs and assertions
 that rendered RGB bytes become visible. It includes first frames and averages all
-batches rather than selecting the cheapest. The preset CPU regression target is
-8 ms, scaled by a fixed arithmetic calibration on slower machines. An average CPU
-target does not certify individual frame deadlines or every legal parameter setting.
+batches rather than selecting the cheapest. Every case has an 8 ms normalized
+CPU target. A fresh process first runs an immutable renderer and lockfile
+(`4290d513`) on the same machine; another runs the candidate. Startup, warm
+patterns and Spatial work each get their own reference scale. The source and
+measured anchors live in `tests/helpers/render-budget-profile.json`; candidate
+cost never sets its own budget. Arithmetic timing is recorded only as a diagnostic.
+An average CPU target does not certify individual frame deadlines.
 
-The separate **Render calibration pilot** workflow measures why that arithmetic
-calibration sometimes disagrees with cold rendering cost. It runs a fixed source
-reference (`4290d513`), unchanged candidate, reference, candidate with 30% extra
-CPU, and reference in five fresh serial processes on each of Node 24 and 26.
-The extra CPU is spent after every measured batch and included in its CPU mean;
-wall times continue to describe rendering itself. All 92 rows and 374 batches
-are retained, including first frames. Artifacts contain base and added CPU,
-wall times, arithmetic readings, source hashes and machine details.
-This pilot collects measurements; its success is not a regression verdict and
-does not replace or loosen the production gate. Read the unchanged-control
-spread before choosing a workload calibration or regression tolerance.
+The three groups also compare their complete CPU totals with the reference.
+Their allowed variation is the largest reference-only ratio measured in the
+linked hosted pilot, across Node 24 and 26. This is an empirical envelope, not a
+statistical guarantee. It detects a global slowdown that still fits 8 ms; it
+does not promise to detect a small change confined to one cheap preset. Every
+individual preset still has the absolute normalized target. Missing cases,
+changed frame counts and a reference profile whose noise cannot distinguish
+the global 30% probe fail the check.
+
+CI prepares the reference automatically. For local performance checks, prepare
+a separate checkout at the profile's `referenceCommit`, install its locked
+dependencies with `npm ci`, and set `LIGHTSHOW_RENDER_REFERENCE` to its absolute
+path. The reference must be unmodified. A source or fixture incompatibility
+requires a documented reference/profile update with before/after evidence;
+the pin never advances automatically with the candidate.
+
+**Render budget qualification** runs reference, unchanged source and a real 30%
+CPU mutation on four fresh hosted jobs: Node 24 and 26, twice independently.
+The mutation spends CPU after each batch; wall measurements remain rendering-only.
+All 92 cases, 374 batches and 15,428 frames are retained. Raw artifacts include
+base/added CPU, wall, arithmetic, source/profile hashes and machine details.
+Qualification fails if unchanged source is red or the mutation is green.
+Preserve that evidence and diagnose it; do not retry for green or fit a wider
+envelope to qualification results. Normal CI uses only reference and candidate.
 
 For a longer trace, run `node scripts/bench-effects-runtime.js --seconds=32`
 (`--all` includes every spatial preset). It reports every frame, the first second
