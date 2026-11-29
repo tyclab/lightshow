@@ -30,8 +30,8 @@ export function runBudget(candidate, reference, destination, qualification = fal
     cpuModels: [...new Set(cpus().map((cpu) => cpu.model))], logicalCpus: cpus().length,
     runnerImage: { os: process.env.ImageOS ?? null, version: process.env.ImageVersion ?? null }, samples: [], verdicts: {},
   };
-  const sequence = [['reference', reference, 0], ['candidate', candidate, 0]];
-  if (qualification) sequence.push(['slowdown-30-percent', candidate, PROFILE.mutationFraction]);
+  const sequence = [['reference-before', reference, 0], ['candidate', candidate, 0], ['reference-middle', reference, 0]];
+  if (qualification) sequence.push(['slowdown-30-percent', candidate, PROFILE.mutationFraction], ['reference-after', reference, 0]);
   const started = Date.now();
   try {
     for (const [label, root, fraction] of sequence) {
@@ -49,13 +49,15 @@ export function runBudget(candidate, reference, destination, qualification = fal
       const rows = summarize(measurement);
       report.samples.push({ label, source: git(root, 'rev-parse', 'HEAD'), fraction, elapsedMs: Date.now() - begin, ...measurement });
       console.log(`[budget] ${label}: ${rows.length} cases; arithmetic diagnostic ${measurement.calibrations.map((value) => value.toFixed(3)).join('/')} ms`);
-      if (label !== 'reference') {
-        const verdict = compareMeasurements(summarize(report.samples[0]), rows);
-        report.verdicts[label] = verdict;
+      if (label === 'reference-middle' || label === 'reference-after') {
+        const bracket = report.samples.slice(-3);
+        const candidateLabel = bracket[1].label;
+        const verdict = compareMeasurements(...bracket.map(summarize));
+        report.verdicts[candidateLabel] = verdict;
         for (const [group, values] of Object.entries(verdict.groups)) {
-          console.log(`[budget] ${label} ${group}: budget ${values.budgetMs.toFixed(3)} ms = 8 × ${values.scale.toFixed(4)}; relative ${values.ratio.toFixed(4)} ≤ measured envelope ${values.noiseLimit.toFixed(4)}`);
+          console.log(`[budget] ${candidateLabel} ${group}: budget ${values.budgetMs.toFixed(3)} ms = 8 × ${values.scale.toFixed(4)}; relative ${values.ratio.toFixed(4)} ≤ E ${values.noiseLimit.toFixed(4)} (profile L ${values.profileLimit.toFixed(4)}, bracket S ${values.referenceSpread.toFixed(4)}); separates30 ${values.separatesGlobalMutation}`);
         }
-        console.log(`[budget] ${label}: ${verdict.pass ? 'PASS' : 'FAIL'} ${JSON.stringify(verdict.failures)}`);
+        console.log(`[budget] ${candidateLabel}: ${verdict.pass ? 'PASS' : 'FAIL'}; separation ${verdict.separationEstablished}; ${JSON.stringify(verdict.failures)}`);
       }
     }
   } finally {
@@ -65,7 +67,11 @@ export function runBudget(candidate, reference, destination, qualification = fal
   assert.ok(report.verdicts.candidate.pass, qualification
     ? 'unchanged source failed the frozen gate; qualification failed, preserve evidence without retry or refitting'
     : 'render cost exceeds the normalized 8 ms target or empirical reference envelope; see report.json');
-  if (qualification) assert.ok(!report.verdicts['slowdown-30-percent'].pass,
-    '30% mutation passed: observed noise/sensitivity gap; qualification failed, do not widen the envelope');
+  if (qualification) {
+    assert.ok(report.verdicts['slowdown-30-percent'].separationEstablished,
+      'mutation bracket is inconclusive; observed reference uncertainty cannot establish 30% sensitivity');
+    assert.ok(!report.verdicts['slowdown-30-percent'].pass,
+      '30% mutation passed: observed noise/sensitivity gap; qualification failed, do not widen the envelope');
+  }
   return report;
 }

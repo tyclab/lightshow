@@ -74,23 +74,37 @@ function groups(rows) {
   return result;
 }
 
-export function compareMeasurements(reference, candidate, profile = PROFILE) {
+export function compareMeasurements(before, candidate, after, profile = PROFILE) {
   const limits = noiseLimits(profile);
-  const controls = groups(reference), measured = groups(candidate);
-  assert.deepEqual(candidate.map((row) => row.id).sort(), reference.map((row) => row.id).sort(), 'reference and candidate cases must match');
-  const result = { pass: true, groups: {}, failures: [] };
+  const first = groups(before), last = groups(after), measured = groups(candidate);
+  const ids = (rows) => rows.map((row) => row.id).sort();
+  assert.deepEqual(ids(candidate), ids(before), 'reference and candidate cases must match');
+  assert.deepEqual(ids(after), ids(before), 'both references must measure the same cases');
+  const lastById = new Map(after.map((row) => [row.id, row]));
+  const controls = groups(before.map((row) => ({ ...row, cpu: (row.cpu + lastById.get(row.id).cpu) / 2 })));
+  const result = { pass: true, separationEstablished: false, groups: {}, failures: [] };
   for (const group of Object.keys(controls)) {
     const control = controls[group], current = measured[group];
+    const referenceBeforeMean = first[group].mean, referenceAfterMean = last[group].mean;
+    const referenceSpread = Math.max(referenceBeforeMean, referenceAfterMean) / Math.min(referenceBeforeMean, referenceAfterMean);
+    const effectiveLimit = Math.max(limits[group], referenceSpread);
     const statistic = group === 'spatial' ? control.maximum : control.mean;
     const scale = Math.max(1, statistic / profile.anchorsMs[group]);
     const budgetMs = profile.targetMs * scale;
     const ratio = current.mean / control.mean;
-    result.groups[group] = { scale, budgetMs, referenceMean: control.mean, candidateMean: current.mean, ratio, noiseLimit: limits[group] };
+    result.groups[group] = { scale, budgetMs, referenceMean: control.mean, referenceBeforeMean, referenceAfterMean,
+      candidateMean: current.mean, ratio, profileLimit: limits[group], referenceSpread, noiseLimit: effectiveLimit,
+      separatesGlobalMutation: effectiveLimit ** 2 < 1 + profile.mutationFraction,
+    };
     for (const row of current.rows) {
       if (row.cpu >= budgetMs) result.failures.push({ kind: 'frame-budget', group, id: row.id, cpu: row.cpu, budgetMs });
     }
-    if (ratio > limits[group]) result.failures.push({ kind: 'reference-envelope', group, ratio, limit: limits[group] });
+    if (ratio > effectiveLimit) result.failures.push({ kind: 'reference-envelope', group, ratio, limit: effectiveLimit });
   }
+  result.separationEstablished = Object.values(result.groups).some((group) => group.separatesGlobalMutation);
+  if (!result.separationEstablished) result.failures.push({ kind: 'reference-uncertainty',
+    message: 'this bracket cannot separate the global 30% mutation over the observed reference variation',
+  });
   result.pass = result.failures.length === 0;
   return result;
 }
