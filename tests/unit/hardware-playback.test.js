@@ -224,6 +224,7 @@ test('an excluded macro child stays transparent to lower voices', () => {
     { ...instance({ id: 'lower' }), spec: { ...spec, params: { cadence: 4 } }, launchSeq: 1, tier: 'voice' },
   ];
   const out = renderVoices(rig, rig.layout(), frame(500, [caps(4), caps(4), caps(4)], { fixtureIds: [10, 20, 30] }), voices, new EffectStepper());
+  assert.equal(out.length, 3);
   assert.ok(out.every((s) => s?.colour.r === 500));
 });
 
@@ -259,6 +260,7 @@ test('held macro clips admit against their advancing local phase', () => {
     const out = [];
     renderPlaced(frame(t, [caps(4), caps(4), caps(4)]), table, transport, newSequenceRun(), new EffectStepper(), room,
       [10, 20, 30], (k, slot) => { out[k] = slot; });
+    assert.equal(out.length, 3, `${t} ms`);
     assert.ok(out.every((slot) => slot?.colour.r === t));
   }
 });
