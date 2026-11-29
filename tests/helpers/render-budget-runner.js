@@ -45,11 +45,11 @@ function createBudgetReport(candidate, reference, destination, qualification) {
   };
 }
 
-function measureBudgetSample(root, destination, label, fraction) {
+function measureBudgetSample(root, destination, { label, fraction, block }) {
   mkdirSync(destination, { recursive: true });
   const output = join(destination, `${label}.json`), startedMs = performance.now();
   const environment = { ...process.env, LIGHTSHOW_BUDGET_SOURCE: root, LIGHTSHOW_BUDGET_OUTPUT: output,
-    LIGHTSHOW_BUDGET_MUTATION: String(fraction) };
+    LIGHTSHOW_BUDGET_MUTATION: String(fraction), LIGHTSHOW_BUDGET_BLOCK: String(block) };
   delete environment.NODE_TEST_CONTEXT;
   const launchArgv = [...MEASUREMENT_FLAGS, '--test', '--test-concurrency=1', fileURLToPath(new URL('./render-budget-worker.js', import.meta.url))];
   const result = spawnSync(process.execPath, launchArgv, {
@@ -60,6 +60,7 @@ function measureBudgetSample(root, destination, label, fraction) {
   if (result.error) throw result.error;
   assert.equal(result.status, 0, `${label}: workload/visibility assertion failed; see ${label}.log`);
   const measurement = JSON.parse(readFileSync(output, 'utf8'));
+  assert.equal(measurement.spatialBlock, block, 'worker measured the wrong Spatial block');
   assert.deepEqual(measurement.worker, workerReceipt(measurement.worker.execArgv), 'worker runtime receipt differs');
   validateMeasurement(measurement, fraction);
   const rows = summarize(measurement);
@@ -89,7 +90,7 @@ function measureDefaultCalibration(destination) {
 
 export function runPairedBudget(candidate, reference, destination, qualification = false) {
   const report = createBudgetReport(candidate, reference, destination, qualification);
-  report.design = 'randomized-process-pairs-v1';
+  report.design = 'randomized-process-pairs-v2';
   report.startedMs = performance.now();
   try {
     report.plan = createPairedPlan(report.reference, report.candidate, qualification);
@@ -100,7 +101,7 @@ export function runPairedBudget(candidate, reference, destination, qualification
     report.defaultCalibration = measureDefaultCalibration(destination);
     for (const entry of report.plan.samples) {
       const root = entry.role === 'reference' ? resolve(reference) : candidate;
-      const sample = measureBudgetSample(root, destination, entry.label, entry.fraction);
+      const sample = measureBudgetSample(root, destination, entry);
       assert.equal(sample.source, entry.source, 'measured source changed during the run');
       report.samples.push({ ...entry, ...sample });
     }

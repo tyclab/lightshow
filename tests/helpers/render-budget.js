@@ -4,6 +4,8 @@ import { readFileSync } from 'node:fs';
 export const PROFILE = JSON.parse(readFileSync(new URL('./render-budget-profile.json', import.meta.url), 'utf8'));
 export const REFERENCE_COMMIT = PROFILE.referenceCommit;
 export const MEASUREMENT_FLAGS = Object.freeze(['--no-concurrent-recompilation']);
+export const PAIRS = 8;
+export const SPATIAL_CASES = 82;
 
 export function workerReceipt(execArgv = process.execArgv) {
   assert.ok(execArgv.includes(MEASUREMENT_FLAGS[0]), 'render worker requires synchronous optimization');
@@ -31,9 +33,12 @@ export function validateMeasurement(sample, fraction) {
   assert.equal(bars[0].frames, 20);
   assert.equal(bars[0].batches.length, 1);
   assert.ok(bars.slice(1).every((row) => row.frames === 80 && row.batches.length === 5));
-  assert.equal(spatial.length, 82);
+  const block = sample.spatialBlock;
+  if (block !== undefined) assert.ok(Number.isInteger(block) && block >= 1 && block <= PAIRS, 'invalid Spatial block');
+  assert.equal(spatial.length, block === undefined ? SPATIAL_CASES : Math.ceil((SPATIAL_CASES - block + 1) / PAIRS));
   assert.ok(spatial.every((row) => row.frames === 36 && row.batches.length === 4));
-  assert.equal(new Set(sample.rows.map((row) => `${row.group}:${row.id}`)).size, 92);
+  assert.equal(sample.rows.length, bars.length + spatial.length);
+  assert.equal(new Set(sample.rows.map((row) => `${row.group}:${row.id}`)).size, sample.rows.length);
   for (const row of sample.rows) {
     for (const { base, extra } of row.batches) {
       assert.ok([base.user, base.system, extra.user, extra.system].every((value) => Number.isInteger(value) && value >= 0));
@@ -46,8 +51,8 @@ export function validateMeasurement(sample, fraction) {
   }
 }
 
-export function summarize(sample) {
-  validateMeasurement(sample);
+export function summarize(sample, fraction) {
+  validateMeasurement(sample, fraction);
   return sample.rows.map((row) => ({ id: `${row.group}:${row.id}`, cpu: row.cpu,
     group: row.group === 'spatial' ? 'spatial' : row.id === 'startup' ? 'startup' : 'warm',
     frames: row.frames * row.batches.length,
@@ -63,10 +68,10 @@ export function relativeLimit(profile = PROFILE) {
 }
 
 function groups(rows) {
-  assert.equal(rows.length, 92, 'all measured cases are required');
-  assert.equal(new Set(rows.map((row) => row.id)).size, 92);
+  assert.equal(rows.length, 10 + SPATIAL_CASES, 'all measured cases are required');
+  assert.equal(new Set(rows.map((row) => row.id)).size, rows.length);
   const result = {};
-  for (const [group, count, frames] of [['startup', 1, 20], ['warm', 9, 400], ['spatial', 82, 144]]) {
+  for (const [group, count, frames] of [['startup', 1, 20], ['warm', 9, 400], ['spatial', SPATIAL_CASES, 144]]) {
     const selected = rows.filter((row) => row.group === group);
     assert.equal(selected.length, count);
     assert.ok(selected.every((row) => row.frames === frames && Number.isFinite(row.cpu) && row.cpu > 0));
