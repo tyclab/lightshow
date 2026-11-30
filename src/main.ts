@@ -25,7 +25,7 @@ import { isLoopback } from './server/loopback.ts';
 import { settings, CONFIG_FILE } from './server/settings.ts';
 import { dataDir } from './server/config-dir.ts';
 import { createApplier } from './server/apply.ts';
-import { createIdleDisarm } from './server/idle-disarm.ts';
+import { createIdleDisarm, idlePlaying } from './server/idle-disarm.ts';
 import { createIdleStop } from './server/idle-stop.ts';
 import { isArmed } from './server/armed.ts';
 import { startWledWatch, wledBoards } from './server/wled-watch.ts';
@@ -159,12 +159,11 @@ void showStore.applyCurrent().then(() => integrations.broadcast());
 setInterval(() => lookStore.save(currentLook()), 2000).unref();
 artnetDiscovery.start();
 
-// The same steps as POST /api/outputs/disarm; a paused sequence counts as nothing playing.
+// The same steps as POST /api/outputs/disarm.
 const idleDisarm = createIdleDisarm({
   now: () => performance.now(),
   armed: isArmed,
-  playing: () => state.running || voices.size > 0 || integrations.sequence.sequencer.status().playing
-    || pixelInputs.status().length > 0,
+  playing: idlePlaying({ state, voices, sequencer: integrations.sequence.sequencer, pixelInputs }),
   minutes: () => settings.get('outputs.idleDisarmMin'),
   disarm: (minutes) => {
     void control.execute({ action: 'disarm' }).catch((err) => console.warn(`[outputs] idle disarm after ${minutes} min: ${messageOf(err)}`));
