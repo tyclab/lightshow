@@ -163,13 +163,34 @@ jobs:
       - name: Audit runtime dependencies
         run: npm audit --omit=dev
 
+  # The render budget's qualification runs whenever this change touches the benchmark; unsure means it runs.
+  qualification-scope:
+    runs-on: ubuntu-latest
+    outputs:
+      run: ${{ steps.scope.outputs.run }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          fetch-depth: 2
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
+        with:
+          node-version: '24'
+      - id: scope
+        run: node tests/helpers/render-budget-qualification-scope.js HEAD^1 HEAD >> "$GITHUB_OUTPUT" || echo "run=true" >> "$GITHUB_OUTPUT"
+
+  qualification:
+    needs: qualification-scope
+    if: needs.qualification-scope.outputs.run != 'false'
+    uses: ./.github/workflows/render-budget-qualification.yml
+
   # The one check the ruleset on main requires, so its name survives a change of
   # the Node matrix. A job that is not in `needs` does not hold a merge back
   # (tests/unit/ci-gate.test.js). `always()`: a failed job would otherwise leave
-  # this one skipped, and a skipped required check counts as passed.
+  # this one skipped, and a skipped required check counts as passed. Only the
+  # qualification may be skipped, and only when the benchmark is untouched.
   gate:
     if: always()
-    needs: [check, e2e, python, audit]
+    needs: [check, e2e, python, audit, qualification-scope, qualification]
     runs-on: ubuntu-latest
     steps:
       - name: Every job succeeded
@@ -177,4 +198,6 @@ jobs:
           NEEDS: ${{ toJSON(needs) }}
         run: |
           jq -r 'to_entries[] | "\(.key): \(.value.result)"' <<<"$NEEDS"
-          jq -e 'all(.[]; .result == "success")' <<<"$NEEDS" >/dev/null
+          jq -e '(.["qualification-scope"].outputs.run == "false") as $untouched
+            | all(to_entries[]; .value.result == "success"
+              or (.key == "qualification" and $untouched and .value.result == "skipped"))' <<<"$NEEDS" >/dev/null

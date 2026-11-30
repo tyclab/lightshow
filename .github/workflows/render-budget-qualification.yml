@@ -1,14 +1,10 @@
 name: Render budget qualification
 
+# ci.yml calls it when a change touches the benchmark (tests/helpers/render-budget-qualification-scope.js), and its
+# gate waits for the result; it also runs on request.
 on:
   workflow_dispatch:
-  pull_request:
-    paths:
-      - '.github/workflows/render-budget-qualification.yml'
-      - 'scripts/render-budget-qualification.js'
-      - 'tests/helpers/render-budget*'
-      - 'tests/performance/render-budget.bench.js'
-      - 'tests/unit/render-budget*'
+  workflow_call:
 
 permissions:
   contents: read
