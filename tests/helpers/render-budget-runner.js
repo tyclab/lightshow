@@ -5,7 +5,7 @@ import { readFileSync, writeFileSync, mkdirSync } from 'node:fs';
 import { cpus, release } from 'node:os';
 import { resolve, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { assertBudgetVerdicts, MEASUREMENT_FLAGS, relativeLimit, PROFILE, REFERENCE_COMMIT, summarize,
+import { assertBudgetVerdicts, MEASUREMENT_FLAGS, relativeLimit, PROFILE, summarize,
   validateMeasurement, workerReceipt } from './render-budget.js';
 import { createPairedPlan, pairedVerdicts } from './render-budget-paired.js';
 
@@ -20,11 +20,13 @@ export function assertCleanRuntime(directory) {
 }
 
 function createBudgetReport(candidate, reference, destination, qualification) {
-  assert.ok(reference, 'set LIGHTSHOW_RENDER_REFERENCE to the pinned checkout; see README');
+  assert.ok(reference, 'set LIGHTSHOW_RENDER_REFERENCE to a checkout of the commit the candidate is based on; see README');
   reference = resolve(reference);
   assert.notEqual(reference, resolve(candidate), 'reference must be a separate immutable checkout');
-  assert.equal(git(reference, 'rev-parse', 'HEAD'), REFERENCE_COMMIT);
+  const referenceCommit = git(reference, 'rev-parse', 'HEAD');
   assert.equal(git(reference, 'status', '--porcelain', '--untracked-files=no'), '', 'reference must be unmodified');
+  assert.doesNotThrow(() => git(candidate, 'merge-base', '--is-ancestor', referenceCommit, 'HEAD'),
+    'reference must be the commit the candidate is based on');
   const runtimeTree = (root) => git(root, 'ls-tree', '-r', 'HEAD', '--', 'src', 'package.json', 'package-lock.json', 'tests/helpers/runtime-rig.js');
   if (qualification) {
     assertCleanRuntime(candidate);
@@ -33,7 +35,7 @@ function createBudgetReport(candidate, reference, destination, qualification) {
   mkdirSync(destination, { recursive: true });
   return {
     purpose: qualification ? 'fresh unchanged and real 30% mutation qualification' : 'required render budget',
-    reference: REFERENCE_COMMIT, candidate: git(candidate, 'rev-parse', 'HEAD'),
+    reference: referenceCommit, candidate: git(candidate, 'rev-parse', 'HEAD'),
     referenceTreeSha256: createHash('sha256').update(runtimeTree(reference)).digest('hex'),
     candidateTreeSha256: createHash('sha256').update(runtimeTree(candidate)).digest('hex'),
     profileSha256: createHash('sha256').update(JSON.stringify(PROFILE)).digest('hex'),

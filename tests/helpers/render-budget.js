@@ -2,10 +2,10 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 
 export const PROFILE = JSON.parse(readFileSync(new URL('./render-budget-profile.json', import.meta.url), 'utf8'));
-export const REFERENCE_COMMIT = PROFILE.referenceCommit;
 export const MEASUREMENT_FLAGS = Object.freeze(['--no-concurrent-recompilation']);
 export const PAIRS = 8;
-export const SPATIAL_CASES = 82;
+// Every pair measures every Spatial case once, so a slowdown of any of them moves all eight pairs.
+export const SPATIAL_FRAMES = 36;
 
 export function workerReceipt(execArgv = process.execArgv) {
   assert.ok(execArgv.includes(MEASUREMENT_FLAGS[0]), 'render worker requires synchronous optimization');
@@ -33,10 +33,11 @@ export function validateMeasurement(sample, fraction) {
   assert.equal(bars[0].frames, 20);
   assert.equal(bars[0].batches.length, 1);
   assert.ok(bars.slice(1).every((row) => row.frames === 80 && row.batches.length === 5));
-  const block = sample.spatialBlock;
+  const block = sample.spatialBlock, cases = sample.spatialCases;
   if (block !== undefined) assert.ok(Number.isInteger(block) && block >= 1 && block <= PAIRS, 'invalid Spatial block');
-  assert.equal(spatial.length, block === undefined ? SPATIAL_CASES : Math.ceil((SPATIAL_CASES - block + 1) / PAIRS));
-  assert.ok(spatial.every((row) => row.frames === 36 && row.batches.length === 4));
+  assert.ok(Array.isArray(cases) && cases.length > 0 && cases.every((id) => typeof id === 'string'), 'the source lists its Spatial cases');
+  assert.deepEqual(spatial.map((row) => row.id), cases, 'every Spatial case is measured in every pair');
+  assert.ok(spatial.every((row) => row.frames === SPATIAL_FRAMES && row.batches.length === 1));
   assert.equal(sample.rows.length, bars.length + spatial.length);
   assert.equal(new Set(sample.rows.map((row) => `${row.group}:${row.id}`)).size, sample.rows.length);
   for (const row of sample.rows) {
@@ -59,53 +60,47 @@ export function summarize(sample, fraction) {
   }));
 }
 
-export function relativeLimit(profile = PROFILE) {
+function validateProfile(profile) {
   assert.equal(profile.targetMs, 8, 'the normalized frame target stays 8 ms');
   assert.equal(profile.mutationFraction, 0.3, 'qualification must add 30% CPU');
   assert.deepEqual(Object.keys(profile.anchorsMs).sort(), ['spatial', 'startup', 'warm']);
   assert.ok(Object.values(profile.anchorsMs).every((value) => Number.isFinite(value) && value > 0));
+}
+
+export function relativeLimit(profile = PROFILE) {
+  validateProfile(profile);
   return Math.sqrt(1 + profile.mutationFraction);
 }
 
 function groups(rows) {
-  assert.equal(rows.length, 10 + SPATIAL_CASES, 'all measured cases are required');
   assert.equal(new Set(rows.map((row) => row.id)).size, rows.length);
   const result = {};
-  for (const [group, count, frames] of [['startup', 1, 20], ['warm', 9, 400], ['spatial', SPATIAL_CASES, 144]]) {
+  for (const [group, count, frames] of [['startup', 1, 20], ['warm', 9, 400], ['spatial', 0, SPATIAL_FRAMES]]) {
     const selected = rows.filter((row) => row.group === group);
-    assert.equal(selected.length, count);
+    if (count) assert.equal(selected.length, count, 'all bar cases are required');
+    else assert.ok(selected.length > 0, 'Spatial cases are required');
     assert.ok(selected.every((row) => row.frames === frames && Number.isFinite(row.cpu) && row.cpu > 0));
-    result[group] = { rows: selected, mean: selected.reduce((sum, row) => sum + row.cpu * row.frames, 0) / (count * frames),
+    result[group] = { rows: selected, mean: selected.reduce((sum, row) => sum + row.cpu * row.frames, 0) / (selected.length * frames),
       maximum: Math.max(...selected.map((row) => row.cpu)),
     };
   }
   return result;
 }
 
-export function compareMeasurements(before, candidate, after, profile = PROFILE) {
-  const ratioLimit = relativeLimit(profile);
-  const first = groups(before), last = groups(after), measured = groups(candidate);
-  const ids = (rows) => rows.map((row) => row.id).sort();
-  assert.deepEqual(ids(candidate), ids(before), 'reference and candidate cases must match');
-  assert.deepEqual(ids(after), ids(before), 'both references must measure the same cases');
-  const lastById = new Map(after.map((row) => [row.id, row]));
-  const controls = groups(before.map((row) => ({ ...row, cpu: (row.cpu + lastById.get(row.id).cpu) / 2 })));
+// Every candidate case, also one the reference lacks, against 8 ms scaled by the reference's machine reading.
+export function compareMeasurements(reference, candidate, profile = PROFILE) {
+  validateProfile(profile);
+  const controls = groups(reference), measured = groups(candidate);
   const result = { pass: true, groups: {}, failures: [] };
   for (const group of Object.keys(controls)) {
     const control = controls[group], current = measured[group];
-    const referenceBeforeMean = first[group].mean, referenceAfterMean = last[group].mean;
-    const referenceSpread = Math.max(referenceBeforeMean, referenceAfterMean) / Math.min(referenceBeforeMean, referenceAfterMean);
     const statistic = group === 'spatial' ? control.maximum : control.mean;
     const scale = Math.max(1, statistic / profile.anchorsMs[group]);
     const budgetMs = profile.targetMs * scale;
-    const ratio = current.mean / control.mean;
-    result.groups[group] = { scale, budgetMs, referenceMean: control.mean, referenceBeforeMean, referenceAfterMean,
-      candidateMean: current.mean, ratio, ratioLimit, referenceSpread,
-    };
+    result.groups[group] = { scale, budgetMs, referenceMean: control.mean, candidateMean: current.mean };
     for (const row of current.rows) {
       if (row.cpu >= budgetMs) result.failures.push({ kind: 'frame-budget', group, id: row.id, cpu: row.cpu, budgetMs });
     }
-    if (ratio > ratioLimit) result.failures.push({ kind: 'relative-cost', group, ratio, limit: ratioLimit });
   }
   result.pass = result.failures.length === 0;
   return result;

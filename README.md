@@ -2588,41 +2588,55 @@ batch of whole-process user and system CPU. It exercises real output guards, DDP
 OpenRGB and Hue capabilities on a 3,000-unit rig with synthetic audio and picture
 inputs. Each Spatial preset must produce visible RGB bytes.
 
-CI compares the candidate with the pinned renderer and lockfile in
-`tests/helpers/render-budget-profile.json` on the same machine. It allocates
-eight reference/candidate pairs before measuring and randomizes their order
-within each pair. Each process measures the cold 20-frame startup and the nine
-warm bar patterns in sequence so the crossfade has its preceding look. The 82
-Spatial cases each construct their own renderer, clock and universe store. They
-are divided round-robin among the pairs. Both sides of a pair measure the same
-10 or 11 presets, including all four consecutive 36-frame batches per preset.
-That is 40,768 frames per source and 81,536 per Node job. Each block starts a new
-process, so more Spatial presets encounter cold code than in a single long run.
+CI compares the candidate with the commit it is based on, on the same machine:
+for a pull request the first parent of GitHub's test merge (the base it merges
+into), on main the commit before the merge. A slowdown therefore fails the pull
+request that causes it. It allocates eight reference/candidate pairs before
+measuring and randomizes their order within each pair. Each process measures the
+cold 20-frame startup and the nine warm bar patterns in sequence so the
+crossfade has its preceding look. Every Spatial preset, plus four costly fixed
+cases, constructs its own renderer, clock and universe store, and every pair
+measures every one of them for 36 frames, from the first frame it lights; a case
+that does not light within 288 frames (the frames all pairs measure together)
+fails. A slowdown of any preset therefore moves all eight pairs, which the
+relative check needs: it rejects only when every pair agrees. Each case gets 288
+frames per source; with the current 82 cases that is 52,576 frames per source
+and 105,152 per Node job.
 
 Every case has an 8 ms normalized mean CPU target. Startup and warm bar costs
-are averaged over their eight measurements. Each Spatial case uses its own 144
+are averaged over their eight measurements. Each Spatial case uses its 288
 frames. Machine scales use the reference observations and fixed historical
-anchors. A separate relative check compares total CPU for startup, warm bars
-and Spatial effects. It rejects an increase above sqrt(1.3) when the exact
-one-sided probability is at most 0.005. It counts all 256 possible swaps of the
-matched process pairs, including ties, keeping each block's three totals together.
-The conditional false-rejection bound for this relative check across the two Node
+anchors; `tests/unit/render-budget.test.js` holds the job readings they come
+from. A preset only the candidate has meets the same target. A separate relative
+check compares total CPU for startup, warm bars and the Spatial cases both
+sources have. It rejects an increase above sqrt(1.3) when the exact one-sided
+probability is at most 0.005. It counts all 256 possible swaps of the matched
+process pairs, including ties, keeping each block's three totals together. The
+conditional false-rejection bound for this relative check across the two Node
 jobs is 2/256 under source-label exchangeability. It excludes the per-case 8 ms
 checks. A change confined to one cheap preset can fit both limits.
+
+In CI the render budget runs whenever the change can alter its verdict.
+`tests/helpers/render-budget-scope.js` reads, from the imports of the measuring
+entry points, every file the measured processes load and adds the dependencies,
+the workflow and itself; when the change touches none of them the render budget
+is skipped with the reason in the job summary, and whatever it cannot read for
+certain runs the full check. The other performance budgets always run.
 
 Render workers use `--no-concurrent-recompilation`. The default-VM and worker
 arithmetic diagnostics are recorded separately from the verdict. Mean CPU with
 controlled optimization does not measure production frame deadlines or compiler
-tail latency. For local performance checks, check out the profile's
-`referenceCommit` in a separate clean directory, install its locked dependencies
-with `npm ci`, and set `LIGHTSHOW_RENDER_REFERENCE` to that directory. CI prepares
-it automatically.
+tail latency. For local performance checks, check out the commit your change is
+based on (for example `git merge-base origin/main HEAD`) in a separate clean
+directory, install its locked dependencies with `npm ci`, and set
+`LIGHTSHOW_RENDER_REFERENCE` to that directory. CI prepares it automatically.
 
 **Render budget qualification** runs when the benchmark changes or on request.
-Four hosted jobs exercise Node 24 and 26 twice each. Within each of the eight
-blocks they randomize the order of the reference, unchanged candidate and
-candidate with at least 30% real CPU added after every measured batch.
-Qualification requires the unchanged control to pass and the slowdown to fail.
+Four hosted jobs exercise Node 24 and 26 twice each, each against a second
+checkout of the same commit. Within each of the eight blocks they randomize the
+order of the reference, unchanged candidate and candidate with at least 30% real
+CPU added after every measured batch. Qualification requires the unchanged
+control to pass and the slowdown to fail.
 The saved allocation, source/profile hashes, machine details, worker timings and
 per-batch CPU counters let the results be checked independently.
 

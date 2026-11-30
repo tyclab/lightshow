@@ -28,13 +28,9 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7
         with:
           path: candidate
-      - name: Read the immutable render reference
-        id: render-reference
-        working-directory: candidate
-        run: node --input-type=module -e "import { REFERENCE_COMMIT } from './tests/helpers/render-budget.js'; console.log('sha=' + REFERENCE_COMMIT)" >> "$GITHUB_OUTPUT"
+      # The same commit a second time: the unchanged control is unchanged by construction.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7
         with:
-          ref: ${{ steps.render-reference.outputs.sha }}
           path: reference
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1  # v7
         with:

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { addCpuCost, PAIRS, SPATIAL_CASES } from './render-budget.js';
+import { addCpuCost, PAIRS, SPATIAL_FRAMES } from './render-budget.js';
 
 const CELLS = 16;
 export function calibrate(tries = 5) {
@@ -114,36 +114,44 @@ export async function measureRenderBudget(sourceRoot, fraction, spatialBlock) {
   const rows = [...V2_PRESETS, slowShell('room', 'anchor'), slowShell('plan', 'anchor'), slowShell('room', 'random'),
     { id: 'room-limited wash', flashLimit: true, spec: validateSpec({ kind: 'v2.wash', palette: ['#FFFFFF'],
       params: { shape: 'envelope', cycleBeats: 0.25, envelope: { attack: 0, hold: 0.04, release: 0.02, curve: 'linear' } } }) }];
-  assert.equal(rows.length, SPATIAL_CASES, 'the complete Spatial workload must match the reference profile');
-  for (let index = spatialBlock - 1; index < rows.length; index += PAIRS) {
-    const preset = rows[index];
+  result.spatialCases = rows.map((row) => row.id);
+  // A fresh renderer per preset; rendering is deterministic, so a dry run finds the frame it first lights. The 36
+  // measured frames start there and hold its light; it must light within the frames all pairs measure together.
+  const start = (preset) => {
     const renderer = createRenderer({ profileOf, now: 0 });
     renderer.setSpace(space);
     const store = universes.createUniverseStore(universes.allocateShared());
     const input = { ...base, pattern: preset.id, effect: preset.spec, audioMode: 'reactive', flashLimit: !!preset.flashLimit,
       safety: { acknowledged: true, hdFlashIntervalMs: preset.flashLimit ? 0 : 350 } };
-    let frameIndex = 0, cpu = 0, activeFrames = 0;
-    const wall = [];
-    const frame = () => {
+    let frameIndex = 0;
+    return (wall) => {
       const now = frameIndex++ * 1000 / 44, beat = now * DEMO_BPM / 60000;
       input.audio = DEMO_AUDIO_SOURCE.frameAt(now);
-      const start = performance.now();
+      const begin = performance.now();
       renderer.frame(input, { beatPos: beat, bpm: DEMO_BPM, epoch: 0 }, now, store);
-      wall.push(performance.now() - start);
-      if (base.universes.some((u) => store.getBuffer(u).some((value) => value > 0))) activeFrames++;
+      wall?.push(performance.now() - begin);
+      return base.universes.some((u) => store.getBuffer(u).some((value) => value > 0));
     };
-    for (let b = 0; b < 4; b++) {
-      const cpu0 = process.cpuUsage();
-      for (let f = 0; f < 36; f++) frame();
-      const used = process.cpuUsage(cpu0);
-      const extra = addCpuCost(used, fraction);
-      measured.push({ base: { ...used }, extra });
-      used.user += extra.user; used.system += extra.system;
-      cpu += (used.user + used.system) / 1000 / 144;
-    }
-    assert.ok(activeFrames > 0, `${preset.id}: the measured path must write visible bytes`);
+  };
+  for (const preset of rows) {
+    const dry = start(preset);
+    let lightsAt = 0;
+    while (!dry() && ++lightsAt < PAIRS * SPATIAL_FRAMES);
+    assert.ok(lightsAt < PAIRS * SPATIAL_FRAMES, `${preset.id}: the measured path must write visible bytes`);
+    const frame = start(preset);
+    for (let f = 0; f < lightsAt; f++) frame();
+    let activeFrames = 0;
+    const wall = [];
+    const cpu0 = process.cpuUsage();
+    for (let f = 0; f < SPATIAL_FRAMES; f++) if (frame(wall)) activeFrames++;
+    const used = process.cpuUsage(cpu0);
+    const extra = addCpuCost(used, fraction);
+    measured.push({ base: { ...used }, extra });
+    used.user += extra.user; used.system += extra.system;
+    assert.ok(activeFrames > 0, `${preset.id}: the measured frames write visible bytes`);
     wall.sort((a, b) => a - b);
-    result.rows.push({ group: 'spatial', id: preset.id, frames: 36, batches: measured.splice(0), cpu,
+    result.rows.push({ group: 'spatial', id: preset.id, frames: SPATIAL_FRAMES, lightsAt, batches: measured.splice(0),
+      cpu: (used.user + used.system) / 1000 / SPATIAL_FRAMES,
       mean: wall.reduce((a, b) => a + b, 0) / wall.length, p95: wall[Math.floor(wall.length * 0.95)] });
   }
   return result;

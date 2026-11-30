@@ -15,7 +15,10 @@ jobs:
         node: ['24', '26']
     name: check (Node ${{ matrix.node }})
     steps:
+      # Two commits deep: the render budget compares this commit with its first parent.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          fetch-depth: 2
 
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
         with:
@@ -35,22 +38,37 @@ jobs:
       - name: Test
         run: npm test
 
-      - name: Read the immutable render reference
-        id: render-reference
-        run: node --input-type=module -e "import { REFERENCE_COMMIT } from './tests/helpers/render-budget.js'; console.log('sha=' + REFERENCE_COMMIT)" >> "$GITHUB_OUTPUT"
+      # The render budget runs whenever this change can alter its verdict: when it touches a file the measured
+      # processes read (found from their imports), the dependencies or this workflow. Unsure means it runs.
+      - name: Decide whether this change can alter the render budget
+        id: render-scope
+        run: node tests/helpers/render-budget-scope.js HEAD^1 HEAD >> "$GITHUB_OUTPUT" || echo "run=true" >> "$GITHUB_OUTPUT"
 
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      # A pull request runs as GitHub's test merge, whose first parent is the base it merges into; main
+      # takes merge commits only, so there the first parent is main before the merge.
+      - name: Find the commit this change is based on
+        if: steps.render-scope.outputs.run != 'false'
+        id: render-reference
+        run: echo "sha=$(git rev-parse HEAD^1)" >> "$GITHUB_OUTPUT"
+
+      - if: steps.render-scope.outputs.run != 'false'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           ref: ${{ steps.render-reference.outputs.sha }}
           path: .render-reference
 
-      - run: npm ci
+      - if: steps.render-scope.outputs.run != 'false'
+        run: npm ci
         working-directory: .render-reference
 
-      - name: Render budgets without competing test processes
-        run: npm run test:performance
+      - name: Render budget without competing test processes
+        if: steps.render-scope.outputs.run != 'false'
+        run: node --test --test-concurrency=1 tests/performance/render-budget.bench.js
         env:
           LIGHTSHOW_RENDER_REFERENCE: ${{ github.workspace }}/.render-reference
+
+      - name: The other performance budgets
+        run: node --test --test-concurrency=1 $(find tests/performance -name '*.bench.js' ! -name render-budget.bench.js | sort)
 
       - name: Keep render measurements
         if: always()
