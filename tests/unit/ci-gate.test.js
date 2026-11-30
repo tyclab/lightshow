@@ -4,6 +4,7 @@
 
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 
@@ -42,4 +43,40 @@ test('gate runs when a job it waits for failed', () => {
   // Skipped is what a failed `needs` gives a job without this, and GitHub
   // counts a skipped required check as passed.
   assert.match(readJobs().gate, /^ {4}if: always\(\)$/m);
+});
+
+/** Whether gate's own jq program passes these `needs` results. */
+function gatePasses(needs) {
+  const program = /jq -e '([^']+)' <<<"\$NEEDS"/.exec(readJobs().gate);
+  assert.ok(program, 'gate decides with one jq -e program');
+  const jq = spawnSync('jq', ['-e', program[1]], { input: JSON.stringify(needs), encoding: 'utf8' });
+  assert.equal(jq.error, undefined);
+  assert.ok(jq.status === 0 || jq.status === 1, jq.stderr);
+  return jq.status === 0;
+}
+
+test('gate waits for the render budget qualification whenever the change touches the benchmark', () => {
+  const done = (result, outputs = {}) => ({ result, outputs });
+  const passed = { check: done('success'), e2e: done('success'), python: done('success'), audit: done('success') };
+  const touched = done('success', { run: 'true' }), untouched = done('success', { run: 'false' });
+  assert.equal(gatePasses({ ...passed, 'qualification-scope': touched, qualification: done('success') }), true);
+  assert.equal(gatePasses({ ...passed, 'qualification-scope': untouched, qualification: done('skipped') }), true);
+  for (const result of ['failure', 'cancelled', 'skipped']) {
+    assert.equal(gatePasses({ ...passed, 'qualification-scope': touched, qualification: done(result) }), false, result);
+  }
+  assert.equal(gatePasses({ ...passed, 'qualification-scope': done('failure'), qualification: done('skipped') }), false);
+  assert.equal(gatePasses({ ...passed, 'qualification-scope': untouched, qualification: done('failure') }), false);
+  assert.equal(gatePasses({ ...passed, check: done('skipped'), 'qualification-scope': untouched, qualification: done('skipped') }), false,
+    'no other job may be skipped');
+});
+
+test('the qualification job runs the qualification workflow unless the scope finds the benchmark untouched', () => {
+  const jobs = readJobs();
+  assert.ok(jobs['qualification-scope'].includes(
+    'run: node tests/helpers/render-budget-qualification-scope.js HEAD^1 HEAD >> "$GITHUB_OUTPUT" || echo "run=true" >> "$GITHUB_OUTPUT"'));
+  assert.match(jobs['qualification-scope'], /^ {6}run: \$\{\{ steps\.scope\.outputs\.run \}\}$/m);
+  assert.match(jobs['qualification-scope'], /^ {10}fetch-depth: 2$/m);
+  assert.match(jobs.qualification, /^ {4}needs: qualification-scope$/m);
+  assert.match(jobs.qualification, /^ {4}if: needs\.qualification-scope\.outputs\.run != 'false'$/m);
+  assert.match(jobs.qualification, /^ {4}uses: \.\/\.github\/workflows\/render-budget-qualification\.yml$/m);
 });

@@ -2631,7 +2631,11 @@ based on (for example `git merge-base origin/main HEAD`) in a separate clean
 directory, install its locked dependencies with `npm ci`, and set
 `LIGHTSHOW_RENDER_REFERENCE` to that directory. CI prepares it automatically.
 
-**Render budget qualification** runs when the benchmark changes or on request.
+**Render budget qualification** runs in CI whenever a change touches the
+benchmark: its workflow and script, the render budget helpers, the bench and
+their unit tests (`tests/helpers/render-budget-qualification-scope.js`; a
+change it cannot read runs it too). `gate` waits for it, so a failed
+qualification holds the merge back. It also runs on request.
 Four hosted jobs exercise Node 24 and 26 twice each, each against a second
 checkout of the same commit. Within each of the eight blocks they randomize the
 order of the reference, unchanged candidate and candidate with at least 30% real
