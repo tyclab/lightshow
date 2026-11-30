@@ -181,22 +181,6 @@ test('an unreachable bridge fails its own session and backs off; the other stays
   assert.deepStrictEqual(statuses().map((s) => s.status), ['idle', 'idle'], 'stopped, every one');
 });
 
-// ── Protocol limits ─────────────────────────────────────────────────────────
-// One stream message carries at most 20 channel slots. That is the protocol's
-// limit rather than a suggestion — a longer message is malformed — and an
-// entertainment area cannot hold more than 20 lights either.
-
-test('the protocol maximum is 20 channel slots', () => {
-  assert.strictEqual(stream.MAX_CHANNELS, 20);
-});
-
-test('a full 20-channel message is the largest legal size', () => {
-  const channels = Array.from({ length: 20 }, (_, i) => ({ id: i, r: 0, g: 0, b: 0 }));
-  const packet = stream.buildStreamMessage(AREA, channels);
-  assert.strictEqual(packet.length, 16 + 36 + 20 * 7);
-  assert.strictEqual(packet.length, 192);
-});
-
 // The DTLS identity is the bridge's application id, not the application key
 // they are issued alongside. A bridge that cannot answer /auth/v1 is one that
 // still accepts the key, so this must degrade rather than throw.

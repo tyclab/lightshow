@@ -491,14 +491,6 @@ test('the library domain: saved presets and palettes; the built-ins stay catalog
   assert.strictEqual(domainOf('safety'), 'look');
 });
 
-// A key no domain names goes out as `system`, which no view watches.
-test('every key of the live state names its domain, the tempo mode the look\'s', () => {
-  assert.strictEqual(domainOf('tempoMode'), 'look');
-  assert.strictEqual(domainOf('control'), 'system');
-  const unnamed = Object.keys(getLiveState()).filter((key) => !hasDomain(key));
-  assert.deepStrictEqual(unnamed, []);
-});
-
 // The live state is published when something in it changed, by every
 // broadcast and the once-a-second sweep. A clock read afresh each time must
 // not make every one of them a change.
@@ -556,9 +548,12 @@ test('a beat that moves as it should adds nothing to the broadcasts', async () =
   }
 });
 
+// A key no domain names goes out as `system`, which no view watches.
 test('every live-state key is in DOMAIN_OF', () => {
   const missing = Object.keys(getLiveState()).filter((key) => !hasDomain(key));
   assert.deepStrictEqual(missing, []);
+  assert.equal(domainOf('tempoMode'), 'look');
+  assert.equal(domainOf('control'), 'system');
   // The integrations' keys and the deck's, which need a running server to appear.
   const named = ['strobe', 'pads', 'sequence', 'sequences', 'sequencePatterns', 'voices', 'matrix', 'audio', 'paletteOverride', 'safety', 'effects', 'userPalettes',
     'live', 'cues', 'midi'];

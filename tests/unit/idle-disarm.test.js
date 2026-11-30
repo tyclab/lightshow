@@ -1,6 +1,6 @@
 // Outputs left armed with nothing playing disarm themselves after
 // outputs.idleDisarmMin (src/server/idle-disarm.ts), ticked every 10 s as in main.ts.
-// Which sources count as playing is main.ts's predicate, which no test imports: here it is one flag.
+// Which sources count as playing is idlePlaying, which main.ts hands the timer; the timer's tests take it as one flag.
 
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -8,7 +8,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 
-import { createIdleDisarm } from '../../src/server/idle-disarm.ts';
+import { createIdleDisarm, idlePlaying } from '../../src/server/idle-disarm.ts';
 import { SettingsStore } from '../../src/server/settings.ts';
 
 const TICK = 10_000;
@@ -103,4 +103,19 @@ test('outputs.idleDisarmMin: 15 by default, whole minutes up to a day, stored', 
   assert.equal(new SettingsStore(s.file).load().get('outputs.idleDisarmMin'), 0);
   fs.writeFileSync(s.file, JSON.stringify({ outputs: { armed: false } }));
   assert.equal(new SettingsStore(s.file).load().get('outputs.idleDisarmMin'), 15, 'a file from before it');
+});
+
+test('the programme, a voice, a playing sequence and a sending pixel input each count as playing; a paused sequence does not', () => {
+  const sources = (over = {}) => ({ state: { running: false }, voices: { size: 0 }, sequencer: { status: () => ({ playing: false, paused: false }) },
+    pixelInputs: { status: () => [] }, ...over });
+  assert.equal(idlePlaying(sources())(), false, 'nothing plays');
+  assert.equal(idlePlaying(sources({ state: { running: true } }))(), true, 'the programme');
+  assert.equal(idlePlaying(sources({ voices: { size: 1 } }))(), true, 'a voice');
+  assert.equal(idlePlaying(sources({ sequencer: { status: () => ({ playing: true, paused: false }) } }))(), true, 'a sequence');
+  assert.equal(idlePlaying(sources({ sequencer: { status: () => ({ playing: false, paused: true }) } }))(), false, 'a paused sequence');
+  assert.equal(idlePlaying(sources({ pixelInputs: { status: () => [{ id: 'squid' }] } }))(), true, 'a pixel input');
+  const live = { running: false };
+  const playing = idlePlaying(sources({ state: live }));
+  live.running = true;
+  assert.equal(playing(), true, 'read on every tick, not when the timer was made');
 });

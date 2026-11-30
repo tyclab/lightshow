@@ -14,7 +14,8 @@ import { io as connect } from 'socket.io-client';
 
 import { installControlRuntime, sendControl } from './control-runtime-helpers.js';
 import { createIdleStop } from '../../src/server/idle-stop.ts';
-import { createIdleDisarm } from '../../src/server/idle-disarm.ts';
+import { createIdleDisarm, idlePlaying } from '../../src/server/idle-disarm.ts';
+import { pixelInputs } from '../../src/server/pixel-input-live.ts';
 import { attachRoutes } from '../../src/server/routes.ts';
 import { setupIntegrations } from '../../src/server/integrations.ts';
 import { attachSockets } from '../../src/server/sockets.ts';
@@ -255,12 +256,11 @@ test('a stop hook that throws part way leaves the show playing, and the next tic
 
 test('arming after the idle stop works and the armed idle disarm still fires', async (t) => {
   const s = await serve(t);
-  // main.ts's idle disarm, on the same clock.
-  const sequencer = s.integrations.sequence.sequencer;
+  // main.ts's idle disarm, on the same clock and the same idea of playing.
   const disarms = [];
   const disarm = createIdleDisarm({
     now: () => s.at, armed: isArmed, minutes: () => 15,
-    playing: () => state.running || voices.size > 0 || sequencer.status().playing,
+    playing: idlePlaying({ state, voices, sequencer: s.integrations.sequence.sequencer, pixelInputs }),
     disarm: (m) => { disarms.push(m); void control.execute({ action: 'disarm' }); },
   });
   const wait = s.wait;

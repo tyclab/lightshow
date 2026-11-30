@@ -14,12 +14,26 @@ test('the page names its manifest and icons, and they are there', async ({ page,
   expect(manifest.shortcuts.map((s) => s.url)).toContain('./#perform');
 });
 
-test('on a secure page the service worker takes over, and keeps out of the API', async ({ page, request }) => {
+test('on a secure page the service worker takes over, and keeps out of the API', async ({ page }) => {
   await open(page, 'effects');
   const scope = await page.evaluate(async () => (await navigator.serviceWorker.ready).scope);
   expect(scope).toMatch(/\/$/);
-  const text = await (await request.get('/sw.js')).text();
-  expect(text).toContain("path.startsWith('api/')");
+  await expect.poll(() => page.evaluate(() => !!navigator.serviceWorker.controller), 'the worker controls the page').toBe(true);
+  const served = [];
+  page.on('response', (r) => {
+    const url = new URL(r.url());
+    if (url.searchParams.has('sw-probe')) served.push([url.pathname, r.fromServiceWorker()]);
+  });
+  const cached = await page.evaluate(async () => {
+    await fetch('api/state?sw-probe', { cache: 'no-store' });
+    await fetch('style.css?sw-probe', { cache: 'no-store' });
+    const name = (await caches.keys()).find((k) => k.startsWith('lightshow-shell'));
+    return name ? (await (await caches.open(name)).keys()).map((r) => new URL(r.url).pathname) : [];
+  });
+  // The shell file is the control: the worker answers it, so the check can see a request the worker takes.
+  await expect.poll(() => served.length).toBe(2);
+  expect(served.sort(), 'the API from the network, the shell through the worker').toEqual([['/api/state', false], ['/style.css', true]]);
+  expect(cached.filter((p) => p.startsWith('/api/')), 'nothing of the API cached').toEqual([]);
 });
 
 test('the shell the service worker keeps has the page\'s chunks, three.js with them', async ({ page, request }) => {

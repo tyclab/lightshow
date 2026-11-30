@@ -14,6 +14,19 @@ export interface IdleDisarm {
   tick(): void;
 }
 
+export interface PlayingSources {
+  state: { running: boolean };
+  voices: { size: number };
+  sequencer: { status(): { playing: boolean } };
+  pixelInputs: { status(): unknown[] };
+}
+
+// What keeps an arm from idling: the programme running, a voice, a playing sequence (a paused one counts as
+// nothing playing) or a pixel input sending.
+function idlePlaying({ state, voices, sequencer, pixelInputs }: PlayingSources): () => boolean {
+  return () => state.running || voices.size > 0 || sequencer.status().playing || pixelInputs.status().length > 0;
+}
+
 function createIdleDisarm({ now, armed, playing, minutes, disarm }: IdleDisarmDeps): IdleDisarm {
   let idleSince: number | null = null;
 
@@ -35,4 +48,5 @@ function createIdleDisarm({ now, armed, playing, minutes, disarm }: IdleDisarmDe
 
 export {
   createIdleDisarm,
+  idlePlaying,
 };
