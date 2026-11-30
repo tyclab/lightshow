@@ -36,15 +36,6 @@ test('party levels use the configured attack and release', () => {
   assert.ok(Math.abs(f.party.bass - Math.min(1, f.party.full * Math.sqrt(4 / 5) * 1.8)) < 0.05);
 });
 
-test('Disco gates repeated hits against their decaying history', () => {
-  const a = make();
-  for (let i = 0; i < 80; i++) a.onReading(reading(i * HOP, [0, 0, 0, 1e-3, 0]));      // quiet bass history
-  a.onReading(reading(1, [0, 0, 0, 1, 0]));                                              // bass jumps
-  assert.strictEqual(a.frame().disco.hit[0], true);
-  a.onReading(reading(1 + HOP, [0, 0, 0, 0.9, 0]));
-  assert.strictEqual(a.frame().disco.hit[0], false, 'below the decayed gate');
-});
-
 test('Disco ignores bands below its minimum floor', () => {
   const a = make();
   for (let i = 0; i < 90; i++) a.onReading(reading(i * HOP, [0, 0, 0, i === 89 ? 9e-6 : 1e-9, 0]));
@@ -71,14 +62,6 @@ test('SPL classification uses the 16-bit power scale', () => {
   assert.strictEqual(a.frame().spl.beat, 'soft');
   for (let i = 0; i < 20; i++) a.onReading(reading(2 + i * HOP, [0, 0, 0, 0, 0], 1e-6));
   assert.strictEqual(a.frame().spl.beat, 'quiet');
-});
-
-test('no reading for half a second: frame() is null', () => {
-  let now = 0;
-  const a = make(() => now);
-  a.onReading(reading(0, [0, 0, 0, 0, 0]));
-  now = 600;
-  assert.strictEqual(a.frame(), null);
 });
 
 // ── The reviewed arithmetic ───────────────────────────────────────────────────

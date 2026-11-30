@@ -1,7 +1,7 @@
 // The live input from the server's side: a Python process that hears the music
 // writes a line every hop, and the server reads those lines onto its own clock
-// — the beat for "now", not for the last hop — keeps the process alive, and
-// lets the pattern clock follow what it hears when nothing else knows the track.
+// — the beat for "now", not for the last hop — and keeps the process alive.
+// The pattern clock following it is conductor.test.js's.
 
 import test from 'node:test';
 import assert from 'node:assert';
@@ -10,7 +10,6 @@ import fs from 'node:fs';
 import { PassThrough } from 'node:stream';
 
 import LiveInput, { BAND_HZ_MAX, MAX_BANDS, listLiveDevices, findLiveDevice } from '../../src/live-input.ts';
-import { Conductor } from '../../src/server/conductor.ts';
 
 const state = (over = {}) => JSON.stringify({
   type: 'state', t: 10, captured: 10.035, beat: 20.5, bpm: 120, phase: 0.5, locked: true,
@@ -626,23 +625,4 @@ test('each process names its samples anew, and a restarted server with a clock t
   const first = streams(1_800_000_000_000), second = streams(1_800_000_003_600);
   assert.deepStrictEqual(first, [1_800_000_000_000, 1_800_000_000_001], 'a restart within the same millisecond still moves on');
   assert.deepStrictEqual(second, [1_800_000_003_600, 1_800_000_003_601]);
-});
-
-// ── The pattern clock ─────────────────────────────────────────────────────────
-
-test('the pattern clock follows the live beat', () => {
-  let now = 1000;
-  const conductor = new Conductor({ now: () => now, bpm: 100 });
-  let live = { beatPos: 12.25, bpm: 126 };
-  conductor.setLiveSource(() => live);
-  assert.deepStrictEqual((({ source, beatPos, bpm }) => ({ source, beatPos, bpm }))(conductor.now()), { source: 'live', beatPos: 12.25, bpm: 126 });
-
-  // Lost: the free clock carries on from where the live beat was.
-  now += 10;
-  assert.strictEqual(conductor.now().source, 'live');
-  live = null;
-  now += 500;
-  const free = conductor.now();
-  assert.strictEqual(free.source, 'tap');
-  assert.strictEqual(free.bpm, 126, 'at the tempo it heard');
 });

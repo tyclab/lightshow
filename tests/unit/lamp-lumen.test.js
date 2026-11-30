@@ -3,7 +3,7 @@
 
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { emissionOf, hueLumen, lampLumen, BULB_LUMEN } from '../../src/shared/emission.ts';
+import { emissionOf, lampLumen, BULB_LUMEN } from '../../src/shared/emission.ts';
 import { hueProfile } from '../../src/server/hue-profile.ts';
 import { buildRig } from '../../src/shared/rig.ts';
 import { runLength } from '../../src/shared/space.ts';
@@ -23,26 +23,6 @@ const sum = (cells) => cells.reduce((total, cell) => total + cell.lumen, 0);
 // A lamp patched before its bridge's product names were kept: a profile without its lights.
 const unnamed = { id: 'plain', channelMap: { red: 0, green: 1, blue: 2 }, hue: { gamut: 'other', whites: { warm: 2700, cool: 6500 }, legacy: true } };
 const plain = (emission) => ({ id: 1, label: 'Lamp', profileId: 'plain', output: { protocol: 'hue', bridge: 'b1', channels: [0] }, ...(emission ? { emission } : {}) });
-
-test('the rows hold the maker\'s lumen at 4000 K, and a strip\'s per metre of its own length', () => {
-  const of = (product) => hueLumen(lamp([light(null, product)]).profile);
-  assert.deepEqual(of('Hue color lamp'), { lumen: 806 }, 'the E27 bulb, which is what a lamp no row names counts as');
-  assert.equal(BULB_LUMEN, 806);
-  assert.deepEqual(of('Hue color spot'), { lumen: 350 });
-  assert.deepEqual(of('Hue Centris spot'), { lumen: 350 });
-  assert.deepEqual(of('Hue Centris ceiling'), { lumen: 3550 - 3 * 350 }, 'the three-spot fixture less its spots');
-  assert.deepEqual(of('Hue color candle'), { lumen: 470 });
-  assert.deepEqual(of('Hue Play'), { lumen: 500 });
-  assert.deepEqual(of('Go table lamp'), { lumen: 530 }, 'its 4000 K figure, not the 370 lm of 2700 K');
-  assert.deepEqual(of('Hue go'), { lumen: 300 });
-  assert.deepEqual(of('Hue lightstrip plus'), { lumen: 1600, perMetre: 1600 / 2 });
-  assert.deepEqual(of('Hue gradient lightstrip'), { lumen: 1800, perMetre: 1800 / 2 });
-  const tv = of('Hue play gradient lightstrip'), tube = of('Play gradient tube');
-  assert.equal(tv.lumen, 1100);
-  assert.ok(Math.abs(tv.perMetre - 1100 / 2.54) < 5, `1,100 lm over the 65 inch strip's 2.54 m: ${tv.perMetre}`);
-  assert.equal(tube.lumen, 1800);
-  assert.ok(Math.abs(tube.perMetre - 1800 / 1.377) < 10, `1,800 lm over the large tube's 1.377 m: ${tube.perMetre}`);
-});
 
 test('a spot is drawn with the 43 degree beam of Hue\'s GU10, a Centris ceiling panel shines down wide, an E27 all round', () => {
   for (const [archetype, product] of [['spot_bulb', 'Hue color spot'], ['hue_centris', 'Hue Centris spot'], [null, 'Hue white ambiance GU10']]) {

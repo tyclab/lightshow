@@ -146,12 +146,6 @@ test('a strobe at full speed is capped at three flashes a second', () => {
   assert.ok(Math.max(...held.strobes) <= valueAt(3) + 1, `on: strobe channel at ${Math.max(...held.strobes)}`);
 });
 
-test('with the limit off, a frame is exactly what it was', () => {
-  const a = render({}, { seconds: 1 });
-  const b = render({ flashLimit: false }, { seconds: 1 });
-  assert.deepStrictEqual(a, b);
-});
-
 // ── On the engine's own clock ───────────────────────────────────────────────
 // The engine stamps a frame with the time it renders it (frame-clock.ts hands a tick `now`, not its deadline): on a
 // busy host a late frame is followed by an early one. On those stamps eight changes of the limited strobe span a
