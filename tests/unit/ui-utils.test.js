@@ -11,6 +11,7 @@ test('a whole tempo reads whole, anything else to a tenth', () => {
   assert.equal(utils.formatBpm(123.7), '123.7');
   assert.equal(utils.formatBpm(123.74), '123.7');
   assert.equal(utils.formatBpm(127.96), '128', 'rounds to the tenth before deciding');
+  assert.equal(utils.formatBpm(128, true), '128.0', 'a read-out that must keep its width keeps the tenth');
   assert.equal(utils.formatBpm(null), '—');
   assert.equal(utils.formatBpm(undefined), '—');
   assert.equal(utils.formatBpm('junk'), '—');

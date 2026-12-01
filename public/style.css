@@ -3085,7 +3085,7 @@ input[type=range]::-moz-range-thumb {
 }
 .status-chip:hover { border-color: var(--accent); }
 .status-chip:focus-visible { outline: .125rem solid var(--accent); outline-offset: .1875rem; }
-.status-chip-bpm { font: 700 15px var(--mono); font-variant-numeric: tabular-nums; }
+.status-chip-bpm { min-width: 5ch; font: 700 15px var(--mono); font-variant-numeric: tabular-nums; text-align: right; }
 .status-chip-unit { font-size: 10px; font-weight: 700; letter-spacing: .08em; color: var(--muted); }
 .status-chip-conn { color: var(--text-2); }
 .status-chip.alert { background: var(--wash-amber); border-color: var(--amber); }
