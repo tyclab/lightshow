@@ -174,7 +174,7 @@ jobs:
           fetch-depth: 2
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
         with:
-          node-version: '24'
+          node-version: '26'
       - id: scope
         run: node tests/helpers/render-budget-qualification-scope.js HEAD^1 HEAD >> "$GITHUB_OUTPUT" || echo "run=true" >> "$GITHUB_OUTPUT"
 
