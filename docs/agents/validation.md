@@ -34,6 +34,10 @@ Do not update golden outputs merely to make a failing check pass.
   unless `LD_LIBRARY_PATH` holds
   `$(nix build --no-link --print-out-paths nixpkgs#alsa-lib)/lib`.
 - `npm audit fix --omit=dev` prunes dev dependencies; run `npm install` after it.
+- `package.json` overrides `ws` under `engine.io-client` to `^8.23.0` (2026-12-01): engine.io-client 6.6.8
+  pins `~8.21.0`, which GHSA-37g9-w4hg-h9qr covers (ws 8.0.0 to 8.22.2), and `npm audit --omit=dev` is part
+  of the gate. Drop the override once engine.io-client's own range reaches 8.22.3. A changed override
+  reaches the lockfile only after the nested entry is removed from it and `npm install` runs.
 - A flaky test is a race until proven otherwise. Reproduce it on `main`
   deterministically (`page.clock.install()` with `pauseAt` between action and
   reload, `page.routeWebSocket` delaying server frames, `kill -STOP` with the code's
