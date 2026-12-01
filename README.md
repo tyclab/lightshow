@@ -1663,7 +1663,10 @@ the left, rising clockwise), saturation from the white centre to the rim. Each c
 a numbered point; the **sequence path** joins them in order (dashed for Steps, round the
 rim for a range). Drag a point to recolour it (a range's points stay on the rim); tap an
 empty place to add the next colour, up to eight; a drag that starts on an empty place
-adds nothing. A range given a third colour becomes a sequence of its two ends and the
+adds nothing. A point sits where its colour plays on a lamp without white, amber and UV
+dies, so a colour with one of them in it is paler than its red, green and blue alone; a
+point dragged is the colour of its new place, at the brightness it showed, with no white,
+amber or UV left in it. A range given a third colour becomes a sequence of its two ends and the
 new colour. Beside the wheel the **colour order** lists 1st, 2nd, … with each colour's
 hex (tap it for a colour picker): drag a row's handle or press Up/Down on it to reorder,
 × removes, and choosing a row picks its point. **Add colour** adds one from the keyboard.

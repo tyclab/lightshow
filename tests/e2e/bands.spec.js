@@ -181,6 +181,27 @@ test('another effect keeps its own palette, chosen from the same list and the sa
   }
 });
 
+// The operator's saved palette, 2026-12-01: its blue was the Amber preset dragged to blue, and kept the preset's amber at 255.
+// The page drew #0045C8; lamps without an amber die played (227, 211, 255).
+test('a colour with amber in it is drawn as it plays, and dragged on the wheel it is the colour of its new place alone', async ({ page, request }) => {
+  await set(request, { pattern: 'v2.zones', effectColours: { pattern: 'v2.zones', palette: { colours: ['#0045C800FF', '#FF0000'] } } });
+  try {
+    await open(page, 'show');
+    const editor = page.getByRole('region', { name: 'Colour editing', exact: true });
+    await editor.getByRole('button', { name: /^Edit colours/ }).click();
+    const disc = editor.locator('.colour-wheel-disc'), first = editor.locator('.colour-wheel-point').first();
+    await expect(first).toHaveAccessibleName(/#E3D3FF, hue \d+°, saturation 17%/);
+    // The place first: finding it scrolls the wheel into view.
+    const blue = await wheelAt(disc, 220, 1);
+    await drag(page, await centre(first), blue);
+    // Six digits: red, green and blue alone, the blue at full.
+    await until(request, (s) => /^#[0-9A-F]{4}FF$/.test(s.effectColours?.palette?.colours[0] ?? ''));
+    await expect(first).toHaveAccessibleName(/saturation 100%/);
+  } finally {
+    await set(request, { pattern: DISCO });
+  }
+});
+
 test('one button folds the wheel and the colour order, folded on a fresh browser, remembered over a reload, deaf to the old key', async ({ page, request }) => {
   await set(request, { pattern: 'ldj.Swirl' });
   // A browser that folded nothing under the old key: the new fold starts closed all the same.
