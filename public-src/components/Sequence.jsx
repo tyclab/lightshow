@@ -6,7 +6,7 @@ export { createTextDraft, parseNumber } from './SequenceFields.jsx';
 import { PlaylistGenerator } from './PlaylistGenerator.jsx';
 import { ShowSetup, withCurrentShowSetup } from './ShowSetup.jsx';
 import { groupClips, moveClips, moveShortfall, removeClips, selectedClipIds, ungroupClips } from '../sequence-groups.js';
-import { Transport, runTransport } from './Transport.jsx';
+import { SequenceShelf, Transport, runTransport } from './Transport.jsx';
 import { SequencePatterns } from './SequencePatterns.jsx';
 import { Inspector as EffectInspector, findPreset } from './Inspector.jsx';
 import { playlistRowRequests } from '../transport-model.js';
@@ -548,6 +548,7 @@ export function Sequence({ initial = {} }) {
     return (
       <section class="sequence-view" aria-label="Sequence">
         <div class="seq-now" aria-live="polite">No sequence loaded — pick one to load it, or start a new one</div>
+        <SequenceShelf />
         {shelfList}
         <PlaylistGenerator onCreate={(next) => replace(() => sync.commit(next))} />
         <WorkspaceNotice status={status?.workspace} />
@@ -623,6 +624,7 @@ export function Sequence({ initial = {} }) {
         <button type="button" class={`seq-edit-toggle${editing ? ' active' : ''}`} aria-pressed={editing}
           onClick={() => setEditing(!editing)}>Edit</button>
       </div>
+      <SequenceShelf />
       {shelfList}
       <PlaylistGenerator onCreate={(next) => replace(() => sync.commit(next))} />
       <WorkspaceNotice status={status?.workspace} />

@@ -96,7 +96,7 @@ test('playlist rows navigate with pointer or keyboard; global Play and Stop cont
   await playButton(page, 'Stop', 'look').click();
   await page.locator('.seq-block').nth(1).click();
   expect((await state(request)).sequence.playing).toBe(false);
-  await selectSequence(page, 'sequence');
+  await selectSequence(page);
   await playButton(page, 'Play', 'sequence', 'Workflow').click();
   await until(request, (s) => s.sequence.playing && s.sequence.lanes[0].clip === 'second');
   await page.locator('.seq-block').nth(2).focus();

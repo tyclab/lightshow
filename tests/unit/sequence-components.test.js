@@ -21,7 +21,8 @@ async function load() {
         export { render as html } from 'preact-render-to-string';
         export { remapPattern } from './public-src/components/SequencePatterns.jsx';
         export { h } from 'preact';
-        export { store, librarySig } from './public-src/state.js';
+        export { store, librarySig, connectedSig } from './public-src/state.js';
+        export { playButton } from './public-src/components/GlobalControls.jsx';
         export { Sequence, laneStack, moveClip, resizeClip, putSequence, automationStart, newClip, commandAs, createTextDraft, parseNumber, clipKeySelects, loopRegion, barBeatText, blankSequence, clipPresetRows, createSequenceSync } from './public-src/components/Sequence.jsx';
         export { Matrix, MATRIX_MODES, createMatrixHolds, matrixCellKeys, matrixModeKey } from './public-src/components/Matrix.jsx';
         export { drawRuler, drawClips } from './public-src/timeline-renderer.js';
@@ -122,6 +123,68 @@ test('an empty Sequence view offers creation and saved sequences', () => {
   assert.strictEqual(count(html, 'aria-label="Load '), 2);
   assert.match(html, /aria-label="Load Warm-up"/);
   assert.match(html, />New sequence</, 'a fresh install has somewhere to start');
+});
+
+/** The view's sequence shelf as drawn: each button by its name, whether it can be pressed and whether it is seen; the status line. */
+function shelfOf(html) {
+  const [, inner] = /<section class="sequence-shelf" aria-label="Sequence shelf">(.*?)<\/section>/s.exec(html) || [];
+  assert.ok(inner !== undefined, 'the Sequence view carries the sequence shelf');
+  const buttons = [...inner.matchAll(/<button([^>]*)>(.*?)<\/button>/gs)].map(([, tag, text]) => ({
+    name: text.replace(/<[^>]+>/g, '').trim(), enabled: !/\sdisabled/.test(tag), seen: !/class="[^"]*\bkept\b/.test(tag),
+  }));
+  return { inner, buttons, status: /<span role="status">(.*?)<\/span>/s.exec(inner)?.[1] };
+}
+
+const CONTROL = { version: 1, session: 's1', revision: 4, programme: 'look', playing: false, paused: false, pending: false };
+const LOADED = { ...STATUS, playing: false, stopped: 'hold' };
+
+test('the Sequence view selects the loaded sequence as the programme, and nothing while none is loaded', (t) => {
+  ui.connectedSig.value = true;
+  t.after(() => { ui.connectedSig.value = false; });
+  const shelf = (control, sequence) => {
+    given({ sequences: SHELF, sequence, control: { ...CONTROL, ...control } });
+    return shelfOf(ui.html(ui.h(ui.Sequence, sequence ? { initial: { sequence: SEQ } } : {})));
+  };
+  const select = (name, enabled) => ({ name, enabled, seen: true });
+  const leave = (offered) => ({ name: 'Use selected picture', enabled: offered, seen: offered });
+
+  let s = shelf({}, null);
+  assert.deepStrictEqual(s.buttons, [select('Select sequence', false), leave(false)], 'none loaded: nothing to select');
+  assert.strictEqual(s.status, 'Load a sequence to select it.');
+  s = shelf({}, LOADED);
+  assert.deepStrictEqual(s.buttons, [select('Select sequence', true), leave(false)], 'the loaded sequence can be selected');
+  assert.strictEqual(s.status, 'Select here, then use the header’s Play button.');
+  assert.match(shelf({ playing: true }, LOADED).status, /^Select to switch the running playback/);
+  s = shelf({ programme: 'sequence' }, LOADED);
+  assert.deepStrictEqual(s.buttons, [select('Sequence selected ✓', true), leave(true)], 'selected: the selected picture is one press away');
+  assert.match(s.status, /^Ready in the header/);
+  assert.match(shelf({ programme: 'sequence', playing: true }, { ...LOADED, playing: true }).status, /^Playing in the header/);
+  s = shelf({ programme: 'sequence' }, null);
+  assert.deepStrictEqual(s.buttons, [select('Select sequence', false), leave(true)], 'unloaded while it is the programme: the way back stays');
+  assert.match(s.status, /^No sequence is loaded/);
+
+  assert.deepStrictEqual(shelf({ programme: 'sequence', pending: true }, LOADED).buttons.map((b) => b.enabled), [false, false], 'busy while a control action applies');
+  ui.connectedSig.value = false;
+  assert.deepStrictEqual(shelf({ programme: 'sequence' }, LOADED).buttons.map((b) => b.enabled), [false, false], 'offline: nothing to press');
+});
+
+// One control for one thing: the view's own controls load a sequence, so its shelf has no picker and no second name for it.
+test('the sequence shelf adds no second way to load a sequence', (t) => {
+  ui.connectedSig.value = true;
+  t.after(() => { ui.connectedSig.value = false; });
+  given({ sequences: SHELF, sequence: LOADED, control: { ...CONTROL, programme: 'sequence' } });
+  const html = ui.html(ui.h(ui.Sequence, { initial: { sequence: SEQ } }));
+  const { inner } = shelfOf(html);
+  assert.doesNotMatch(inner, /<select|<a |<h2/, 'no picker, no link to the view it is in, no second heading');
+  assert.strictEqual(count(html, 'aria-label="Loaded sequence"'), 1, 'the transport\'s picker is the one that loads');
+  assert.strictEqual(count(html, 'aria-label="Sequence shelf"'), 1);
+});
+
+test('a paused timeline\'s Stop says where it resumes: the Sequence view', () => {
+  const paused = ui.playButton({ ...CONTROL, programme: 'sequence', playing: true, paused: true }, { loaded: { id: 'friday', name: 'Friday' } });
+  assert.deepStrictEqual([paused.stops, paused.label], [true, 'Stop sequence Friday']);
+  assert.match(paused.title, /Resume timeline is in the Sequence view\./);
+  assert.doesNotMatch(paused.title, /Perform/);
 });
 
 test('new sequences use valid defaults and a distinct name', () => {
