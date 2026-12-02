@@ -6,9 +6,8 @@ header was built from the 2026-11-05 brief (#108, revised in #113 and #126), the
 view and the strip from the 2026-11-14 draft (#204 to #210); their full text is in git
 history.
 
-[What the Lightshow is for](product.md) stands above this page. A decision below says what the operator
-wanted for one control on one day: it is no reason to keep a part, and where two controls do the same
-thing the newer word and that page decide, without a new decision.
+`AGENTS.md` says what the Lightshow is for and stands above this page. A decision below says what the
+operator wanted for one control on one day: it is no reason to keep a part.
 
 ## The operator's words
 

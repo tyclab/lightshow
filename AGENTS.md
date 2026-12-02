@@ -1,12 +1,38 @@
 # AGENTS.md — Lightshow
 
 Node/TypeScript lighting server, Preact client and an optional Python live input.
-Read [what the Lightshow is for](docs/agents/product.md) before any change: a home party
-rig its host operates as little as possible, controls that guide the automation, one place
-per action, fix what you find, less.
-README holds setup, protocols and safety for a person. It does not describe the page control
-by control: where it still does, a change deletes the description of what it touches
-instead of rewriting it.
+
+## What it is for
+
+A home party rig that its host operates as little as possible. The operator, 2026-12-02:
+
+> "i want to operate lightshow, but as little as possible. at the moment that is not there yet, but
+> goal is to improve it until i basically dont need. details what means exactly are operator only.
+> we try to match the feel of the music with the room, or go all out unicorn rainbow barf. since the
+> feel is not technically detecable, we need controll for user to guide automation to what is wanted"
+
+This outranks the README, `docs/` and what the code happens to hold.
+
+- The automation plays the show; the page's controls guide it. A touch the operator needs during
+  a party is a gap in the automation to close. Which controls that takes, and what "as little as
+  possible" means in detail, is the operator's alone: ask, never decide it in either direction.
+- One place per action: two controls that do the same thing are a defect on any view. Nothing is
+  shown that does nothing in the current state.
+- Fix what you find: a doubled control, a control that does nothing, dead code or a false sentence
+  in the files a change touches is fixed in that change, without asking. What a change leaves
+  undone it names with the reason it could not be built; its scope is no reason.
+- Less: before improving a view, feature or route, check that it is used (saved data, callers, the
+  party start). If it is not, do not tidy it: put its removal to the operator as one question with
+  that evidence. A recorded decision is no reason to keep a part; the newest word wins.
+- The party is in one room: the page shows where the rig stands, not the building around it.
+- Sizes follow the font and the window, never fixed pixels, in whatever a change writes or moves;
+  nothing moves when a value changes.
+- The page is Show (what plays, its colours, the stage), Auto (guiding the Auto show) and Setup.
+  Perform and the Sequence view are being removed: add nothing to them. MIDI and sACN stay.
+- README holds setup, protocols and safety for a person, not the page control by control: where
+  it still does, a change deletes the description of what it touches instead of rewriting it.
+
+## Rules
 
 - Keep this public repo free of private addresses, deployment identities,
   personal/employer details and source-application names. Secrets never enter
