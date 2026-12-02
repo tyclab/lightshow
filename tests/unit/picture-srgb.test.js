@@ -1,7 +1,7 @@
-// A screen picture's bytes are sRGB. With the decode on, each picture unit and each streamed
-// panel pixel is decoded once to linear light, before the black point, the grade and the
-// masters; off, the default, the bytes drive the lamps as sent (a WLED board has its own gamma).
-// The Stage's screens keep the picture as sent, and nothing on the Hue path decodes again.
+// A screen picture's bytes are sRGB, and a lamp's light follows the byte it is sent. So each picture unit and each
+// streamed panel pixel is decoded once to linear light, after the black point took the screen's near-black away
+// and before the grade and the masters. On is the default; off, the bytes drive the lamps as sent, for an output
+// that decodes by itself. The Stage's screens keep the picture as sent, and nothing on the Hue path decodes again.
 
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -56,22 +56,37 @@ test('with the decode on, a picture unit of sRGB (200, 120, 60) paints its linea
   assert.deepEqual(paint([200, 120, 60], { pictureDecode: false }).par, [200, 120, 60]);
 });
 
-test('decode off by default: a unit is its bytes, lifted off the black point, times the masters', () => {
+test('decode on by default: a unit is its light, with the screen below the black point dark, times the masters', () => {
   assert.equal(DEFAULTS.picture.grade.enabled, false);
-  assert.equal(DEFAULTS.picture.decode, false);
+  assert.equal(DEFAULTS.picture.decode, true);
+  assert.equal(DEFAULTS.picture.blackPoint, 0.12);
   const stored = { pictureDecode: DEFAULTS.picture.decode, pictureBlackPoint: DEFAULTS.picture.blackPoint };
-  const lifted = (bytes, gain) => bytes.map((v) => Math.round(v * blackPointGain(Math.max(...bytes), DEFAULTS.picture.blackPoint) * gain));
+  // The unit's peak ramps on the screen's scale and is decoded; the other channels keep their share of its light.
+  const lit = (bytes, gain) => {
+    const peak = Math.max(...bytes), ramped = 255 * srgb(peak * blackPointGain(peak, 0.12));
+    return bytes.map((v) => Math.round(SRGB_DECODE[v] * (ramped / SRGB_DECODE[peak]) * gain));
+  };
   for (const [bytes, masterDimmer] of [[[200, 120, 60], 255], [[200, 120, 60], 128], [[255, 128, 30], 200], [[64, 32, 0], 255]]) {
-    const expected = lifted(bytes, masterDimmer / 255);
+    const expected = lit(bytes, masterDimmer / 255);
     assert.deepEqual(paint(bytes, { ...stored, pictureGrade: PICTURE_GRADE_DEFAULTS, masterDimmer }).par, expected, `${bytes} at ${masterDimmer}`);
     assert.deepEqual(paint(bytes, { ...stored, pictureGrade: null, masterDimmer }).par, expected);
-    assert.notDeepEqual(expected, bytes.map((v) => Math.round(SRGB_DECODE[v] * (masterDimmer / 255))), `${bytes}: never decoded`);
+  }
+  assert.deepEqual(paint([255, 128, 30], stored).par, [255, 55, 3], 'a full peak is its plain decode');
+  assert.deepEqual(paint([200, 120, 60], stored).par, [135, 44, 11], 'a bright unit loses a little and keeps its hue');
+  assert.deepEqual(paint([64, 32, 0], stored).par, [5, 1, 0], 'a quarter of the screen is still lit');
+  assert.deepEqual(paint([31, 31, 31], stored).par, [0, 0, 0], 'just above the black point there is next to no light');
+  assert.deepEqual(paint([30, 30, 30], stored).par, [0, 0, 0], 'the threshold byte is off');
+});
+
+test('decode off: a unit is its bytes, lifted off the same black point, times the masters', () => {
+  const stored = { pictureDecode: false, pictureBlackPoint: DEFAULTS.picture.blackPoint };
+  const lifted = (bytes, gain) => bytes.map((v) => Math.round(v * blackPointGain(Math.max(...bytes), DEFAULTS.picture.blackPoint) * gain));
+  for (const [bytes, masterDimmer] of [[[200, 120, 60], 255], [[200, 120, 60], 128], [[255, 128, 30], 200], [[64, 32, 0], 255]]) {
+    assert.deepEqual(paint(bytes, { ...stored, masterDimmer }).par, lifted(bytes, masterDimmer / 255), `${bytes} at ${masterDimmer}`);
   }
   assert.deepEqual(paint([255, 128, 30], stored).par, [255, 128, 30], 'a full peak is copied unchanged');
   assert.deepEqual(paint([64, 32, 0], stored).par, [38, 19, 0], 'a quarter peak ramps, hue kept');
   assert.deepEqual(paint([30, 30, 30], stored).par, [0, 0, 0], 'the threshold byte is off');
-  assert.deepEqual(paint([64, 32, 0], { ...stored, pictureDecode: true }).par, [64, 32, 0].map((v) => Math.round(SRGB_DECODE[v] * blackPointGain(SRGB_DECODE[64], 0.12))),
-    'decode on: decoded, then lifted');
 });
 
 test('a Hue lamp gets the decoded colour once: its stream carries the same light as the par', () => {
