@@ -109,7 +109,10 @@ history. The rulings below stay.
   sequence shelf and Stop pads. A view switch writes its hash once, at the switch: nothing writes
   it again after a navigation the page did not cause.
 - Visible without a tap: BPM and Online, in the one status chip. Armed is shown by the Arm button
-  itself, so its armed state must be unmistakable, not a status pill (2026-11-07).
+  itself, so its armed state must be unmistakable, not a status pill (2026-11-07). The chip keeps its
+  width and place whatever the tempo reads (2026-12-01: "why does the layout jitter?"): a tempo heard
+  live crosses whole numbers all the time, so the chip and the status details always read it to the
+  tenth (120.0), in a box five digits wide.
 - Visualizer names only the picture source (2026-11-09). The effect family `ldj.visualizer.*` is
   called Audio-reactive; its ids stay, because saved shows, cues and Home Assistant scripts name
   them.
