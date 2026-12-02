@@ -81,27 +81,28 @@ history. The rulings below stay.
   Disarmed it is tagged "Preview (disarmed)", what arming would send; with nothing playing, no layer and no
   Freeze it says "Stopped: the stage shows the show as it stands. Play, in the header, starts it.", and
   choosing an effect starts nothing. Armed it says "Live output"; Blackout outranks both; an idle page draws
-  nothing until Resume preview. No view has a Preview look button (2026-11-14: "also what is the reasdon to have
+  nothing until a click on its stage. No view has a Preview look button (2026-11-14: "also what is the reasdon to have
   the preview look bnutton and the look play button?"): Play while disarmed is the preview. Only the
   effect editor's stage draws in the browser, its open draft on the built-in demo beat (G7), with the
   look's flash limit; it sends nothing and never gives the photosensitivity acknowledgement.
-- A preview can be paused (2026-11-15): "explain to me why the button top stop preview is removed." While
-  disarmed and drawing the preview, stopped or playing, the stage toolbar in 3D and 2D shows one "Pause
-  preview". It is the idle pause entered by hand: this page lets its own `dmx` and `picture` feeds go and
-  says "Preview paused."; Resume or Arm ends it. It sends nothing, leaves the show and other pages as they
-  are, works with `outputs.idleStopMin` 0 and is not stored, so a reload draws the preview again. Paused,
-  by the button or by idleness, the toolbar shows "Resume preview" in Pause preview's box, and the note lies
-  over the stage as the Blackout note does, so neither the toolbar nor the stage moves ("fix all bugs",
-  2026-11-15). The feed's tags (the preview's two, Blackout, Live output, Offline) share one box for the same
-  reason, and Pause preview's box stays in the row, empty, while it is not offered, so Blackout and Arm move
-  nothing in the toolbar either (2026-12-01: "why does the layout jitter?"). The Rig view's plan, which has no
-  such toolbar, carries the note and its Resume over the plan; a view without a stage (the DMX monitor's
-  fallback) keeps its line and its own Resume.
+- The preview pauses by itself only (2026-12-02, replacing "A preview can be paused" of 2026-11-15). On Pause
+  preview in the stage's toolbar, beside the header's Play and Stop, the operator asked "doubled controlls?";
+  asked whether the manual button should go, the automatic idle pause stay and a click on the stage resume it,
+  he answered "yes remove button manual". No stage has a Pause preview or a Resume preview button and nothing
+  pauses a page by hand: with `outputs.idleStopMin` 0 a page never pauses. Paused by idleness, each drawing the
+  page stopped (the 3D room, the 2D plot, the Rig view's plan, the DMX monitor) carries one notice over itself,
+  "Preview paused after 60 minutes without input. Click or tap to resume." The notice is a button as large as
+  the drawing, so a click or a tap on the drawing resumes, or Enter with the notice focused; Arm resumes too.
+  Resuming sends the feeds' subscriptions and nothing else. Nothing moves when the pause begins or ends ("fix
+  all bugs", 2026-11-15; 2026-12-01: "why does the layout jitter?"): the notice lies over the drawing, the
+  feed's tags (the preview's two, Blackout, Live output, Offline) share one box, the stage's toolbar is the
+  same paused or not, and the line under the 2D plot (Stopped, Blackout) keeps its box, unseen, through the
+  pause. The pause is not stored, so a reload draws the preview again.
 - A disarmed show nobody attends stops after 60 minutes (2026-11-14): "if not we should make sure it
   stops automatically, lets say 60min or somethign?? i mean if show is not arm and page is idel or
   closed". `outputs.idleStopMin` (60, 0 never) without a control action or page input ends it with the
   header's Stop; an idle page releases its feeds and says "Preview paused after 60 minutes without
-  input."; Resume preview, in Pause preview's place, starts nothing. Armed, neither runs.
+  input. Click or tap to resume."; the click starts nothing. Armed, neither runs.
 - The strip under the header has two tabs, Show and Perform, and a Setup menu that holds the other
   five views in three groups: Rig; Effect settings and Sequence; Music and Settings (2026-11-14, G7
   2026-11-16). Stage, Auto Show and Preflight are panels (Rig's Room, Music's Auto show, Settings'

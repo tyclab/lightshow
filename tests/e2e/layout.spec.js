@@ -190,7 +190,7 @@ test('at 1280 by 720 the stage and the effects list keep their floors', async ({
 });
 
 // PR 9 (the operator, 2026-11-15: "fix all bugs"): the note shows over the stage, as the Blackout note does, so the
-// stage keeps its place; Resume preview stands in the toolbar where Pause preview was.
+// stage keeps its place. It is the stage's control while paused: a click on the stage resumes (2026-12-02).
 test('the Preview paused note shows over the stage on Show, in two columns and in one, and moves nothing', async ({ page, request }) => {
   await page.clock.install();
   for (const [width, height] of [[1440, 900], [390, 844]]) {
@@ -198,9 +198,9 @@ test('the Preview paused note shows over the stage on Show, in two columns and i
     const wrap = page.locator('.show-room .stage3d-wrap'), tools = page.locator('.show-room .stage3d-tools');
     const [wasWrap, wasTools] = await Promise.all([wrap.boundingBox(), tools.boundingBox()]);
     await page.clock.fastForward('01:00:00');
-    const notice = page.locator('.show-room .stage3d-note', { hasText: 'Preview paused after 60 minutes without input.' });
+    const notice = page.locator('.show-room .stage3d-wrap .preview-paused span', { hasText: 'Preview paused after 60 minutes without input. Click or tap to resume.' });
     await expect(notice).toBeVisible();
-    await expect(page.locator('.show-room .preview-paused'), 'no line above the stage').toHaveCount(0);
+    await expect(page.locator('.show-room .preview-paused'), 'said once, over the stage').toHaveCount(1);
     const [box, room, stage, bar] = await Promise.all([notice, page.locator('.show-room'), wrap, tools].map((l) => l.boundingBox()));
     for (const key of ['x', 'y', 'width', 'height']) {
       expect(Math.abs(stage[key] - wasWrap[key]), `${width}: the stage ${key}`).toBeLessThanOrEqual(0.5);
@@ -209,7 +209,7 @@ test('the Preview paused note shows over the stage on Show, in two columns and i
     expect(box.y, `${width}: over the stage`).toBeGreaterThanOrEqual(stage.y);
     expect(box.y + box.height).toBeLessThanOrEqual(stage.y + stage.height + 0.5);
     expect(box.x + box.width).toBeLessThanOrEqual(room.x + room.width + 0.5);
-    await tools.getByRole('button', { name: 'Resume preview', exact: true }).click();
+    await wrap.click();
     await expect(notice).toHaveCount(0);
   }
 });
