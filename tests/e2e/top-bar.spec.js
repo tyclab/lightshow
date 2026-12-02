@@ -1,4 +1,4 @@
-// The header ruled in docs/agents/header.md: one row on a desktop, two on a phone; the picture source first, then
+// The header (the operator's rulings are in docs/agents/header.md): one row on a desktop, two on a phone; the picture source first, then
 // play, Blackout, Arm and the master in fixed places, Resume after them while frozen, then the status chip and this device's menu.
 
 import { test, expect } from '@playwright/test';

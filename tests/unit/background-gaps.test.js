@@ -253,7 +253,7 @@ test('a revealed bitmap black background emits nothing under Follow and Off on d
   const black = draw(colourOnly, spec, DEFAULT_BACKGROUND).map((frame) => colourOnly.map((_, id) => lamp(colourOnly, frame, id).slice(0, 3).every((b) => b === 0)));
   const keptFull = draw(mixed, spec, DEFAULT_BACKGROUND);
   assert.ok(keptFull.some((frame, k) => mixed.some((f, id) => black[k][id] && f.profileId === dimmerOnly.id && lamp(mixed, frame, id)[0] === 255)),
-    'negative control and README known limitation: Keep dark at Follow 100 % keeps main’s full dimmer on black pixels');
+    'negative control, a known limitation: Keep dark at Follow 100 % keeps main’s full dimmer on black pixels');
   for (const background of [DEFAULT_BACKGROUND, follow, off]) {
     const after = draw(mixed, revealed, background), before = draw(mixed, spec, background);
     after.forEach((frame, k) => mixed.forEach((_, id) => {
