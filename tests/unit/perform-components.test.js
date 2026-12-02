@@ -23,13 +23,11 @@ async function load() {
         export { PhotosensitivityConfirm } from './public-src/components/Effects.jsx';
         export { StrobePad } from './public-src/components/StrobePad.jsx';
         export { Pads } from './public-src/components/Pads.jsx';
-        export { GlobalControls } from './public-src/components/GlobalControls.jsx';
+        export { GlobalControls, playButton } from './public-src/components/GlobalControls.jsx';
         export { createPadPresses, rapidPad, padKey } from './public-src/voice-pad.js';
         export { createVoiceHolds } from './public-src/hold-control.js';
         export { stopAllVoices, FreezePad, toggleFreeze } from './public-src/components/Perform.jsx';
         export { PaletteStrip, overrideBody, activeOverride } from './public-src/components/PaletteStrip.jsx';
-        export { positionText, beatsPerBar, laneRows } from './public-src/components/Transport.jsx';
-        export { presetNameOf } from './public-src/preview-inputs.js';
         export { AudioMeters, meterRows, splClass, latencyText } from './public-src/components/AudioMeters.jsx';
       `,
       resolveDir: ROOT,
@@ -380,36 +378,18 @@ for (const [name, palette, override, hint] of [
   });
 }
 
-const SEQ = {
-  id: 'set1', name: 'Set one', timeSignature: { beats: 4, unit: 4 },
-  lanes: [{ id: 'front', name: 'Front' }, { id: 'back', name: '' }], clips: [{ id: 'c1', presetId: 'hd.neonDomino' }, { id: 'c2', presetId: 'mine-1' }, { id: 'c3', effect: { kind: 'energy.glow' } }],
-  loop: { on: false, startBeat: 0, endBeat: 16 },
-};
-const STATUS = {
-  loaded: { id: 'set1', name: 'Set one' }, revision: 3, mode: 'linear', playing: true, paused: false, stopped: null,
-  beat: 9.5, bar: 3, loop: { on: false, startBeat: 0, endBeat: 16 }, lanes: [{ id: 'front', clip: 'c1' }, { id: 'back', clip: null }], error: null,
-};
-
-test('the position reads bars.beats, and the bar follows the time signature', () => {
-  assert.strictEqual(ui.beatsPerBar({ beats: 4, unit: 4 }), 4);
-  assert.strictEqual(ui.beatsPerBar({ beats: 6, unit: 8 }), 3);
-  assert.strictEqual(ui.beatsPerBar(undefined), 4);
-  assert.strictEqual(ui.positionText(STATUS, 4), '3.2');
-  assert.strictEqual(ui.positionText({ ...STATUS, beat: 0, bar: 1 }, 4), '1.1');
-  assert.strictEqual(ui.positionText(null, 4), '–');
-});
-
-test('each lane shows its playing clip by its preset\'s name, a saved preset\'s first', () => {
-  const nameOf = ui.presetNameOf([{ id: 'mine-1', name: 'My wash' }]);
-  assert.deepStrictEqual(ui.laneRows(STATUS, SEQ, nameOf), [{ id: 'front', lane: 'Front', clip: 'Chase 2D' }, { id: 'back', lane: 'back', clip: null }]);
-  const lanes = (clip) => ui.laneRows({ ...STATUS, lanes: [{ id: 'front', clip }] }, SEQ, nameOf)[0].clip;
-  assert.strictEqual(lanes('c2'), 'My wash');
-  assert.strictEqual(lanes('c3'), 'Effect', 'an effect of its own, no preset');
-  assert.strictEqual(lanes('gone'), 'gone', 'a clip the page has not fetched yet: its id');
-});
-
-test('transport positions count the configured eighth-note beat unit', () => {
-  assert.strictEqual(ui.positionText({ beat: 4.5, bar: 2 }, 3, 0.5), '2.4');
+// One Play/Stop in the header (2026-11-14): Play's name says what it starts.
+test('the header\'s Play names the selected picture or the Auto show, and it is Stop while something plays or pads are on', () => {
+  const button = (control) => { const { stops, label } = ui.playButton(control); return [stops, label]; };
+  assert.deepStrictEqual(button({ programme: 'look', playing: false }), [false, 'Play selected picture']);
+  assert.deepStrictEqual(button({ programme: 'auto', playing: false }), [false, 'Play Auto show']);
+  assert.deepStrictEqual(button({ programme: 'look', playing: true }), [true, 'Stop selected picture']);
+  assert.deepStrictEqual(button({ programme: 'auto', playing: true }), [true, 'Stop Auto show']);
+  assert.deepStrictEqual(button({ programme: 'look', playing: false, layers: true }), [true, 'Stop and clear pads']);
+  assert.deepStrictEqual(button(undefined), [false, 'Play selected picture'], 'before the control arrives');
+  for (const control of [{ programme: 'look' }, { programme: 'auto', playing: true }, { programme: 'look', layers: true }]) {
+    assert.doesNotMatch(ui.playButton(control).title, /sequence|timeline/i);
+  }
 });
 
 const FEED = {

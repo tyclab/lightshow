@@ -11,7 +11,7 @@ function setup(frame = async () => {}) {
     setBlackout: on => { blackout = on; calls.push(['blackout', on]); },
     validateStart: programme => { if (refuse.has(programme)) throw Object.assign(new Error(`cannot start ${programme}`), { status: 409 }); },
     start: programme => calls.push(['start', programme]), switchTo: programme => calls.push(['switch', programme]),
-    leave: from => calls.push(['leave', from]), stop: () => calls.push(['stop']), changed() {}, frame });
+    stop: () => calls.push(['stop']), changed() {}, frame });
   const refuse = new Set();
   const act = (action, extra = {}) => control.execute({ ...control.snapshot(), action, ...extra });
   return { control, calls, act, refuse };
@@ -25,44 +25,51 @@ test('choosing another programme while one plays switches in one go; Freeze, Bla
   await act('select', { programme: 'auto' });
   assert.deepEqual(calls, [['switch', 'auto']], 'no Stop: pads are not cleared, nothing else is touched');
   assert.deepEqual([control.programme, control.playing, control.frozen, control.snapshot().blackout], ['auto', true, true, true]);
-  await act('start', { programme: 'sequence' });
-  assert.deepEqual(calls.at(-1), ['switch', 'sequence'], 'Start naming another programme switches too');
-  assert.equal(control.programme, 'sequence');
-  await act('select', { programme: 'sequence' });
-  await act('start', { programme: 'sequence' });
+  await act('start', { programme: 'look' });
+  assert.deepEqual(calls.at(-1), ['switch', 'look'], 'Start naming another programme switches too');
+  assert.equal(control.programme, 'look');
+  await act('select', { programme: 'look' });
+  await act('start', { programme: 'look' });
   assert.equal(calls.length, 2, 'the programme already playing is no switch');
 });
 
 test('a switch the next programme cannot start is refused before the playing one ends', async () => {
   const { control, calls, act, refuse } = setup();
   await act('start');
-  refuse.add('sequence');
+  refuse.add('auto');
   calls.length = 0;
   const revision = control.revision;
-  await assert.rejects(act('select', { programme: 'sequence' }), /cannot start sequence/);
+  await assert.rejects(act('select', { programme: 'auto' }), /cannot start auto/);
   assert.deepEqual(calls, []);
   assert.deepEqual([control.programme, control.playing, control.revision], ['look', true, revision]);
   await act('stop');
-  await act('select', { programme: 'sequence' });
-  assert.equal(control.programme, 'sequence', 'while stopped, choosing never starts anything');
-  assert.deepEqual(calls.slice(-2), [['stop'], ['leave', 'look']], 'it only lets the stopped programme go');
+  await act('select', { programme: 'auto' });
+  assert.equal(control.programme, 'auto', 'while stopped, choosing never starts anything');
+  assert.deepEqual(calls, [['stop']], 'and asks nothing of the programme');
 });
 
-// Show v3, G5: a stopped sequence left for another programme lets its held picture go and starts nothing.
-test('choosing another programme while stopped leaves the stopped one; choosing it again does nothing', async () => {
+test('choosing another programme while stopped starts nothing; Start naming another starts that one', async () => {
   const { control, calls, act } = setup();
-  await act('select', { programme: 'sequence' });
-  await act('select', { programme: 'sequence' });
-  assert.deepEqual(calls, [['leave', 'look']], 'a reselect is no change');
-  calls.length = 0;
+  await act('select', { programme: 'auto' });
   await act('select', { programme: 'auto' });
   await act('select', { programme: 'look' });
-  assert.deepEqual(calls, [['leave', 'sequence'], ['leave', 'auto']]);
+  assert.deepEqual(calls, []);
   assert.deepEqual([control.programme, control.playing], ['look', false]);
-  calls.length = 0;
-  await act('start', { programme: 'sequence' });
-  assert.deepEqual(calls, [['leave', 'look'], ['start', 'sequence']], 'Start naming another programme lets the stopped one go first');
-  assert.deepEqual([control.programme, control.playing], ['sequence', true]);
+  await act('start', { programme: 'auto' });
+  assert.deepEqual(calls, [['start', 'auto']]);
+  assert.deepEqual([control.programme, control.playing], ['auto', true]);
+  await act('start');
+  assert.deepEqual(calls, [['start', 'auto']], 'Start on what already plays starts nothing again');
+});
+
+test('a programme that is none is refused before anything changes', async () => {
+  const { control, calls, act } = setup();
+  for (const action of ['select', 'start']) {
+    for (const programme of ['sequence', 'timeline', '']) {
+      await assert.rejects(act(action, { programme }), (e) => e.status === 400 && /Unknown programme/.test(e.message), `${action} ${programme}`);
+    }
+  }
+  assert.deepEqual([calls, control.programme, control.playing, control.revision], [[], 'look', false, 0]);
 });
 
 test('global hold, blackout, permission and programme actions remain independent', async () => {

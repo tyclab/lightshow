@@ -12,21 +12,17 @@ export const BACKGROUND_LABELS = {
 export const PICTURE_LAYER_FIELDS = [...NOW_PLAYING_FIELDS, 'background'];
 const SHOWN_NAMES = 3;
 const SHOWN_CHARS = 40;
-const STOPPED = { hold: 'holding frame', black: 'blackout' };
 
 /** The main effect's name, as the chip and the picture layers both show it. */
 export function mainEffectText(playing) {
   return `${playing.base.name}${playing.base.running ? '' : ' (stopped)'}${playing.base.frozen ? ' (frozen)' : ''}`;
 }
 
-// What plays over the main effect, one name each. nowPlaying's clips, voices, strobe, Matrix and palette
-// override, plus what it does not list: a stopped sequence's held or black frame, and each fixture's
-// override or blackout as the renderer applies them. Bars and Panels are the main effect's own layers.
+// What plays over the main effect, one name each. nowPlaying's voices, strobe, Matrix and palette override,
+// plus what it does not list: each fixture's override or blackout as the renderer applies them. Bars and
+// Panels are the main effect's own layers.
 function aboveMain(playing, fixtures) {
-  const seq = playing.sequence;
   return [
-    ...(seq && STOPPED[seq.mode] ? [`Sequence ${seq.name || seq.id} (${STOPPED[seq.mode]})`] : []),
-    ...(seq?.activeClips ?? []).map((clip) => `${clip.lane}: ${clip.name}`),
     ...playing.voices.map((voice) => voice.label),
     ...(playing.strobe && !playing.voices.some((voice) => voice.tier === 'strobe') ? ['Strobe'] : []),
     ...(playing.matrix && !playing.voices.some((voice) => voice.source === 'matrix') ? ['Matrix'] : []),

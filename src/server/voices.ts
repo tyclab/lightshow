@@ -1,7 +1,6 @@
 // The entry point registers every kind, so a voice's spec validates against it.
 import { deepFreeze, presetById } from '../shared/effects/index.ts';
 import { requiresAcknowledgement, validateSpec } from '../shared/effects/registry.ts';
-import { BUNDLE_KIND, isMintedBundle } from '../shared/effects/bundle.ts';
 import { seedFrom } from '../shared/effects/hash.ts';
 import { scopedLoopLength } from '../shared/effects/hd.ts';
 import { canonical, hdGuarded } from '../shared/effects/layer.ts';
@@ -25,7 +24,7 @@ const MAX_TIMER_MS = 2 ** 31 - 1;
 
 export type VoiceMode = 'hold' | 'once' | 'latched';
 export type VoiceTier = 'strobe' | 'voice';
-export type VoiceSource = 'pad' | 'energy' | 'strobe' | 'api' | 'sequence' | 'matrix';
+export type VoiceSource = 'pad' | 'energy' | 'strobe' | 'api' | 'matrix';
 /** Fixture ids, or every fixture (`'shared'`, the wire's word for it). */
 export type VoiceTargets = 'shared' | readonly number[];
 
@@ -110,7 +109,7 @@ export interface VoiceManagerOptions {
   onChange: () => void;
   /** The photosensitivity acknowledgement. */
   acknowledged: () => boolean;
-  /** Whether anything but the voices plays (the base look, a sequence): a quantised launch then waits for its grid line. */
+  /** Whether the base look plays: a quantised launch then waits for its grid line. */
   anyRunning?: () => boolean;
   /** The wall clock the summaries' times are given on. */
   wallNow?: () => number;
@@ -161,7 +160,7 @@ const launchKey = (spec: EffectSpec, targets: number[] | null, tier: VoiceTier, 
 /** A frozen copy of the validated spec, so the voice never changes with the caller's object; a 400 if invalid. */
 export function voiceSpec(raw: unknown): EffectSpec {
   try {
-    return deepFreeze(structuredClone(validateSpec(raw, { internal: isMintedBundle(raw) })));
+    return deepFreeze(structuredClone(validateSpec(raw)));
   } catch (err) {
     const issues = (err as { issues?: { path: PropertyKey[]; message: string }[] }).issues;
     const text = Array.isArray(issues)
@@ -181,7 +180,6 @@ export function lengthBeatsOf(spec: EffectSpec, presetLengthBeats?: number | nul
   }
   if (/^(compat\.)?ldj\./.test(spec.kind) && positive(params.beats)) return params.beats;
   if (spec.kind === 'macro' && positive(params.loopBeats)) return params.loopBeats;
-  if (spec.kind === BUNDLE_KIND && positive(params.lengthBeats)) return params.lengthBeats;
   return spec.scope === 'singleBeat' ? 1 : 4;
 }
 

@@ -22,7 +22,6 @@ import { attachSockets } from '../../src/server/sockets.ts';
 import { createApplier } from '../../src/server/apply.ts';
 import { EffectLibrary } from '../../src/server/effect-library.ts';
 import { PaletteStore } from '../../src/server/palette-store.ts';
-import { SequenceStore } from '../../src/server/sequence-store.ts';
 import { PadStore } from '../../src/server/pads.ts';
 import { startEngine, stopEngine } from '../../src/server/engine.ts';
 import { applyPatch } from '../../src/server/patch.ts';
@@ -40,11 +39,6 @@ test.after(() => stopEngine());
 const TICK = 10_000;
 const MIN = 60_000;
 const FADE = { kind: 'ldj.FadeCycle', params: { cadence: 2 } };
-const GLOW = { kind: 'energy.glow', params: {} };
-const SET = {
-  id: 'idle-set', name: 'Idle set', lanes: [{ id: 'a', kind: 'shared', name: 'a', mute: false, solo: false }],
-  clips: [{ id: 'A', laneId: 'a', startBeat: 0, lengthBeats: 64, effect: GLOW, targets: 'lane', mute: false }],
-};
 
 async function until(found, what, ms = 5000) {
   const deadline = Date.now() + ms;
@@ -76,7 +70,6 @@ async function serve(t, { minutes = 60, execute } = {}) {
     effectLibrary: new EffectLibrary(path.join(dir, 'effects.json')).load(),
     paletteStore: new PaletteStore(path.join(dir, 'palettes.json')).load(),
     padStore: new PadStore(path.join(dir, 'pads.json')).load(),
-    sequenceStore: new SequenceStore(path.join(dir, 'sequences.json')).load(),
   });
   const applier = createApplier({
     midi, applyPatch, broadcast: () => integrations.broadcast(),
@@ -96,7 +89,6 @@ async function serve(t, { minutes = 60, execute } = {}) {
   await new Promise((r) => server.listen(0, '127.0.0.1', r));
   const url = `http://127.0.0.1:${server.address().port}`;
   t.after(async () => {
-    integrations.sequence.workspace.close();
     voices.stopAll();
     applyPatch({ running: false, energyOverride: null, masterBlackout: false });
     output.setArmed(false);
@@ -143,18 +135,6 @@ test('a raw voice over a stopped programme is stopped too', async (t) => {
   await s.wait(60 * MIN + TICK);
   assert.equal(s.stops.length, 1);
   assert.deepEqual([voices.size, s.snapshot().layers], [0, false]);
-});
-
-test('a paused sequence is stopped', async (t) => {
-  const s = await serve(t);
-  assert.equal((await s.call('PUT', '/api/sequence', SET)).status, 200);
-  assert.equal((await sendControl(s.call, 'start', 'sequence')).status, 200);
-  assert.equal((await s.call('POST', '/api/sequence/pause')).status, 200);
-  assert.deepEqual([s.snapshot().playing, s.snapshot().paused], [true, true]);
-  await s.wait(60 * MIN + TICK);
-  assert.equal(s.stops.length, 1);
-  assert.equal(s.snapshot().playing, false);
-  assert.equal(s.integrations.sequence.sequencer.status().paused, false);
 });
 
 test('armed it never stops, and a disarm starts a full period', async (t) => {
@@ -260,7 +240,7 @@ test('arming after the idle stop works and the armed idle disarm still fires', a
   const disarms = [];
   const disarm = createIdleDisarm({
     now: () => s.at, armed: isArmed, minutes: () => 15,
-    playing: idlePlaying({ state, voices, sequencer: s.integrations.sequence.sequencer, pixelInputs }),
+    playing: idlePlaying({ state, voices, pixelInputs }),
     disarm: (m) => { disarms.push(m); void control.execute({ action: 'disarm' }); },
   });
   const wait = s.wait;

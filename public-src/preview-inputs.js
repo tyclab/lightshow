@@ -11,25 +11,7 @@ export function resolverOf(saved = []) {
   return (id) => mine.get(id) || presetById(id)?.spec || null;
 }
 
-export function presetNameOf(saved = []) {
-  const mine = new Map((Array.isArray(saved) ? saved : []).filter((p) => p && p.id && p.name).map((p) => [p.id, p.name]));
-  return (id) => mine.get(id) || presetById(id)?.name || id;
-}
-
-export function beatsPerBar(ts) {
-  if (!ts || !(ts.beats > 0) || !(ts.unit > 0)) return 4;
-  return (ts.beats * 4) / ts.unit;
-}
-
-export function positionText(status, perBar, beatSize = 1) {
-  if (!status || !Number.isFinite(status.beat)) return '–';
-  const bar = status.bar || Math.floor(status.beat / perBar) + 1;
-  const inBar = Math.floor((status.beat - (bar - 1) * perBar) / beatSize + 1e-6) + 1;
-  return `${bar}.${Math.min(Math.max(inBar, 1), Math.ceil(perBar / beatSize))}`;
-}
-
-export function previewOptions(s, { table = null, library = null } = {}) {
-  const seq = s.sequence;
+export function previewOptions(s, { library = null } = {}) {
   const resolve = resolverOf(library && library.user);
   const override = Array.isArray(s.paletteOverride) && s.paletteOverride.length ? s.paletteOverride : null;
   return {
@@ -41,7 +23,6 @@ export function previewOptions(s, { table = null, library = null } = {}) {
     basePalette: s.basePalette ?? null,
     background: s.background,
     overridePalette: s.overridePalette ?? null,
-    sequence: table && seq && seq.playing ? { table, transport: { startBeat: 0, loop: seq.loop ?? null, generation: 0 } } : null,
   };
 }
 
@@ -77,7 +58,7 @@ export function demoLookSampler(s, { library = null, space = null, draft = null 
     pixelMap: s.pixelMap ?? null, pixelPattern: s.pixelPattern ?? null, panelPattern: s.panelPattern ?? null,
   };
   const sample = createPreviewSampler([{ timeMs: 0, action: 'patch', data: look }], null, {
-    ...base, resolveEffect, sequence: null, space, audioSource: DEMO_AUDIO_SOURCE, light: true,
+    ...base, resolveEffect, space, audioSource: DEMO_AUDIO_SOURCE, light: true,
     safety: { acknowledged: s.safety?.photosensitivityAcknowledged === true, hdFlashIntervalMs: s.safety?.hdFlashIntervalMs ?? 350 },
   });
   // A draft is the editor's, not the picture source's: an unmet source darkens the rig, not the draft.
@@ -110,16 +91,10 @@ function darkOwned(sample, owned) {
   };
 }
 
-export function nowPlaying(s, perBar = s.sequence?.beatsPerBar || 4) {
+export function nowPlaying(s) {
   const playing = playingState(s);
   const parts = [`${MAIN_EFFECT}: ${mainEffectText(playing)}`];
   parts.push(...playing.layers.map((layer) => `${layer.target}: ${layer.name}`));
-  const seq = playing.sequence;
-  if (seq) {
-    const state = { playing: 'playing', paused: 'paused', hold: 'holding frame', black: 'blackout', ended: 'ended', loaded: 'loaded' }[seq.mode];
-    parts.push(`Sequence: ${seq.name || seq.id} (${state}) bar ${positionText(seq, perBar, seq.beatSize || 1).replace('.', ' beat ')}`);
-    if (seq.activeClips.length) parts.push(`Clips: ${seq.activeClips.map((clip) => `${clip.lane}: ${clip.name}`).join(', ')}`);
-  }
   if (playing.voices.length) parts.push(`Voices: ${playing.voices.map((voice) => voice.label).join(', ')}`);
   if (playing.strobe && !playing.voices.some((voice) => voice.tier === 'strobe')) parts.push('Strobe');
   if (playing.matrix && !playing.voices.some((voice) => voice.source === 'matrix')) {

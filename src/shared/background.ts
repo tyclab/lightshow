@@ -31,7 +31,7 @@ export const DEFAULT_BACKGROUND: BackgroundSettings = {
  * its gaps (gapsOf, the default): Fixed fills it. Light that authors no field gets baseGap.
  * An explicit dark cue, a rapid flash's rest (`dark`) or a black foreground at full opacity
  * (coverage 0), takes nothing. Without a field the slot is the effect's own black (Keep dark,
- * strobe rests, Kill): owned, never the look beneath (bundle.ts).
+ * strobe rests, Kill): owned, never the look beneath.
  */
 export interface BackgroundField { colour: Colour; level: number; fullLevel?: number; coverage: number; dark?: boolean }
 /** The setting as the renderer applies it: Follow also carries the main effect's palette colour for the gaps. */

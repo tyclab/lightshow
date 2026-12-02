@@ -7,7 +7,6 @@ import { registerKind, validateSpec } from '../../src/shared/effects/registry.ts
 import { renderEffect } from '../../src/shared/effects/render.ts';
 import { EffectStepper } from '../../src/shared/effects/stepper.ts';
 import { renderVoices } from '../../src/shared/effects/layer.ts';
-import { newSequenceRun, renderPlaced } from '../../src/shared/effects/sequence.ts';
 import { HD_MASTER_DEFAULTS } from '../../src/shared/effects/types.ts';
 import { seedFrom } from '../../src/shared/effects/hash.ts';
 import { buildRoom } from '../../src/shared/room.ts';
@@ -91,17 +90,6 @@ test('excluded voices let a slower supported voice win', () => {
   const out = renderVoices(rig, layout, frame(500, [caps(4), caps(20), caps(4)], { fixtureIds: [10, 20, 30] }), voices, new EffectStepper());
   assert.ok(out.every((s) => s && s.level === .5));
   assert.equal(out[0].colour.r, 500);
-});
-
-test('excluded top clips allow the lower clip to win before rendering', () => {
-  const table = { revision: 1, lanes: [0, 1].map((i) => ({ id: `l${i}`, kind: 'shared', name: `L${i}`, mute: false, solo: false })),
-    clips: [0, 1].map((i) => ({ id: `c${i}`, laneId: `l${i}`, fixtureIds: null, startBeat: 0, lengthBeats: 8, loopBeats: 8, seed: SEED, mute: false,
-      spec: { ...spec, admission: i ? 'exclude' : 'max', params: { cadence: i ? .125 : 4 } } })) };
-  const out = [];
-  renderPlaced(frame(500, [caps(4), caps(4), caps(4)]), table, { startBeat: 0, loop: null, generation: 0 }, newSequenceRun(), new EffectStepper(), room,
-    [10, 20, 30], (k, slot) => { out[k] = slot; });
-  assert.equal(out.length, 3);
-  assert.ok(out.every((s) => s.colour.r === 500));
 });
 
 test('output flash permits survive blackouts and rapid owner changes', () => {
@@ -235,32 +223,3 @@ test('RGB fallback preserves master and trim scaling', async () => {
   for (const ch of ['r', 'g', 'b']) assert.equal(half[ch], Math.round(full[ch] / 2));
 });
 
-test('excluded macro clips reveal the lower sequence lane', () => {
-  const fast = validateSpec({ kind: 'macro', params: { loopBeats: 4, steps: [{ beats: 4, effect: { ...spec, admission: 'exclude' } }] } });
-  const table = { revision: 1, lanes: [0, 1].map((i) => ({ id: `l${i}`, kind: 'shared', name: `L${i}`, mute: false, solo: false })),
-    clips: [0, 1].map((i) => ({ id: `c${i}`, laneId: `l${i}`, fixtureIds: null, startBeat: 0, lengthBeats: 8, loopBeats: 8, seed: SEED, mute: false,
-      spec: i ? fast : { ...spec, params: { cadence: 4 } } })) };
-  const out = [];
-  renderPlaced(frame(500, [caps(4), caps(4), caps(4)]), table, { startBeat: 0, loop: null, generation: 0 }, newSequenceRun(), new EffectStepper(), room,
-    [10, 20, 30], (k, slot) => { out[k] = slot; });
-  assert.equal(out.length, 3);
-  assert.ok(out.every((s) => s?.colour.r === 500));
-});
-
-test('held macro clips admit against their advancing local phase', () => {
-  const slow = { ...spec, params: { cadence: 4 } };
-  const macro = validateSpec({ kind: 'macro', params: { loopBeats: 2, steps: [
-    { beats: 1, effect: slow }, { beats: 1, effect: { ...spec, admission: 'exclude' } },
-  ] } });
-  const table = { revision: 1, lanes: [0, 1].map((i) => ({ id: `l${i}`, kind: 'shared', name: `L${i}`, mute: false, solo: false })),
-    clips: [0, 1].map((i) => ({ id: `c${i}`, laneId: `l${i}`, fixtureIds: null, startBeat: 0, lengthBeats: 8, loopBeats: 8,
-      seed: SEED, mute: false, spec: i ? macro : slow })) };
-  const transport = { startBeat: 0, loop: null, generation: 0, hold: { position: 0, traversal: 0, beat: 0 } };
-  for (const t of [750, 4750]) {
-    const out = [];
-    renderPlaced(frame(t, [caps(4), caps(4), caps(4)]), table, transport, newSequenceRun(), new EffectStepper(), room,
-      [10, 20, 30], (k, slot) => { out[k] = slot; });
-    assert.equal(out.length, 3, `${t} ms`);
-    assert.ok(out.every((slot) => slot?.colour.r === t));
-  }
-});

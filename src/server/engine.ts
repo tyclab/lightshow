@@ -22,9 +22,8 @@ import type { CommandResult, FadeRequest, RenderInput, SyncTestRequest, VoiceFra
 import type { Geometry, Profile } from '../types/rig.ts';
 import type { Rig } from '../shared/rig.ts';
 import type { AudioFrame } from '../shared/effects/audio-frame.ts';
-import type { EffectSpec, HdMaster } from '../shared/effects/types.ts';
+import type { EffectSpec } from '../shared/effects/types.ts';
 import type { MusicalTime } from './conductor.ts';
-import type { SequenceFrame } from './sequencer.ts';
 import { validateSpec } from '../shared/effects/registry.ts';
 import { effectContentKey } from '../shared/effects/layer.ts';
 import { pixelInputs } from './pixel-input-live.ts';
@@ -206,32 +205,24 @@ function baseEffect(): { id: string; spec: EffectSpec } | null {
   return { id: `base:${state.pattern}`, spec: validatedEffect.spec };
 }
 
-const NO_SEQUENCE: SequenceFrame = Object.freeze({ table: null, transport: null });
-let sequenceSource: ((reading: MusicalTime) => SequenceFrame | null) | null = null;
-let sequenceFailed = false;
-let sequenceNow: SequenceFrame = NO_SEQUENCE;
+// What follows the clock frame by frame beside the render (the live automation): told each tick's reading, idle ticks too.
+let frameHook: ((reading: MusicalTime) => void) | null = null;
+let frameHookFailed = false;
 
-function runSequenceSource(reading: MusicalTime): void {
-  if (!sequenceSource) { sequenceNow = NO_SEQUENCE; return; }
+function runFrameHook(reading: MusicalTime): void {
+  if (!frameHook) return;
   try {
-    sequenceNow = sequenceSource(reading) ?? NO_SEQUENCE;
+    frameHook(reading);
   } catch (err) {
-    if (!sequenceFailed) console.warn(`[engine] sequence source failed: ${messageOf(err)}`);
-    sequenceFailed = true;
-    sequenceNow = NO_SEQUENCE;
+    if (!frameHookFailed) console.warn(`[engine] frame hook failed: ${messageOf(err)}`);
+    frameHookFailed = true;
   }
 }
 
-// Resend sequence tables when their source changes because revisions are only local to one source.
-function setSequenceSource(fn: ((reading: MusicalTime) => SequenceFrame | null) | null | undefined): void {
-  sequenceSource = typeof fn === 'function' ? fn : null;
-  sequenceFailed = false;
-  sequenceNow = NO_SEQUENCE;
-  mainSequence = undefined;
-  postedSequence = undefined;
+function setFrameHook(fn: ((reading: MusicalTime) => void) | null | undefined): void {
+  frameHook = typeof fn === 'function' ? fn : null;
+  frameHookFailed = false;
 }
-
-const revisionOf = (frame: SequenceFrame): number | null => frame.table?.revision ?? null;
 
 function voiceFrames(): VoiceFrame[] {
   const worker = thread === 'worker';
@@ -293,7 +284,7 @@ function renderInput({ points = true }: { points?: boolean } = {}): RenderInput 
     universes: activeUniverses(),
     audio,
     audioMode,
-    master: { ...(masterSource?.() ?? settings.get('audio.master')) },
+    master: { ...settings.get('audio.master') },
     // Always include safety settings so live output cannot use legacy absent-safety admission.
     safety: {
       hdFlashIntervalMs: settings.get('safety.hdFlashIntervalMs'),
@@ -313,8 +304,6 @@ function renderInput({ points = true }: { points?: boolean } = {}): RenderInput 
     paletteOverride: state.paletteOverride,
     basePalette: state.basePalette,
     overridePalette: state.overridePalette,
-    sequenceRevision: revisionOf(sequenceNow),
-    sequenceTransport: sequenceNow.transport,
     fixtures: state.fixtures.map((f) => ({
       id: f.id,
       address: f.address,
@@ -333,8 +322,6 @@ function renderInput({ points = true }: { points?: boolean } = {}): RenderInput 
 }
 
 let audioSource: (() => AudioFrame | null) | null = null;
-let masterSource: (() => HdMaster) | null = null;
-function setMasterSource(fn: (() => HdMaster) | null): void { masterSource = fn; }
 let audioFailed = false;
 function runAudioSource(): AudioFrame | null {
   if (!audioSource) return null;
@@ -403,21 +390,16 @@ function transmitFrame(): boolean {
 }
 
 let mainGridOrigin: number | undefined;
-let mainSequence: number | null | undefined;
 let mainSpace: ReturnType<typeof currentSpace> | undefined;
 
 function renderDmx(): void {
   const now = clock();
   const reading = conductor.now();
-  runSequenceSource(reading);
+  runFrameHook(reading);
   const space = currentSpace();
   if (space !== mainSpace) {
     renderer.setSpace(space);
     mainSpace = space;
-  }
-  if (revisionOf(sequenceNow) !== mainSequence) {
-    renderer.setSequence(sequenceNow.table);
-    mainSequence = revisionOf(sequenceNow);
   }
   renderer.frame(renderInput(), reading, now, universes, mainGridOrigin);
   ticker?.stats.rendered();
@@ -438,7 +420,7 @@ function mainTick(): void {
     renderDmx();
     return;
   }
-  runSequenceSource(conductor.now());
+  runFrameHook(conductor.now());
 }
 
 let ticker: Ticker | null = null;               // this thread's frame loop, or the control tick
@@ -450,7 +432,6 @@ let workerRoomChanges = 0;                      // and its count under the flash
 let fellBack: string | null = null;             // why the engine is here and not in its worker
 let crashes: number[] = [];
 let postedRevision = -1;
-let postedSequence: number | null | undefined;
 let postedSpace: ReturnType<typeof currentSpace> | undefined;
 let postedRig: Rig | undefined;                  // the patch whose points the worker holds
 let stopping: ((applied: boolean, hueClosed: boolean) => void) | null = null;   // resolves when the worker has blacked out
@@ -492,7 +473,6 @@ function effectCommand(cmd: string, arg?: unknown): Promise<CommandResult> {
       if (!worker) { failPendingCommands(); return; }
       // Post the intended base snapshot first so the worker command targets that look.
       if (lastPosted) {
-        postSequence(worker);
         postPoints(worker);
         post(worker, { type: 'snapshot', at: lastPosted.at, input, reading: { ...lastPosted.reading, moving: freeClockRuns() }, ...issueOutputs(), barrierRevision: frames.revision });
       }
@@ -507,14 +487,6 @@ function post(w: Worker, msg: ToWorker): void {
   w.postMessage(msg);
 }
 
-// Send the sequence table before any snapshot naming its revision.
-function postSequence(w: Worker): void {
-  const revision = revisionOf(sequenceNow);
-  if (revision === postedSequence) return;
-  post(w, { type: 'sequence', table: sequenceNow.table });
-  postedSequence = revision;
-}
-
 function startMainDriver(): void {
   thread = 'main';
   markReady();
@@ -524,7 +496,6 @@ function startMainDriver(): void {
   // Record the grid origin in both clocks so worker and main rendering use the same frame boundaries.
   const epochMs = hrtimeMs();
   mainGridOrigin = clock();
-  mainSequence = undefined;
   mainSpace = undefined;
   ticker = createTicker({ onTick: guarded('render', mainTick), periodMs: FRAME_MS, epochMs });
   ticker.start();
@@ -545,7 +516,7 @@ function importedProfiles(): Profile[] {
 function controlTick(): void {
   if (!worker) return;
   const reading = conductor.now();
-  runSequenceSource(reading);
+  runFrameHook(reading);
   const at = hrtimeMs();
   lastPosted = { at, reading };
   const revision = profilesRevision();
@@ -560,14 +531,13 @@ function controlTick(): void {
     postedSpace = space;
   }
   postPoints(worker);
-  postSequence(worker);
   const idle = isIdle();
   if (idleSkip(idle)) return;
   post(worker, {
     type: 'snapshot',
     at,
     input: renderInput({ points: false }),
-    // Keep the free clock stopped when no pattern, voice or sequence needs it.
+    // Keep the free clock stopped when no pattern or voice needs it.
     reading: { ...reading, moving: freeClockRuns() },
     ...issueOutputs(),
     barrierRevision: frames.revision,
@@ -609,7 +579,6 @@ function spawnWorker(epochMs: number): void {
   });
   worker = w;
   postedRevision = -1;
-  postedSequence = undefined;
   postedSpace = undefined;
   postedRig = undefined;
   w.on('message', (msg: FromWorker | null) => {
@@ -781,12 +750,11 @@ export {
   stopEngine,
   engineStatus,
   setAudioSource,
+  setFrameHook,
   setIdleSource,
-  setMasterSource,
   setEffectSource,
   resolveEffect,
   effectChanged,
-  setSequenceSource,
   resizeFixtureBuffers,
   startSyncTest,
   identify,

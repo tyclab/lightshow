@@ -6,7 +6,6 @@ import type { ArtnetDestination, TransmitConfig } from './transmit.ts';
 import type { HueStreamStatus } from './hue-stream.ts';
 import type { SharedUniverses } from './universes.ts';
 import type { Point, Profile } from '../types/rig.ts';
-import type { SequenceTable } from '../shared/effects/sequence.ts';
 import type { UnitSpace } from '../shared/space.ts';
 
 export interface EngineWorkerData {
@@ -40,8 +39,7 @@ export type ToWorker =
   // `idle`: nothing can see the frames, so the worker renders only for a snapshot or command that reaches it.
   | { type: 'snapshot'; at: number; input: RenderInput; reading: PostedReading; outputs: TransmitConfig; barrierRevision?: number; outputSeq?: number;
     idle?: boolean }
-  | { type: 'render'; id: number; input: RenderInput; reading: MusicalTime; now: number; gridOriginMs?: number; table?: SequenceTable | null }
-  | { type: 'sequence'; table: SequenceTable | null }
+  | { type: 'render'; id: number; input: RenderInput; reading: MusicalTime; now: number; gridOriginMs?: number }
   | { type: 'command'; seq: number; cmd: string; arg?: unknown; intent?: BaseIntent | null }
   | { type: 'stop' };
 

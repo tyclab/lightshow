@@ -1,4 +1,4 @@
-import { NumberField } from './SequenceFields.jsx';
+import { NumberField } from './NumberField.jsx';
 
 const AUTOMATION_MODES = ['none', 'target', 'triangle', 'sawtooth', 'sine'];
 

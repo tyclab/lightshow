@@ -1,4 +1,3 @@
-import { expect } from '@playwright/test';
 // Shared by the end-to-end specs: read and set the server's state over REST,
 // and open the page on a view with a clean look.
 
@@ -82,24 +81,16 @@ async function liveInput(request, enabled) {
 export const listenLive = (request) => liveInput(request, true);
 export const stopListening = (request) => liveInput(request, false);
 
-const PROGRAMME_NAMES = { look: 'selected picture', auto: 'Auto show', sequence: 'sequence' };
+const PROGRAMME_NAMES = { look: 'selected picture', auto: 'Auto show' };
 
-/** The header's one play button: "Play selected picture" while it would start, "Stop selected picture" while it plays; a sequence by its name. */
-export function playButton(page, action, programme = 'look', sequence = '') {
-  const what = programme === 'sequence' && sequence ? `sequence ${sequence}` : PROGRAMME_NAMES[programme];
-  return page.getByRole('group', { name: 'Global show controls' }).getByRole('button', { name: `${action} ${what}`, exact: true });
+/** The header's one play button: "Play selected picture" while it would start, "Stop selected picture" while it plays. */
+export function playButton(page, action, programme = 'look') {
+  return page.getByRole('group', { name: 'Global show controls' }).getByRole('button', { name: `${action} ${PROGRAMME_NAMES[programme]}`, exact: true });
 }
 
 /** The header's one Auto show switch. */
 export function autoSwitch(page) {
   return page.getByRole('group', { name: 'Global show controls' }).getByRole('switch', { name: 'Auto show', exact: true });
-}
-
-/** Make the loaded sequence the programme on the Sequence view's shelf, as the operator does; the page is on that view. */
-export async function selectSequence(page) {
-  const shelf = page.getByRole('region', { name: 'Sequence shelf' });
-  await shelf.getByRole('button', { name: 'Select sequence', exact: true }).click();
-  await expect(shelf.getByRole('button', { name: 'Sequence selected ✓', exact: true })).toBeVisible();
 }
 
 // A palette a test saves for itself: the lists offer the looks and the mark's, not the two-colour tables the effects came with.

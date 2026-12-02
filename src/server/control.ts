@@ -3,7 +3,7 @@ import { HttpError } from '../errors.ts';
 import { AcknowledgementTimeout } from './frame-barrier.ts';
 import type { ArmOrigin } from './apply.ts';
 
-export type Programme = 'look' | 'auto' | 'sequence';
+export type Programme = 'look' | 'auto';
 export type ControlAction = 'select' | 'start' | 'stop' | 'freeze' | 'resume' | 'arm' | 'disarm' | 'blackout' | 'restore';
 export interface ControlRequest {
   version?: unknown;
@@ -19,20 +19,17 @@ export interface ControlHooks {
   arm: (on: boolean, origin?: ArmOrigin) => void;
   setBlackout: (on: boolean) => void;
   validateStart: (programme: Programme) => void;
-  paused?: () => boolean;
   /** True while a layer only Stop clears is on: a voice (pending or hidden too), a held energy effect, Identify. */
   layers?: () => boolean;
   start: (programme: Programme) => void;
   /** Ends the programme playing and starts `programme` in its place; pads, Freeze and Blackout stay. */
   switchTo: (programme: Programme) => void;
-  /** The stopped programme `from` is left for another: what it still holds goes, and nothing starts. */
-  leave?: (from: Programme) => void;
   stop: () => void;
   changed: () => void;
   frame: () => Promise<void>;
 }
 
-const PROGRAMMES = new Set<Programme>(['look', 'auto', 'sequence']);
+const PROGRAMMES = new Set<Programme>(['look', 'auto']);
 const ACTIONS = new Set<ControlAction>(['select', 'start', 'stop', 'freeze', 'resume', 'arm', 'disarm', 'blackout', 'restore']);
 const PROTECTIVE = new Set<ControlAction>(['stop', 'disarm', 'blackout']);
 
@@ -57,7 +54,6 @@ export class GlobalControl {
     return { version: 1, session: this.session, revision: this.revision, appliedRevision: this.appliedRevision,
       programme: this.programme, playing: this.playing, frozen: this.frozen,
       ready: this.hooks?.ready?.() ?? true,
-      paused: this.hooks?.paused?.() ?? false,
       layers: this.hooks?.layers?.() ?? false,
       heldUnavailable: this.heldUnavailable,
       armed: this.hooks?.armed() ?? false, blackout: this.hooks?.blackout() ?? false,
@@ -90,14 +86,10 @@ export class GlobalControl {
       switch (action) {
         case 'select':
           if (switching) hooks.switchTo(programme);
-          else if (choosing) hooks.leave?.(this.programme);
           this.programme = programme; break;
         case 'start':
           if (switching) hooks.switchTo(programme);
-          else {
-            if (choosing) hooks.leave?.(this.programme);
-            if (!this.playing || hooks.paused?.()) hooks.start(programme);
-          }
+          else if (!this.playing) hooks.start(programme);
           this.programme = programme; this.playing = true; break;
         // Stopped only once the hook has stopped it: a hook that throws part way leaves it playing, to be tried again.
         case 'stop': hooks.stop(); this.playing = false; break;

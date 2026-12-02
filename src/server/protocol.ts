@@ -9,8 +9,8 @@ export const ROOM = { v2: 'protocol:2', dmx: 'feed:dmx', audio: 'feed:audio', pi
 
 export const TOPICS = { dmx: ROOM.dmx, audio: ROOM.audio, picture: ROOM.picture } as const;
 
-export type Domain = 'look' | 'rig' | 'show' | 'sources' | 'audio' | 'sequence' | 'catalogs' | 'library' | 'voices' | 'pads' | 'system';
-export const DOMAINS: readonly Domain[] = ['look', 'rig', 'show', 'sources', 'audio', 'sequence', 'catalogs', 'library', 'voices', 'pads', 'system'];
+export type Domain = 'look' | 'rig' | 'show' | 'sources' | 'audio' | 'catalogs' | 'library' | 'voices' | 'pads' | 'system';
+export const DOMAINS: readonly Domain[] = ['look', 'rig', 'show', 'sources', 'audio', 'catalogs', 'library', 'voices', 'pads', 'system'];
 
 export const DOMAIN_OF: Readonly<Record<string, Domain>> = {
   control: 'system',
@@ -33,8 +33,6 @@ export const DOMAIN_OF: Readonly<Record<string, Domain>> = {
 
   audio: 'audio',
 
-  sequence: 'sequence', sequences: 'sequence', sequencePatterns: 'sequence',
-
   colorPresets: 'catalogs', patterns: 'catalogs', energyEffects: 'catalogs', strobeFunctions: 'catalogs',
   palettes: 'catalogs', builtinProfileIds: 'catalogs', hueProfileIds: 'catalogs',
   families: 'catalogs', builtinPalettes: 'catalogs',
@@ -43,7 +41,7 @@ export const DOMAIN_OF: Readonly<Record<string, Domain>> = {
 
   voices: 'voices',
 
-  pads: 'pads', padLayouts: 'pads',
+  pads: 'pads',
 };
 
 export function hasDomain(key: string): boolean {

@@ -16,7 +16,7 @@ import { mappingOf, usesSpatialMapping } from '../../src/shared/effects/mapping.
 import { REACTIVE_TAGS, SOURCES, TAG_AXES, TAGS, browseListOf, legacyTags, specTags } from '../../src/shared/effects/tags.ts';
 
 // What every registered kind reacts to with its default params, counted per tag.
-const KIND_REACTS = { beat: 133, static: 19, bands: 5, level: 2, sections: 0 };
+const KIND_REACTS = { beat: 132, static: 19, bands: 5, level: 2, sections: 0 };
 
 // id: 'tags / sources', in vocabulary order.
 const PINNED = {

@@ -1,24 +1,15 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { effectName, padLabel, playingState } from '../../public-src/now-playing.js';
-import { VIEWS, viewShortcut } from '../../public-src/views.js';
 import { presetById } from '../../src/shared/effects/catalogue.ts';
 import { nowPlaying } from '../../public-src/preview-inputs.js';
 import { pictureLayers } from '../../public-src/picture-layers.js';
 import { DEFAULT_BACKGROUND } from '../../src/shared/background.ts';
 
-const sequence = { loaded: { id: 'intro', name: 'Intro' }, beat: 5.5, bar: 2, beatsPerBar: 3 };
-
 test('status resolves the base name from saved presets first', () => {
   const s = { pattern: 'mine', effects: [{ id: 'mine', name: 'Custom' }], patterns: [{ id: 'mine', name: 'Other' }] };
   assert.deepEqual(playingState(s).base, { id: 'mine', name: s.effects[0].name, running: true, frozen: false });
 });
-
-for (const [flags, mode] of [[{ playing: true }, 'playing'], [{ paused: true }, 'paused'], [{ stopped: 'hold' }, 'hold'], [{ stopped: 'black' }, 'black'], [{ ended: true }, 'ended'], [{}, 'loaded']]) {
-  test(`status preserves sequence ${mode}`, () => {
-    assert.deepEqual(playingState({ sequence: { ...sequence, ...flags } }).sequence, { ...sequence.loaded, mode, beat: 5.5, bar: 2, beatsPerBar: 3, beatSize: 1, activeClips: [] });
-  });
-}
 
 test('status exposes visible voices from every launch source', () => {
   const voices = ['api', 'midi', 'pad', 'matrix', 'strobe'].map((source, id) => ({ id: String(id), label: source, source }));
@@ -44,34 +35,12 @@ test('missing catalogue entries retain their identifiers', () => {
   assert.equal(effectName('missing'), 'missing');
 });
 
-test('every view has a distinct reachable digit shortcut', () => {
-  assert.equal(new Set(VIEWS.map((view) => `${!!view.shift}:${view.key}`)).size, VIEWS.length);
-  for (const view of VIEWS) {
-    assert.equal(viewShortcut({ key: view.shift ? ')' : view.key, code: `Digit${view.key}`, shiftKey: !!view.shift })?.id, view.id);
-  }
-});
-
-test('view shortcuts respect controls that consumed the digit', () => {
-  assert.equal(viewShortcut({ key: '0', defaultPrevented: true }), null);
-});
-
-test('view shortcuts leave text input alone', () => {
-  assert.equal(viewShortcut({ key: '0', target: { tagName: 'INPUT' } }), null);
-});
-
 
 test('status retains separate pixel look names for patched panels', () => {
   const state = { pixelPattern: 'chase', panelPattern: 'rainbow', fixtures: [{ profileId: 'panel' }], profiles: { panel: { grid: { columns: 2 }, cells: [{}, {}] } } };
   assert.deepEqual(playingState(state).layers.map((layer) => layer.id), ['chase', 'rainbow']);
   assert.deepEqual(playingState({ ...state, fixtures: [] }).layers, []);
 });
-
-for (const kind of ['pattern', 'sequencePattern']) {
-  test(`empty ${kind} pad labels use the saved pattern name`, () => {
-    const sequencePatterns = [{ id: 'p1', name: 'Closing phrase' }];
-    assert.equal(padLabel({ label: '', content: { kind, id: 'p1' } }, { sequencePatterns }), 'Closing phrase');
-  });
-}
 
 test('a frozen main effect reads as frozen, the word its transport button uses', () => {
   assert.match(nowPlaying({ pattern: 'chase', running: true, control: { frozen: true } }), /^Main effect: [^·]* \(frozen\)/);
@@ -109,8 +78,6 @@ test('the background layer names the mode and the fixtures as the Background car
 
 test('pads and overrides name each thing playing over the main effect once', () => {
   assert.equal(above({ voices: [{ id: 'v', label: 'Blinder' }, { id: 'h', label: 'Hidden', hidden: true }] }), 'Pads and overrides: Blinder');
-  const activeClips = [{ id: 'c1', laneId: 'a', lane: 'Front', name: 'Pulse' }, { id: 'c2', laneId: 'b', lane: 'Back', name: 'Wave' }];
-  assert.equal(above({ sequence: { ...sequence, playing: true, activeClips } }), 'Pads and overrides: Front: Pulse, Back: Wave');
   // A strobe or a matrix launched as a voice is that voice, not a second layer.
   assert.equal(above({ strobe: { active: 'pad' } }), 'Pads and overrides: Strobe');
   assert.equal(above({ strobe: { active: 'pad' }, voices: [{ id: 's', label: 'Strobe pad', tier: 'strobe' }] }), 'Pads and overrides: Strobe pad');
@@ -130,13 +97,6 @@ test('a fixture override or blackout counts, a disabled override without blackou
   ];
   assert.equal(above({ fixtures }), 'Pads and overrides: Par 1 override, Par 2 blackout');
   assert.equal(above({ fixtures: [{ ...fixtures[0], override: { enabled: true, blackout: true } }] }), 'Pads and overrides: Par 1 blackout');
-});
-
-// Stopped on Hold or Black, the sequence lists no clips, yet the renderer keeps or cuts its frame.
-test('a stopped sequence that holds its frame or blacks out counts; one that ended does not', () => {
-  assert.equal(above({ sequence: { ...sequence, stopped: 'hold' } }), 'Pads and overrides: Sequence Intro (holding frame)');
-  assert.equal(above({ sequence: { ...sequence, stopped: 'black' } }), 'Pads and overrides: Sequence Intro (blackout)');
-  for (const flags of [{ ended: true }, {}, { playing: true }]) assert.equal(above({ sequence: { ...sequence, ...flags } }), 'Pads and overrides: None active');
 });
 
 // The board keeps its colours while its voice is stopped (the acknowledgement taken back): nothing plays.

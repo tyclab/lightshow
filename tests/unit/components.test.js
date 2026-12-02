@@ -720,8 +720,7 @@ test("recommended settings preserve the name and copy family defaults", () => {
 
 test('pad editor offers playable presets and migrated legacy looks', () => {
   const rows = [{ id: 'u1', name: 'My Domino', user: true }, ...PATTERN_ROWS];
-  const shelf = [{ id: 'groove', name: 'Groove' }, { id: 'p2', name: '' }];
-  const { presets, patterns, drops } = ui.padChoices(rows, shelf, ['chase', 'confetti']);
+  const presets = ui.padChoices(rows, ['chase', 'confetti']);
   const values = presets.map((c) => c.value);
   // Every saved and built-in preset once, by its own id, whatever the id looks like.
   assert.deepStrictEqual([...values].sort(), ['preset:u1', ...PRESET_ROWS.map((r) => `preset:${r.id}`)].sort());
@@ -732,10 +731,7 @@ test('pad editor offers playable presets and migrated legacy looks', () => {
   // Then the other looks' presets in the looks' order, before the rest of the catalogue.
   const linked = LEGACY_ROWS.filter((r) => r.preset && r.id !== 'confetti').map((r) => `preset:${r.preset}`);
   assert.deepStrictEqual(values.slice(2, 2 + linked.length), linked);
-  assert.deepStrictEqual(patterns, [{ value: 'pattern:groove', name: 'Groove' }, { value: 'pattern:p2', name: 'p2' }]);
-  assert.deepStrictEqual(drops, [{ value: 'sequencePattern:groove', name: 'Groove' }, { value: 'sequencePattern:p2', name: 'p2' }]);
-  assert.deepStrictEqual(ui.padBody({ label: '', accent: '#123456', content: 'sequencePattern:groove', launch: 'once', quantise: 4, targets: [] }).content,
-    { kind: 'sequencePattern', id: 'groove' });
+  assert.ok(values.every((value) => value.startsWith('preset:')), 'presets only: a pad plays no pattern');
 });
 
 test("pad editor serializes the fields stored by the server", () => {
@@ -895,10 +891,10 @@ test('the Colours card gives way to one line while the picture sets the colours'
 
 test('shortcut help derives every view chord from the navigation', () => {
   const items = ui.SHORTCUTS.flatMap((group) => group.items).filter((item) => item.view);
-  // G7: the digits of the former Stage, Auto Show and Preflight views name the panel they open.
+  // G7: the digits of the former Stage, Auto Show and Preflight views name the panel they open; the Sequence view's 6 names Show.
   assert.deepStrictEqual(items.map((item) => [item.keys[0], item.view, item.panel ?? null, item.what]), [
     ['1', 'show', null, 'Show view'], ['2', 'effects', null, 'Effect settings view'], ['3', 'perform', null, 'Perform view'],
-    ['4', 'rig', 'room', 'Rig view, Room'], ['5', 'sources', 'auto', 'Music view, Auto show'], ['6', 'sequence', null, 'Sequence view'],
+    ['4', 'rig', 'room', 'Rig view, Room'], ['5', 'sources', 'auto', 'Music view, Auto show'], ['6', 'show', null, 'Show view'],
     ['7', 'rig', null, 'Rig view'], ['8', 'sources', null, 'Music view'], ['9', 'settings', null, 'Settings view'],
     ['0', 'settings', 'check', 'Settings view, Check'],
   ]);
@@ -917,13 +913,6 @@ test('voice stop uses the visible voice identifier', async () => {
     assert.deepStrictEqual(calls, [['api/voices/api%3A1%2F2', 'DELETE']]);
   } finally { globalThis.fetch = realFetch; }
 });
-
-test('a saved pattern pad is named by its pattern', () => {
-  const entry = pad(0, 0, '', { kind: 'pattern', id: 'p1' });
-  givenLibrary({ pads: { layout: [entry], lit: [] }, sequencePatterns: [{ id: 'p1', name: 'Closing phrase' }] });
-  assert.strictEqual(padLabels(ui.html(ui.h(ui.Pads, {})))[0], 'Closing phrase');
-});
-
 
 test('the current catalogue hides compatibility rows while saved rich effects remain editable', () => {
   givenLibrary({ patterns: ui.CURRENT_CATALOGUE.filter((p) => !p.legacy).map((p) => ({

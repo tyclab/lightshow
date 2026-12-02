@@ -11,7 +11,6 @@ import { ShortcutsOverlay } from './components/Shortcuts.jsx';
 import { Perform } from './components/Perform.jsx';
 import { Show } from './components/Show.jsx';
 import { effectsKey } from './components/ShowEffects.jsx';
-import { Sequence } from './components/Sequence.jsx';
 import { useTapShortcut } from './keys.js';
 import { RigView } from './components/setup/RigView.jsx';
 import { SourcesView } from './components/setup/SourcesView.jsx';
@@ -191,7 +190,6 @@ const PANELS = {
   show: Show,
   effects: EffectsView,
   perform: Perform,
-  sequence: Sequence,
   rig: RigView,
   sources: SourcesView,
   settings: SettingsView,

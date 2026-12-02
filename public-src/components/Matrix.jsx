@@ -93,7 +93,7 @@ function postMatrix(verb, body, action) {
 }
 
 export function Matrix() {
-  const s = pick(['matrix', 'builtinPalettes', 'userPalettes', 'armed', 'running', 'sequence', 'masterBlackout']);
+  const s = pick(['matrix', 'builtinPalettes', 'userPalettes', 'armed', 'running', 'masterBlackout']);
   const board = s.matrix || {};
   const mode = board.mode || null;
   const playing = Array.isArray(board.colours) ? board.colours.map((c) => String(c).toLowerCase()) : [];
@@ -121,12 +121,11 @@ export function Matrix() {
   }, [controls]);
   useEffect(() => { controls.clear(); }, [body, roll]);
   const previous = useRef(null);
-  const lifecycle = { armed: s.armed, running: s.running, paused: s.sequence?.paused,
-    blackout: s.masterBlackout, connected: connectedSig.value, voice: board.voice };
+  const lifecycle = { armed: s.armed, running: s.running, blackout: s.masterBlackout, connected: connectedSig.value, voice: board.voice };
   useEffect(() => {
     if (matrixShouldRelease(previous.current, lifecycle)) controls.clear();
     previous.current = lifecycle;
-  }, [lifecycle.armed, lifecycle.running, lifecycle.paused, lifecycle.blackout, lifecycle.connected, lifecycle.voice]);
+  }, [lifecycle.armed, lifecycle.running, lifecycle.blackout, lifecycle.connected, lifecycle.voice]);
 
   const gate = useSafetyGate();
   const hold = (id, key, colour) => {

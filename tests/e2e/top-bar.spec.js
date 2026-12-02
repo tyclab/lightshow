@@ -12,7 +12,6 @@ const WIDTHS = [[1915, 1367], [1024, 768], [390, 844]];
 const SAFETY = ['Blackout', 'Arm'];
 
 test.beforeEach(async ({ request }) => {
-  await request.delete('/api/sequence');
   await reset(request);
   await request.post('/api/picture/source', { data: { source: 'effects' } });
 });
@@ -227,7 +226,7 @@ test('the header has one Auto show switch and it follows the programme', async (
   await expect(header(page).getByRole('switch')).toHaveCount(1);
   await expect(autoSwitch(page)).toHaveAttribute('aria-checked', 'false');
   await control(request, 'stop');
-  for (const [programme, on] of [['auto', 'true'], ['sequence', 'false'], ['auto', 'true'], ['look', 'false']]) {
+  for (const [programme, on] of [['auto', 'true'], ['look', 'false'], ['auto', 'true'], ['look', 'false']]) {
     await control(request, 'select', programme);
     await expect(autoSwitch(page), `another client chose ${programme}`).toHaveAttribute('aria-checked', on);
   }

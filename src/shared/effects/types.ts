@@ -67,7 +67,7 @@ export type EffectCommand = 'stop' | 'comboBreak' | 'toggleDirection' | 'fadeToB
 
 export interface EffectModulation {
   sectionProgress?: number;
-  // Progress through the span a show scheduled for the look itself; absent for a look picked by hand, voices and clips.
+  // Progress through the span a show scheduled for the look itself; absent for a look picked by hand and for voices.
   spanProgress?: number;
   section?: string;
   stems?: { bass?: number; drums?: number; vocals?: number; hats?: number };
@@ -116,13 +116,11 @@ export interface EffectKindDef<P = unknown, S = unknown> {
   rapidFlash?: boolean; stateful?: boolean; rideLevel?: boolean;
   // Wall-clock kinds ignore cadence, so the editor must omit it.
   wallClock?: boolean;
-  // Pattern bundles are server-built; public validation must not accept them.
-  internal?: boolean;
   rapidFlashWhen?(params: P): boolean;
   // Whether "Between effect hits" can change this kind's output: it may leave gaps that are not strobe rests.
   // Only such a kind shows the Background layer under light it draws below full (render-instance.ts).
   gapsApply?(params: P, spec: EffectSpec): boolean;
-  // Fresh instances reset self-paced flash limits, so macros and clips must reject them.
+  // Fresh instances reset self-paced flash limits, so macros must reject them.
   pacesOwnFlashes?(params: P): boolean;
   // The part of the params whose change restarts an instance; params a kind reads on every render may be left out.
   restartKey?(params: P): unknown;

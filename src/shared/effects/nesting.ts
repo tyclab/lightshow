@@ -1,4 +1,4 @@
-// One stack counts nesting depth across mixed macro and bundle containers.
+// One stack counts the nesting depth of macros in macros.
 
 import type { EffectSpec } from './types.ts';
 

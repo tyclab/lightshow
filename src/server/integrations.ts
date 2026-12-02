@@ -1,11 +1,9 @@
 import { control } from './control.ts';
-import { presetById } from '../shared/effects/catalogue.ts';
-import { state, getLiveState, getCatalogs, getDmxUniverses, rigSource, setExtrasProvider, setSequenceProvider, setSequenceRuns, reconcileFreeClock, voices, strobe } from './state.ts';
+import { state, getLiveState, getCatalogs, getDmxUniverses, rigSource, setExtrasProvider, voices, strobe } from './state.ts';
 import { HOLD_STROBE_MAX_HZ } from '../shared/look-math.ts';
 import { createPublisher, ROOM } from './protocol.ts';
 import { encodeDmxFrame } from '../shared/dmx-frame.ts';
 import { setHooks, applyPatch } from './patch.ts';
-import { conductor } from './conductor.ts';
 import { currentRig } from './rig.ts';
 import { currentSpace } from './unit-space.ts';
 import { LookCoverage } from './look-coverage.ts';
@@ -17,25 +15,20 @@ import LiveDirector from '../show/live-director.ts';
 import { SPATIAL_AUTO_PATTERNS } from '../show/look.ts';
 import { PATTERNS } from './presets.ts';
 import { settings } from './settings.ts';
-import { baseEffect, effectChanged, identify, setAudioSource, setEffectSource, setIdleSource, setSequenceSource, setMasterSource } from './engine.ts';
+import { baseEffect, effectChanged, identify, setAudioSource, setEffectSource, setFrameHook, setIdleSource } from './engine.ts';
 import { AudioFeatures, feedOf, resolveDetectors } from './audio-features.ts';
 import { BIN_HZ } from '../shared/spectrum-bands.ts';
 import { safety } from './safety.ts';
 import { EffectLibrary } from './effect-library.ts';
-import { ALL_PALETTES, OFFERED_PALETTES } from './palette-catalogue.ts';
+import { OFFERED_PALETTES } from './palette-catalogue.ts';
 import { PaletteStore } from './palette-store.ts';
-import { PadStore, Pads, patternPlayer } from './pads.ts';
+import { PadStore, Pads } from './pads.ts';
 import { presetLookup } from './routes/voices.ts';
-import { padTakeOf, sequenceBeatAhead, Sequencer } from './sequencer.ts';
-import path from 'node:path';
-import { SequenceWorkspace } from './sequence-workspace.ts';
-import { SequenceStore } from './sequence-store.ts';
 import { LiveAutomation } from './live-automation.ts';
 import { isArmed } from './armed.ts';
 import { pictureInput } from './picture-live.ts';
 import { SampleRelay } from './sample-relay.ts';
 import { setAwakeProvider, setLiveProvider } from './health.ts';
-import { toHex } from '../shared/effects/palette.ts';
 import { configFile } from './config-dir.ts';
 import type { Server } from 'socket.io';
 import type MidiController from '../midi.ts';
@@ -52,11 +45,10 @@ export interface IntegrationDeps {
   effectLibrary?: EffectLibrary | null;
   paletteStore?: PaletteStore | null;
   padStore?: PadStore | null;
-  sequenceStore?: SequenceStore | null;
 }
 
 function setupIntegrations({ io, midi,
-  liveInput = null, effectLibrary = null, paletteStore = null, padStore = null, sequenceStore = null }: IntegrationDeps) {
+  liveInput = null, effectLibrary = null, paletteStore = null, padStore = null }: IntegrationDeps) {
   const library = {
     effects: effectLibrary ?? new EffectLibrary(configFile('effects.json')).load(),
     palettes: paletteStore ?? new PaletteStore(configFile('palettes.json')).load(),
@@ -64,12 +56,7 @@ function setupIntegrations({ io, midi,
   const pads = new Pads({
     beforePress: () => control.requirePads(),
     voices, store: padStore ?? new PadStore(configFile('pads.json')).load(), lookup: () => presetLookup(library),
-    pattern: (id): ReturnType<SequenceStore['getPattern']> => sequence.store.getPattern(id),
-    fixtureIds: () => state.fixtures.map((f) => f.id), beat: () => conductor.peek().beatPos, strobe,
-    patternVoice: patternPlayer({
-      voices, pattern: (id): ReturnType<SequenceStore['getPattern']> => sequence.store.getPattern(id), fixtureIds: () => state.fixtures.map((f) => f.id),
-      resolve: (id) => library.effects.resolve(id),
-    }),
+    fixtureIds: () => state.fixtures.map((f) => f.id), strobe,
   });
   midi.setPaletteOverride = (id) => {
     if (id === null) {
@@ -91,98 +78,22 @@ function setupIntegrations({ io, midi,
     strobeMaxMs: () => settings.get('safety.strobeMaxLatchSec') * 1000,
   };
 
-  let sequenceNews: ReturnType<typeof setTimeout> | null = null;
+  let automationNews: ReturnType<typeof setTimeout> | null = null;
   function broadcastSoon(): void {
-    if (sequenceNews) return;
-    sequenceNews = setTimeout(guarded('sequence-broadcast', () => { sequenceNews = null; broadcast(); }), 100);
-    if (sequenceNews.unref) sequenceNews.unref();
+    if (automationNews) return;
+    automationNews = setTimeout(guarded('automation-broadcast', () => { automationNews = null; broadcast(); }), 100);
+    if (automationNews.unref) automationNews.unref();
   }
-  const sequence = {
-    workspace: null as SequenceWorkspace | null,
-    store: sequenceStore ?? new SequenceStore(configFile('sequences.json')).load(),
-    sequencer: new Sequencer({
-      resolve: (id) => library.effects.resolve(id),
-      presetName: (id) => library.effects.summaries().find((preset) => preset.id === id)?.name ?? presetById(id)?.name ?? id,
-      palette: (id) => library.palettes.materialize(id)?.map(toHex) ?? null,
-      paletteIds: () => [...ALL_PALETTES, ...library.palettes.list()].map((palette) => palette.id),
-      paletteSettings: (id) => {
-        const p = library.palettes.get(id)?.palette;
-        if (!p) return null;
-        const { gradients, sets, gradient, gradientSet, gradientRole } = p;
-        return { gradients, sets, gradient, gradientSet, gradientRole };
-      },
-      apply: ({ paletteOverrideId, ...patch }) => {
-        // A refusal here must not cost the frame its sequence.
-        try {
-          applyPatch(patch, { origin: 'sequence', paletteOverrideId });
-        } catch (err) {
-          console.warn(`[sequence] could not apply ${Object.keys(patch).join(', ')}: ${messageOf(err)}`);
-        }
-        broadcastSoon();
-      },
-      current: () => ({ masterDimmer: state.masterDimmer, bpm: state.bpm, paletteOverride: state.paletteOverride ? state.paletteOverride.map(toHex) : null, paletteOverrideId: state.paletteOverrideId, overridePalette: state.overridePalette }),
-      musicMode: (mode) => {
-        try {
-          settings.update({ audio: { mode } });
-        } catch (err) {
-          console.warn(`[sequence] could not set the audio mode to ${mode}: ${messageOf(err)}`);
-        }
-      },
-      admit: (spec) => safety.requireAcknowledged(spec),
-      fixtureIds: () => state.fixtures.map((f) => f.id),
-      pattern: (id): ReturnType<SequenceStore['getPattern']> => sequence.store.getPattern(id),
-      pad: (bank, slot) => padTakeOf(pads.store.get(bank, slot), presetLookup(library)),
-      beat: () => conductor.peek().beatPos,
-      onRun: () => { reconcileFreeClock(); broadcastSoon(); },
-      validatePerformance: (next, before) => { if (next && before) pads.store.validate(next.pads, before.pads); },
-    }),
-  };
-  pads.store.setScope(() => sequence.sequencer.performance(), (next, activePadLayoutId) => {
-    const current = sequence.sequencer.current();
-    if (current?.performance) sequence.sequencer.load({ ...current, performance: { ...current.performance, pads: next, activePadLayoutId } });
-  });
-  pads.store.layoutExists = (id) => !!sequence.store.padLayout(id);
-  // Pad voices stop when another deck takes over, not when one pad of the same deck is edited.
-  const deckOf = () => JSON.stringify([sequence.sequencer.status().loaded?.id, !!sequence.sequencer.performance()]);
-  let padContext = deckOf();
-  sequence.sequencer.onChange((kind) => {
-    if (kind !== 'document' && kind !== 'unload') return;
-    const next = deckOf();
-    if (next !== padContext) pads.stopAll();
-    padContext = next;
-    broadcastSoon();
-  });
-  sequence.workspace = new SequenceWorkspace(path.join(path.dirname(sequence.store.file), 'sequence-workspace.json'), sequence.sequencer, (id) => sequence.store.get(id), broadcastSoon);
-  const effectiveMaster = () => sequence.sequencer.performance()?.master ?? settings.get('audio.master');
-  setMasterSource(effectiveMaster);
-  const toSequenceBeat = (beat: number) => {
-    const at = sequence.sequencer.status();
-    return sequenceBeatAhead(at.beat, beat - conductor.peek().beatPos, at.loop);
-  };
-  pads.insertPattern = (id, atBeat) => {
-    sequence.sequencer.dropPattern(id, toSequenceBeat(atBeat), atBeat);
-    broadcast();
-  };
-  pads.onHit = ({ bank, slot, startBeat, endBeat, lengthMs, once }) => {
-    if (!sequence.sequencer.recording()) return;
-    const lengthBeats = lengthMs === undefined ? undefined : (lengthMs * conductor.peek().bpm) / 60000;
-    sequence.sequencer.onPadHit({
-      bank, slot, startBeat: toSequenceBeat(startBeat), clockBeat: startBeat,
-      ...(endBeat === undefined ? {} : { heldBeats: endBeat - startBeat }), ...(lengthBeats === undefined ? {} : { lengthBeats }), ...(once ? { once } : {}),
-    });
-    broadcast();
-  };
+  // An automation's own change is no hand on the tempo or the master, and is told at most ten times a second.
   const liveAutomation = new LiveAutomation(() => ({ bpm: state.bpm, masterDimmer: state.masterDimmer,
-    running: state.running, masterBlackout: state.masterBlackout, armed: isArmed(), sequenceRunning: sequence.sequencer.runs() }),
-  (patch) => applyPatch(patch, { origin: 'sequence' }));
-  setSequenceSource((reading) => {
-    pads.sweep();
-    const frame = sequence.sequencer.frame(reading);
-    if (liveAutomation.frame(reading) || sequence.sequencer.runs()) broadcastSoon();
-    return frame;
+    running: state.running, masterBlackout: state.masterBlackout, armed: isArmed() }),
+  (patch) => applyPatch(patch, { origin: 'automation' }));
+  // The beat of the engine's last frame: where a macro stands when the detectors ask which of its steps plays.
+  let frameBeat = NaN;
+  setFrameHook((reading) => {
+    frameBeat = reading.beatPos;
+    if (liveAutomation.frame(reading)) broadcastSoon();
   });
-  setSequenceProvider(() => sequence.sequencer.status());
-  setSequenceRuns(() => sequence.sequencer.runs());
 
   const publisher = createPublisher(io);
   // A stop request outlives identify until the next start, so only fixtures still being identified count.
@@ -211,10 +122,6 @@ function setupIntegrations({ io, midi,
       effects: library.effects.summaries(),
       userPalettes: library.palettes.list(),
       pads: pads.view(),
-      // The saved sequences and patterns by id and name, so one saved on another page reaches the pickers.
-      sequences: sequence.store.summaries(),
-      sequencePatterns: sequence.store.patternSummaries(),
-      padLayouts: sequence.store.padLayouts().map(({ id, name }) => ({ id, name })),
       midi: { enabled: midi.enabled, ports: midi.listPorts() },
       identify: identify.status(),
     };
@@ -228,7 +135,7 @@ function setupIntegrations({ io, midi,
   setHooks({
     palette: (id) => library.palettes.materializeBody(id),
     broadcast,
-    handEdit: (edit) => { sequence.sequencer.handEdit(edit); liveAutomation.handEdit(edit); },
+    handEdit: (edit) => liveAutomation.handEdit(edit),
     handLook: () => { if (!directing) holdLook(); },
   });
 
@@ -291,14 +198,13 @@ function setupIntegrations({ io, midi,
     const nowMs = performance.now();
     const fixtureIds = state.fixtures.map((f) => f.id);
     return resolveDetectors({
-      base: baseEffect(), clips: sequence.sequencer.playing(fixtureIds), voices: voices.frames(nowMs), nowMs,
-      beatPos: sequence.sequencer.lastBeat(),
+      base: baseEffect(), voices: voices.frames(nowMs), nowMs, beatPos: frameBeat,
       fixtureIds, ldjTrigger: settings.get('audio.ldjTrigger'),
       acknowledged: safety.acknowledged(),
     });
   }
   const audioFeatures = new AudioFeatures({
-    master: effectiveMaster,
+    master: () => settings.get('audio.master'),
     disco: () => detectors().disco,
     ldjTrigger: () => detectors().spl.trigger,
     binHz: BIN_HZ,
@@ -337,8 +243,6 @@ function setupIntegrations({ io, midi,
     const d = detectors();
     return {
       ...settings.group('audio'),
-      master: { ...effectiveMaster() },
-      scope: sequence.sequencer.performance() ? sequence.sequencer.status().loaded : null,
       ...heardNow,
       detectors: {
         spl: d.spl,
@@ -400,15 +304,14 @@ function setupIntegrations({ io, midi,
   });
   library.palettes.onChange(() => broadcast());
   pads.store.onChange(() => broadcast());
-  sequence.store.onChange(() => { sequence.workspace?.savedChanged(); broadcast(); });
 
   return {
     broadcast,
-    /** Stop the timers set up here: the live-input tick, the feeds, the status broadcast and a pending sequence broadcast. */
+    /** Stop the timers set up here: the live-input tick, the feeds, the status broadcast and a pending automation broadcast. */
     stopTimers() {
       for (const timer of [liveTimer, dmxFrameTimer, pictureTimer, audioTimer, statusTimer]) if (timer) clearInterval(timer);
-      if (sequenceNews) clearTimeout(sequenceNews);
-      sequenceNews = null;
+      if (automationNews) clearTimeout(automationNews);
+      automationNews = null;
     },
     liveAutomation,
     publisher,
@@ -420,7 +323,6 @@ function setupIntegrations({ io, midi,
     } },
     library,
     pads,
-    sequence,
     startAutoShow,
     stopAutoShow,
     liveListening,
