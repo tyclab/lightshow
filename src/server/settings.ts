@@ -106,7 +106,7 @@ const DEFAULTS: Settings = {
   },
   picture: {
     source: 'effects',
-    decode: false,
+    decode: true,
     blackPoint: PICTURE_BLACK_POINT_DEFAULT,
     grade: { ...PICTURE_GRADE_DEFAULTS },
   },

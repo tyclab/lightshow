@@ -803,7 +803,7 @@ New mapping revisions discard delayed and partially staged colours.
 | `artnet` | `enabled: true`, `host: '2.255.255.255'`, `port: 6454`, `universe: 0`, `discovery: true`, `sync: false` |
 | `sacn` | `enabled: false`, `host: ''` for multicast, `priority: 100`, `sourceName: 'TycStation Lightshow'`, `universeOffset: 1`, `interface: ''`; stable generated `cid` |
 | `hue` | `bridges: []`, `latencyMs: 0`, `strobe: 'flash'`; each paired bridge has an id, address, enabled flag, area and write-only credentials |
-| `picture` | `source: 'effects'`, `'visualizer'` or `'squid'`; `blackPoint: 0.12`, the peak under which a picture unit stays dark; `decode: false`, sRGB to linear light; `grade`: the picture's optional colour grade, for the room's lamps and a panel's pixels, off by default, `{ enabled: false, whiteLimit: 0, saturation: 1, ceiling: 1, hueCeiling: 1 }`; see [Room picture](#room-picture) |
+| `picture` | `source: 'effects'`, `'visualizer'` or `'squid'`; `blackPoint: 0.12`, the peak under which a picture unit stays dark; `decode: true`, sRGB to linear light; `grade`: the picture's optional colour grade, for the room's lamps and a panel's pixels, off by default, `{ enabled: false, whiteLimit: 0, saturation: 1, ceiling: 1, hueCeiling: 1 }`; see [Room picture](#room-picture) |
 | `outputs` | `armed: false`; always reset to false at startup. `idleDisarmMin: 15`: minutes armed with nothing playing before the outputs disarm themselves; `0` never. `idleStopMin: 60`: minutes disarmed without a control action or page input before a show is stopped as Stop does and an idle page pauses its preview; `0` never |
 | `live` | `enabled: false`, `source: 'loopback'`, `device: ''`, `latencyMs: 0`, `pythonPath: ''` (blank detects an interpreter that can run the live input) |
 | `autoShow` | `effects: true`, `colours: true`, `accents: true`: what the auto show changes on the rig; see [Live input](#live-input) |
@@ -1269,22 +1269,31 @@ the helper fetches the units again and claims anew.
 A screen's near-black pixels still light a lamp in a plain colour: a lamp has
 no black level of its own, and a byte of 20 is a dim colour on it, not black.
 **Black point** (`picture.blackPoint`, 0.12 of full by default, 0.5 at most)
-is the peak channel at and below which a picture unit stays dark. Above it the
-three channels ramp up together, from off at the black point to unchanged at
-full, so the hue holds and a 255 peak drives 255: with the default, a peak of
-30 or less is off, (64, 32, 0) drives (38, 19, 0) and (128, 64, 0) drives
-(111, 55, 0) before the masters. It lifts the room picture and a panel's pixel
-stream alike, before the grade and whether or not the grade is on.
+is the level of the screen picture at and below which a picture unit stays
+dark, read at its peak channel. Above it the unit ramps up, from off at the
+black point to unchanged at full, and keeps its hue, so a 255 peak stays a 255
+peak: with the default, a peak of 30 or less is off. It lifts the room picture
+and a panel's pixel stream alike, before the grade and whether or not the grade
+is on.
 
-**sRGB decode** (`picture.decode`, off by default) decodes each byte with the
-IEC 61966-2-1 curve before the black point, for outputs whose light is linear
-in the byte: sRGB 75 is 7 % light and drives 18 of 255, not 75; 128 drives 55;
-(200, 120, 60) drives (147, 48, 12). Leave it off for a WLED board: with the
-decode on, the room and the LED curtain looked far too dim, although such a board
-shows its realtime input without gamma when its `live.no-gc` setting is on (WLED
-16.0.1, `FX_fcn.cpp:1713`), so its light is linear in the byte. Hue lamps get the colour in the
-stream's RGB colour space (each level times 257, below a byte included); the server
-applies no further curve. The Stage's screens show the picture as sent either way.
+**sRGB decode** (`picture.decode`, on by default) then turns each byte into the
+light it stands for, with the IEC 61966-2-1 curve. A screen's bytes are not
+light: sRGB 75 is 7 % light and drives 18 of 255, not 75; 128 drives 55;
+(200, 120, 60) drives (147, 48, 12). A lamp's light follows the byte it is
+sent, so without the decode a picture plays pale and flat. With the default
+black point, (64, 32, 0) drives (5, 1, 0), (128, 64, 0) drives (40, 10, 0) and
+(200, 120, 60) drives (135, 44, 11) before the masters; the three channels keep
+their shares of light, so the colour does not turn.
+
+Switch the decode off only for an output that decodes by itself. A WLED board
+does not: it shows realtime input without its gamma while its `live.no-gc`
+setting is on, which is WLED's default (WLED 16.0.1, `wled.h:453`,
+`FX_fcn.cpp:1713`; the comment `// false` beside the setting in `cfg.cpp:620`
+is not the default). Off, the bytes drive the lamps as sent, lifted off the
+same black point: (64, 32, 0) drives (38, 19, 0) and (128, 64, 0) drives
+(111, 55, 0). Hue lamps get the colour in the stream's RGB colour space (each
+level times 257, below a byte included); the server applies no further curve.
+The Stage's screens show the picture as sent either way.
 
 An optional colour grade then works on the lifted colour, before the masters
 and trims, on the room picture's lamps and on a panel's pixel stream alike (the

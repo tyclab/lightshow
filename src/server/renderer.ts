@@ -1100,7 +1100,7 @@ function createRenderer({ profileOf, profilesRevision = () => 0, now = performan
       .filter((p) => now < p.expiresAt && p.data instanceof Uint8Array && p.data.length === p.width * p.height * 3)
       .map((p) => [p.fixtureId, p]));
     const pixelOwners: (string | null)[] = new Array(rigNow.units.length).fill(null);
-    // Picture and pixel streams both come from a screen: their bytes are lifted off the black point, decoded first when asked.
+    // Picture and pixel streams both come from a screen: their bytes are lifted off the screen's black point and, when asked, decoded to light.
     const { levels, gains } = liftFor(input);
     const watch = !!voiceTop || baseKinds || seqUnits;
     const scope = backgroundScope(input.background, rigNow.cellMaps, (i) => fixtures[i].id);
