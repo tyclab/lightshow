@@ -1,16 +1,16 @@
 import { useId, useLayoutEffect, useMemo, useRef, useState } from 'preact/hooks';
-import { audioFeedSig, librarySig, pick, send } from '../state.js';
+import { api, audioFeedSig, librarySig, pick, send } from '../state.js';
 import { chooseSource, pictureColours, pictureReceivingSig, pictureSourceSig } from '../picture-source.js';
-import { mainPalettePatch, useColourTarget } from '../colour-target.js';
+import { useColourTarget } from '../colour-target.js';
 import { useAudioFeed } from './AudioMeters.jsx';
-import { activeOverride } from './PaletteStrip.jsx';
+import { activeOverride, overrideBody } from './PaletteStrip.jsx';
 import { PaletteLibrary } from './PaletteLibrary.jsx';
 import { paletteName, useSavePaletteAs } from './PaletteEditor.jsx';
 import { ColourWheel, StopOrder } from './ColourWheel.jsx';
 import { bandEffect } from '../../src/shared/effect-colours.ts';
 import { BAND_LIVE_KEYS, MAX_BAND_STOPS, bandBarCss, bandColourAt, hdColour, hueDegrees, huesOnly, playsPalette, toDegrees }
   from '../../src/shared/effects/band-colour.ts';
-import { hueHex, insertStop, moveStop, removeStop, stopAt, unitsOf } from '../../src/shared/colour-wheel.ts';
+import { hueHex, insertStop, moveStop, removeStop, shownHex, stopAt, unitsOf } from '../../src/shared/colour-wheel.ts';
 import { colourHsv } from '../../src/shared/colour-sliders.ts';
 import { parseHex, toHex } from '../../src/shared/palette-model.ts';
 
@@ -21,13 +21,16 @@ import { parseHex, toHex } from '../../src/shared/palette-model.ts';
  * plays. Opening a band shows its colours as points on a colour wheel, joined
  * in order by the sequence path (round the rim for a hue range), the order as
  * a list beside it, the fade brightness, Blend or Steps and the palette list.
- * Any other effect keeps its own palette, shown and chosen the same way.
+ * Any other effect shows Palettes: the palette picked there is the show's, played by every effect until another
+ * is picked, or the effects' own colours are.
  */
 
 const CHANNELS = { spectrum: [[0, 'Bass'], [1, 'Voice'], [2, 'Treble']], peak: [[3, 'Peak']], neural: [[4, 'Neural']] };
 const RAINBOW = 'linear-gradient(90deg, #FF0000, #FFFF00 16.667%, #00FF00 33.333%, #00FFFF 50%, #0000FF 66.667%, #FF00FF 83.333%, #FF0000)';
 const METER_DOTS = 24;
 const LOST_ECHO_MS = 5000;
+// The list's first row on Show: no palette of the show's, each effect plays the colours it has.
+const OWN_COLOURS = 'Each effect’s own colours';
 
 const sameFields = (a, b) => BAND_LIVE_KEYS.every((key) => JSON.stringify(a?.[key] ?? null) === JSON.stringify(b?.[key] ?? null));
 const fields = (c) => Object.fromEntries(BAND_LIVE_KEYS.filter((key) => c?.[key] !== undefined).map((key) => [key, c[key]]));
@@ -64,14 +67,14 @@ function Toggle({ label, checked, onChange }) {
   </label>;
 }
 
-/** A palette's colours as one strip, as the list and Show's selected palette draw it. */
+/** A palette's colours as one strip, as the list and Show's selected palette draw it: each as it plays, its white, amber and UV with it. */
 function strip(p) {
-  const colours = p.colours.filter((c) => typeof c === 'string').map((c) => c.slice(0, 7));
+  const colours = p.colours.filter((c) => typeof c === 'string').map(shownHex);
   return colours.length > 1 ? `linear-gradient(in oklch 90deg, ${colours.join(', ')})` : colours[0] || '#808080';
 }
 
 /** The palette list: searchable, each row with its colours as a strip, the one in play marked; saved palettes are managed from here too. */
-function PaletteList({ label, palettes, active, range, onRange, onChoose }) {
+function PaletteList({ label, palettes, active, range, onRange, own, onOwn, onChoose }) {
   const [query, setQuery] = useState('');
   const [managing, setManaging] = useState(false);
   const s = pick(['builtinPalettes', 'userPalettes']);
@@ -85,6 +88,10 @@ function PaletteList({ label, palettes, active, range, onRange, onChoose }) {
       {range && (!q || 'hue range'.includes(q)) && <button type="button" class={`band-palette${active === 'range' ? ' active' : ''}`}
         aria-pressed={active === 'range'} onClick={onRange}>
         <span>Hue range</span><span class="band-palette-strip" style={{ background: RAINBOW }} />
+      </button>}
+      {own && (!q || OWN_COLOURS.toLowerCase().includes(q)) && <button type="button" class={`band-palette${active === 'off' ? ' active' : ''}`}
+        aria-pressed={active === 'off'} data-palette="own" onClick={onOwn}>
+        <span>{OWN_COLOURS}</span><span class="band-palette-strip" style={{ background: own }} />
       </button>}
       {rows.map((p) => <button key={p.id} type="button" class={`band-palette${active === p.id ? ' active' : ''}`} aria-pressed={active === p.id}
         data-palette={p.id} onClick={() => onChoose(p)}>
@@ -106,7 +113,8 @@ function useLibraryPalettes() {
   return useMemo(() => [...builtin, ...user].sort((x, y) => paletteName(x).localeCompare(paletteName(y))), [builtin, user]);
 }
 
-const point = (hex) => { const { hue, saturation } = colourHsv(hex); return { hex, hue, saturation: saturation / 100 }; };
+// A colour sits on the wheel where it plays: one with white, amber or UV in it is paler than its red, green and blue alone.
+const point = (hex) => { const shown = shownHex(hex), { hue, saturation } = colourHsv(shown); return { hex: shown, hue, saturation: saturation / 100 }; };
 // A palette saved before Blend and Steps plays each colour's hue only: the wheel shows it as it plays.
 const hueOnly = (hex) => toHex(hdColour(hueDegrees(parseHex(hex)), 255));
 
@@ -192,7 +200,7 @@ function BandChannel({ index, name, cfg, open, onOpen, write, palettes }) {
 }
 
 /** The main effect's Disco channels; edits are the main effect's own until Reset or another effect. */
-function BandChannels({ colour, palettes, masked, audio }) {
+function BandChannels({ colour, palettes, masked, showPalette, audio }) {
   const { spec } = colour;
   const pattern = colour.s.pattern;
   const style = spec.params?.style || 'spectrum';
@@ -214,6 +222,7 @@ function BandChannels({ colour, palettes, masked, audio }) {
       {colour.s.effectColours && <button type="button" class="btn sm band-reset" onClick={() => send({ effectColours: null })}>Reset</button>}
     </div>
     {masked && <p class="muted" role="status">{masked}</p>}
+    {showPalette && <button type="button" class="btn sm band-add" onClick={() => api('api/palette-override', { method: 'DELETE' })}>Play the bands</button>}
     {audio?.mode && audio.mode !== 'reactive' && <p class="muted">The bands answer the music in Reactive audio (Perform → Audio); until then they idle.</p>}
     {(CHANNELS[style] || CHANNELS.spectrum).map(([index, name]) => server[index] && <BandChannel key={index} index={index} name={name}
       cfg={channels[index]} palettes={palettes} open={open === index} onOpen={(on) => setOpen(on ? index : null)}
@@ -247,9 +256,19 @@ function useEditorHeight(body, open) {
   }, [open]);
 }
 
-/** Any other effect: its own palette on the wheel and in order, recoloured, resized or replaced from the list; the effect decides how it plays it. */
-function EffectPalette({ colour, palettes, masked, classic, frozen }) {
-  const body = colour.current;
+/**
+ * Any other effect. The operator, 2026-12-01, asked whether a palette picked here should stay "for every effect and for
+ * Auto show, until you pick another": "1" (stay for all). Before, the pick coloured the playing effect alone: the next
+ * effect dropped it, and the auto show set colours of its own at every look. So the list picks the show's palette, which
+ * every effect plays; its first row gives the colours back to the effects. The wheel and the order show the colours in
+ * play, and a colour moved, added or removed there makes them the show's palette too.
+ */
+function EffectPalette({ colour, palettes, frozen }) {
+  const s = colour.s;
+  const { paletteOverrideId } = pick(['paletteOverrideId']);
+  const showOn = !!s.paletteOverride?.length;
+  const own = colour.current;
+  const body = showOn ? s.overridePalette || { colours: s.paletteOverride } : own;
   const entries = body.colours || [];
   const [selected, setSelected] = useState(0);
   const editorId = useId();
@@ -261,12 +280,12 @@ function EffectPalette({ colour, palettes, masked, classic, frozen }) {
   };
   const at = Math.min(selected, entries.length - 1);
   const strings = entries.filter((c) => typeof c === 'string');
-  const write = (colours) => send(colour.patch({ ...body, colours }));
+  const write = (colours) => send({ overridePalette: { ...body, colours } });
   // Authored gradients name colours by place, so their palette keeps its length and order.
   const fixed = !!body.gradients?.length;
-  const s = colour.s;
-  const active = colour.spec ? activeOverride(strings, palettes, null, body) : classic;
-  const choose = (p) => send(mainPalettePatch(colour, p));
+  const active = activeOverride(s.paletteOverride, palettes, paletteOverrideId, s.overridePalette);
+  const choose = (p) => api('api/palette-override', { method: 'PUT', body: JSON.stringify(overrideBody(p)) });
+  const giveBack = () => api('api/palette-override', { method: 'DELETE' });
   // The colours on the wheel, saved under a name: the list above takes the new palette and marks it, since it holds these colours.
   const saveAs = useSavePaletteAs({ ...body, colours: entries }, !entries.length, 'btn sm band-add');
   const mode = colour.spec?.params?.[colour.spec.kind === 'strobe' ? 'colourMode' : 'colour'];
@@ -292,7 +311,8 @@ function EffectPalette({ colour, palettes, masked, classic, frozen }) {
     {saveAs.button}
     {saveAs.row}
   </div>;
-  const paletteList = <PaletteList label="Effect" palettes={palettes} active={active} range={false} onChoose={choose} />;
+  const ownStrip = strip({ colours: (own.colours || []).filter((c) => typeof c === 'string') });
+  const paletteList = <PaletteList label="Effect" palettes={palettes} active={active} range={false} own={ownStrip} onOwn={giveBack} onChoose={choose} />;
   const reset = s.effectColours && <button type="button" class="btn sm band-reset" onClick={() => send({ effectColours: null })}>Reset</button>;
   const distribution = colour.modes.length > 0 && <label class="band-distribution">Colour distribution <select aria-label="Colour distribution" value={mode}
     onChange={(e) => send({ effectColours: { pattern: s.pattern, mode: e.target.value } })}>
@@ -308,10 +328,9 @@ function EffectPalette({ colour, palettes, masked, classic, frozen }) {
     <section class="card bands show-palettes" aria-label="Palettes">
       {frozen}
       <div class="card-title band-title"><span>Palettes</span>{reset}</div>
-      {masked && <p class="muted" role="status">{masked}</p>}
       <div class="show-palette-current">
         <span class="show-palette-label">Selected palette</span>
-        <strong class="show-palette-name">{named ? paletteName(named) : s.effectColours ? 'Custom colours' : 'The effect’s own colours'}</strong>
+        <strong class="show-palette-name">{named ? paletteName(named) : showOn ? 'Custom colours' : OWN_COLOURS}</strong>
         <span class="show-palette-strip" style={{ background: strip({ colours: strings }) }} aria-hidden="true" />
       </div>
       {distribution}
@@ -350,19 +369,19 @@ function PictureColours() {
 /** Show's colours (Effect settings had a card of its own until G7): the bands of a band effect, else the palettes and the fold. */
 export function Bands() {
   const colour = useColourTarget('base');
-  const { audio, palette, control } = pick(['audio', 'palette', 'control']);
+  const { audio, control } = pick(['audio', 'control']);
   const palettes = useLibraryPalettes();
   const bands = bandEffect(colour.spec) && Array.isArray(colour.spec.params?.channels);
   const followsPicture = pictureColours({ source: pictureSourceSig.value, input: { receiving: pictureReceivingSig.value } });
   useAudioFeed(bands && !followsPicture);
   if (followsPicture) return <PictureColours />;
   const override = colour.s.paletteOverride?.length;
-  const masked = override ? `The global palette override (Perform) is playing instead of these ${bands ? 'band colours' : 'colours'}. Turn it Off there to hear them.`
+  const masked = override ? 'The show’s palette plays instead of these band colours.'
     : bands && colour.spec.palette?.length ? 'This effect’s own palette plays instead of its bands: Reset to play the bands.' : null;
   const frozen = control?.frozen && <p class="hint">The picture is frozen. Colour edits appear when you Resume.</p>;
-  if (!bands) return <EffectPalette key={colour.s.pattern} colour={colour} palettes={palettes} masked={masked} classic={palette} frozen={frozen} />;
+  if (!bands) return <EffectPalette key={colour.s.pattern} colour={colour} palettes={palettes} frozen={frozen} />;
   return <section class="card bands" aria-label="Bands">
     {frozen}
-    <BandChannels colour={colour} palettes={palettes} masked={masked} audio={audio} />
+    <BandChannels colour={colour} palettes={palettes} masked={masked} showPalette={!!override} audio={audio} />
   </section>;
 }

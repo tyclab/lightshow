@@ -2,6 +2,7 @@
 // centre (0) to the rim (1), at full value. Places are disc units: centre (50, 50), rim radius 50.
 
 import { colourHsv, hsvColour } from './colour-sliders.ts';
+import { fitEmitters } from './emitter-capability.ts';
 import { MAX_BAND_STOPS, hdColour, toDegrees } from './effects/band-colour.ts';
 import { parseHex, toHex } from './palette-model.ts';
 
@@ -9,6 +10,7 @@ import { parseHex, toHex } from './palette-model.ts';
 export const WHEEL_BACKGROUND = 'radial-gradient(circle closest-side, #FFFFFF, rgba(255, 255, 255, 0)), '
   + 'conic-gradient(from 270deg, #FF0000, #FFFF00, #00FF00, #00FFFF, #0000FF, #FF00FF, #FF0000)';
 const RAD = Math.PI / 180;
+const RGB_LAMP = Object.freeze({ red: 0, green: 1, blue: 2 });
 const clamp = (x: number, low: number, high: number) => Math.max(low, Math.min(high, Number.isFinite(x) ? x : low));
 const turn = (degrees: number) => ((degrees % 360) + 360) % 360;
 const round = (x: number) => Math.round(x * 1000) / 1000;
@@ -35,10 +37,19 @@ export const unitsOf = (degrees: number) => Math.min(65535, Math.ceil(turn(degre
 /** A hue range's hue as a hex colour: whole degrees at full saturation, as it plays. */
 export const hueHex = (units: number) => toHex(hdColour(toDegrees(units), 255));
 
-/** A colour moved on the wheel: the new hue and saturation, its own brightness (full if it was black) and white, amber and UV kept. */
+/** A colour as a lamp without white, amber and UV dies shows it, as six hex digits: what the wheel and a strip draw. */
+export function shownHex(hex: string): string {
+  const c = parseHex(hex);
+  return toHex({ ...fitEmitters({ r: c.r, g: c.g, b: c.b, w: c.w ?? 0, a: c.a ?? 0, uv: c.uv ?? 0 }, RGB_LAMP), w: 0, a: 0, uv: 0 });
+}
+
+/**
+ * A colour moved on the wheel: the hue and saturation of its new place at the brightness it showed (full if it was
+ * black), and no white, amber or UV. A place on the wheel is a whole colour; a die kept from before would play unseen.
+ */
 export function stopAt(previous: string, hue: number, saturation: number): string {
-  const brightness = colourHsv(previous).brightness;
-  return hsvColour({ hue: turn(hue), saturation: clamp(saturation, 0, 1) * 100, brightness: brightness > 0 ? brightness : 100 }, previous);
+  const brightness = colourHsv(shownHex(previous)).brightness;
+  return hsvColour({ hue: turn(hue), saturation: clamp(saturation, 0, 1) * 100, brightness: brightness > 0 ? brightness : 100 });
 }
 
 /** The next stop added at `at` (the end by default); a full sequence stays as it is. */

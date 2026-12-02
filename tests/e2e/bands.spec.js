@@ -1,5 +1,5 @@
 import { test, expect } from '@playwright/test';
-import { dropSavedPalettes, open, reset, savePalette, set, until } from './helpers.js';
+import { dropSavedPalettes, open, reset, savePalette, set, state, until } from './helpers.js';
 
 // The Bands card edits the main effect's colours on Show and Effects.
 const DISCO = 'hd.disco.ambient';
@@ -143,7 +143,9 @@ test('a band sequence: a palette loads its points, a tap adds, a drag never adds
 });
 
 // G7: Colours left Effect settings; Show holds them.
-test('another effect keeps its own palette, chosen from the same list and the same wheel, in Show', async ({ page, request }) => {
+// The operator, 2026-12-01, asked whether a palette picked on Show should stay "for every effect and for Auto show, until you pick
+// another": "1" (stay for all). Before, the pick coloured the playing effect alone and the next effect dropped it.
+test('a palette picked on Show stays for the next effect and the auto show, is edited on the same wheel, and the first row gives the colours back', async ({ page, request }) => {
   await request.put('/api/settings', { data: { safety: { photosensitivityAcknowledged: true } } });
   try {
     await set(request, { pattern: 'v2.scatterStrobe', effectColours: null });
@@ -152,32 +154,67 @@ test('another effect keeps its own palette, chosen from the same list and the sa
     // Show splits the card (the operator, 2026-11-14): Palettes, then the wheel and the order under one fold.
     const card = page.getByRole('region', { name: 'Palettes', exact: true });
     const editor = page.getByRole('region', { name: 'Colour editing', exact: true });
+    const own = card.locator('[data-palette="own"]'), name = card.locator('.show-palette-name');
     await expect(card.getByRole('group', { name: 'Bass band' })).toHaveCount(0);
     await expect(editor.getByRole('button', { name: /^Edit colours/ })).toHaveAttribute('aria-expanded', 'false');
-    await expect(card.getByLabel('Search Effect palettes')).toBeVisible();
+    await expect(name).toHaveText('Each effect’s own colours');
+    await expect(own).toHaveAttribute('aria-pressed', 'true');
+    await expect(card.getByLabel('Colour distribution')).toBeVisible();
     await card.getByLabel('Search Effect palettes').fill('red');
     await card.locator(`[data-palette="${redCyan}"]`).click();
-    await until(request, (s) => s.effectColours?.palette?.colours.join(',') === '#FF0000,#00BFFF');
+    const picked = await until(request, (s) => s.paletteOverride?.join(',') === '#FF0000,#00BFFF');
+    expect(picked.effectColours, 'the pick is the show’s, not this effect’s').toBeNull();
     await expect(card.getByText('Selected palette', { exact: true })).toBeVisible();
-    await expect(card.locator('.show-palette-name')).toHaveText('Red Cyan');
+    await expect(name).toHaveText('Red Cyan');
+    await card.getByLabel('Search Effect palettes').fill('');
+    await expect(own).toHaveAttribute('aria-pressed', 'false');
+    // Another effect by hand, then a look as the auto show sets one: the palette plays on.
+    for (const look of [{ pattern: 'v2.zones' }, { pattern: 'v2.grooveWave', colorA: 0, colorB: 3, colorC: 5, colorD: 7, beatDivision: 1 }]) {
+      await set(request, look);
+      await until(request, (s) => s.pattern === look.pattern);
+      expect((await state(request)).paletteOverride, look.pattern).toEqual(['#FF0000', '#00BFFF']);
+      await expect(name).toHaveText('Red Cyan');
+    }
     await editor.getByRole('button', { name: /^Edit colours/ }).click();
     await editor.getByLabel('Palette colour 2', { exact: true }).fill('#ffc800');
-    await until(request, (s) => s.effectColours?.palette?.colours.join(',') === '#FF0000,#FFC800');
-    await expect(card.locator('.show-palette-name')).toHaveText('Custom colours');
-    await expect(card.getByLabel('Colour distribution')).toBeVisible();
+    await until(request, (s) => s.paletteOverride?.join(',') === '#FF0000,#FFC800');
+    await expect(name).toHaveText('Custom colours');
     // The operator, 2026-11-17: Edit colours saves what it holds as a palette, and the list above takes it.
     await editor.getByRole('button', { name: 'Save as palette…' }).click();
     await editor.getByLabel('Palette name', { exact: true }).fill('Sunrise');
     await editor.getByRole('button', { name: 'Save palette', exact: true }).click();
-    await expect(card.locator('.show-palette-name')).toHaveText('Sunrise');
-    await card.getByLabel('Search Effect palettes').fill('');
+    await expect(name).toHaveText('Sunrise');
     await expect(card.locator('.band-palette[aria-pressed="true"]')).toHaveText('Sunrise');
     const saved = (await (await request.get('/api/effects')).json()).palettes.user.find((p) => p.name === 'Sunrise');
     expect(saved?.colours).toEqual(['#FF0000', '#FFC800']);
     await expect(editor.getByRole('button', { name: 'Save as palette…' })).toBeVisible();
+    await own.click();
+    await until(request, (s) => !s.paletteOverride);
+    await expect(name).toHaveText('Each effect’s own colours');
+  } finally {
+    await set(request, { pattern: DISCO, paletteOverride: null });
+    await request.put('/api/settings', { data: { safety: { photosensitivityAcknowledged: false } } });
+  }
+});
+
+// The operator's saved palette, 2026-12-01: its blue was the Amber preset dragged to blue, and kept the preset's amber at 255.
+// The page drew #0045C8; lamps without an amber die played (227, 211, 255).
+test('a colour with amber in it is drawn as it plays, and dragged on the wheel it is the colour of its new place alone', async ({ page, request }) => {
+  await set(request, { pattern: 'v2.zones', effectColours: { pattern: 'v2.zones', palette: { colours: ['#0045C800FF', '#FF0000'] } } });
+  try {
+    await open(page, 'show');
+    const editor = page.getByRole('region', { name: 'Colour editing', exact: true });
+    await editor.getByRole('button', { name: /^Edit colours/ }).click();
+    const disc = editor.locator('.colour-wheel-disc'), first = editor.locator('.colour-wheel-point').first();
+    await expect(first).toHaveAccessibleName(/#E3D3FF, hue \d+°, saturation 17%/);
+    // The place first: finding it scrolls the wheel into view.
+    const blue = await wheelAt(disc, 220, 1);
+    await drag(page, await centre(first), blue);
+    // Six digits: red, green and blue alone, the blue at full. The colours moved are the show's from then on.
+    await until(request, (s) => /^#[0-9A-F]{4}FF$/.test(s.paletteOverride?.[0] ?? ''));
+    await expect(first).toHaveAccessibleName(/saturation 100%/);
   } finally {
     await set(request, { pattern: DISCO });
-    await request.put('/api/settings', { data: { safety: { photosensitivityAcknowledged: false } } });
   }
 });
 
@@ -206,7 +243,8 @@ test('one button folds the wheel and the colour order, folded on a fresh browser
   await expect(editor.locator('.colour-wheel-disc')).toBeVisible();
   await expect(order).toBeVisible();
   await editor.getByLabel('Palette colour 2', { exact: true }).fill('#ffc800');
-  await until(request, (s) => s.effectColours?.palette?.colours[1] === '#FFC800');
+  // A colour edited here makes the colours the show's palette.
+  await until(request, (s) => s.paletteOverride?.[1] === '#FFC800');
 
   await toggle.click();
   await expect(toggle).toHaveAttribute('aria-expanded', 'false');

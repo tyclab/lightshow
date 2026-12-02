@@ -180,11 +180,14 @@ wells sit between the search and the list. **E** on any view opens Show with the
 except while typing in a field, under a dialog or while the box offers nothing to choose. A cue row under the stage recalls a saved
 cue as the Cues card does (the current Background stays) or saves the look on stage as a new
 cue under a name. The right column holds **Palettes** (the selected palette named over a
-searchable list, two columns where they stay readable), **Edit colours**, one button that folds
+searchable list, two columns where they stay readable; the palette picked there is the show's:
+every effect plays it, through each change of effect and each look of the auto show, until another
+is picked or the list's first row, **Each effect's own colours**, takes it off; a colour changed
+on the wheel makes the colours in play the show's palette too), **Edit colours**, one button that folds
 the colour wheel and the colour order together (folded until it is opened; this browser
 remembers it; opened, it lengthens the page by its own height: the palettes keep theirs,
 Background moves down and the effects list takes the added height), and Background. An effect with a palette per band (a Disco) keeps its Bands card
-there. Show scales with the window: once the view is 68.75em wide (962.5 CSS px in the
+there, with **Play the bands** while the show's palette plays over them. Show scales with the window: once the view is 68.75em wide (962.5 CSS px in the
 app's 14px font) it has two columns as tall as the window; of the height the floors leave, the
 stage takes one part and the effects list two, and the palette list what the right column leaves.
 The floors: the stage at least 15rem and a third of its own width, each list four rows of tiles;
@@ -1573,7 +1576,7 @@ Editing a built-in saves a copy; user presets are editable and deletable.
 
 Base looks, effects and the global override use one palette model and one editor.
 The palette strip in Perform selects its destination: **Main effect** edits the selected look;
-**Global override** replaces palettes across the stage. Effects with their own palettes receive
+**Global override** replaces palettes across the stage, and is the palette Show's list picks. Effects with their own palettes receive
 a temporary colour edit; their saved preset, pads and sequence clips remain unchanged.
 **Colour distribution** chooses the first colour, colours across the effect, or colours
 over time where the effect supports it. **Reset effect colours** restores the preset.
@@ -1618,13 +1621,13 @@ The lists offer the stage palettes and **TycStation**, with the palettes saved
 here. The two- and three-colour tables the party effects came with are what
 those effects draw from and are not offered; their ids still work through REST
 and Home Assistant. The **TycStation** palette (`tycStation`) holds the
-product mark's colours: blue, violet, red and violet again, so an effect that
-runs round the palette comes back to blue without a seam. The mark is written
-as screen colours (`#5AA2FF`, `#8B6CF0`, `#FF4A3D`) and the palette holds the
-light they stand for (`#1A5CFF`, `#4226DE`, `#FF110C`, each byte decoded with
-the IEC 61966-2-1 curve): the engine's values are linear light and an LED's
-byte is duty, so the page's blue sent as written is 35 % white on a pixel where
-a screen shows 10 %. As the global override (`PUT /api/palette-override` with
+product mark's two colours, blue and red; violet is what the two make where
+they mix, not a colour of its own. The mark is written as screen colours
+(`#5AA2FF`, `#FF4A3D`), which are tinted for a dark page and read pale as
+light, so the palette holds each at full saturation at its own hue, as the
+light that stands for (`#0029FF`, `#FF0100`, each byte decoded with the
+IEC 61966-2-1 curve): the engine's values are linear light and an LED's byte
+is duty. As the global override (`PUT /api/palette-override` with
 `{ "paletteId": "tycStation" }`) it colours every lamp's effect. The shared editor and the active colour slot offer hue,
 saturation and brightness sliders. RGB edits retain the white, amber and UV
 emitters, available as separate numeric fields. **Generate a hue pair** controls
@@ -1664,7 +1667,10 @@ the left, rising clockwise), saturation from the white centre to the rim. Each c
 a numbered point; the **sequence path** joins them in order (dashed for Steps, round the
 rim for a range). Drag a point to recolour it (a range's points stay on the rim); tap an
 empty place to add the next colour, up to eight; a drag that starts on an empty place
-adds nothing. A range given a third colour becomes a sequence of its two ends and the
+adds nothing. A point sits where its colour plays on a lamp without white, amber and UV
+dies, so a colour with one of them in it is paler than its red, green and blue alone; a
+point dragged is the colour of its new place, at the brightness it showed, with no white,
+amber or UV left in it. A range given a third colour becomes a sequence of its two ends and the
 new colour. Beside the wheel the **colour order** lists 1st, 2nd, … with each colour's
 hex (tap it for a colour picker): drag a row's handle or press Up/Down on it to reorder,
 × removes, and choosing a row picks its point. **Add colour** adds one from the keyboard.
