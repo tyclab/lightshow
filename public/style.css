@@ -466,14 +466,6 @@ main {
   border: 1px solid var(--border);
   border-radius: var(--radius-lg);
 }
-.perform-kicker {
-  display: block;
-  font-size: 11px;
-  font-weight: 700;
-  letter-spacing: .1em;
-  text-transform: uppercase;
-  color: var(--muted);
-}
 .perform-view .muted { color: var(--muted); font-weight: 500; }
 
 .perform-gate { display: flex; }
@@ -2746,6 +2738,20 @@ input[type=range]::-moz-range-thumb {
 .seq-now { flex: 1 1 240px; }
 .matrix-now { flex: none; }
 .seq-beat { color: var(--muted); font-variant-numeric: tabular-nums; }
+/* The shelf makes the loaded sequence the programme. Its boxes stay whatever the programme is: Select is as wide as the
+   longer of its two names, Use selected picture keeps its place while it is not offered, and the line under them is as
+   tall as its longest sentence. */
+.sequence-shelf { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem .75rem; padding: .75rem .875rem; background: var(--surface); border: var(--hairline) solid var(--border); border-radius: var(--radius); }
+.sequence-shelf .btn { min-height: 3.15rem; }
+.sequence-select { flex-direction: column; justify-content: center; gap: 0; }
+.sequence-select::after { content: attr(data-other); height: 0; overflow: hidden; visibility: hidden; }
+.sequence-select, .sequence-select:hover { background: var(--accent-fill); border-color: var(--accent-fill); color: var(--text-on-accent); }
+.sequence-select:enabled:hover { background: var(--accent-hover); border-color: var(--accent-hover); }
+.sequence-select.active, .sequence-select.active:hover { background: var(--wash-blue); border-color: var(--accent); color: var(--text); }
+.sequence-leave.kept { visibility: hidden; }
+.sequence-shelf-help { flex: 1 1 20rem; display: grid; margin: 0; }
+.sequence-shelf-help > span { grid-area: 1 / 1; }
+.sequence-shelf-help > [aria-hidden] { visibility: hidden; }
 .seq-transport { display: flex; gap: 8px; }
 .seq-big { min-width: 56px; min-height: 56px; font-size: 20px; border-radius: var(--radius); }
 .seq-rec { color: var(--text-amber); }
@@ -2805,16 +2811,6 @@ input[type=range]::-moz-range-thumb {
 @media (min-width: 900px) { .matrix-grid { grid-template-columns: repeat(8, 1fr); } }
 
 /* ── Perform: transport, meters and safety ── */
-.sequence-shelf { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem .75rem; padding: .75rem .875rem; background: var(--surface); border: .0625rem solid var(--border); border-radius: var(--radius); }
-.sequence-shelf-head { display: flex; flex-direction: column; flex: 1 1 12rem; min-width: 0; }
-.sequence-shelf-head h2 { margin: 0; font-size: 1.125rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.sequence-shelf-picker { flex: 1 1 12rem; min-width: 0; min-height: 44px; }
-.sequence-shelf-actions { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; }
-.sequence-shelf-actions .btn { min-height: 44px; }
-.sequence-select { background: var(--accent-fill); border-color: var(--accent-fill); color: var(--text-on-accent); }
-.sequence-select.active { background: var(--wash-blue); border-color: var(--accent); color: var(--text); }
-.sequence-shelf-editor { display: inline-flex; align-items: center; min-height: 44px; padding: 0 .25rem; color: var(--accent); }
-.sequence-shelf .hint { flex: 1 1 100%; margin: 0; }
 .perform-transport { display: flex; flex-direction: column; gap: 8px; padding: 10px 12px; background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); }
 .transport-row { display: flex; align-items: center; gap: 12px; }
 .transport-picker { flex: 1; min-width: 0; min-height: 44px; font-size: 16px; }

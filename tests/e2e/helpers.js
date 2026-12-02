@@ -95,13 +95,11 @@ export function autoSwitch(page) {
   return page.getByRole('group', { name: 'Global show controls' }).getByRole('switch', { name: 'Auto show', exact: true });
 }
 
-/** Choose the sequence on Perform's shelf, as the operator does, then go back to `view` (the page stays loaded). */
-export async function selectSequence(page, view) {
-  await page.evaluate(() => { window.location.hash = '#perform'; });
+/** Make the loaded sequence the programme on the Sequence view's shelf, as the operator does; the page is on that view. */
+export async function selectSequence(page) {
   const shelf = page.getByRole('region', { name: 'Sequence shelf' });
   await shelf.getByRole('button', { name: 'Select sequence', exact: true }).click();
   await expect(shelf.getByRole('button', { name: 'Sequence selected ✓', exact: true })).toBeVisible();
-  if (view) await page.evaluate((v) => { window.location.hash = `#${v}`; }, view);
 }
 
 // A palette a test saves for itself: the lists offer the looks and the mark's, not the two-colour tables the effects came with.

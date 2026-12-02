@@ -27,7 +27,7 @@ export function programmeName(programme, sequence) {
 export function playButton(c, sequence) {
   const name = programmeName(c?.programme ?? 'look', sequence);
   const keeps = 'Background and global controls keep their settings.';
-  if (c?.paused) return { stops: true, label: `Stop ${name}`, title: `The timeline is paused; Resume is on Perform. Stop ends it and clears pads. ${keeps}` };
+  if (c?.paused) return { stops: true, label: `Stop ${name}`, title: `The timeline is paused; Resume timeline is in the Sequence view. Stop ends it and clears pads. ${keeps}` };
   if (c?.playing) return { stops: true, label: `Stop ${name}`, title: `Stop ${name}: stops the programme and clears pads. ${keeps}` };
   if (c?.layers) return { stops: true, label: 'Stop and clear pads', title: `Nothing plays, but pads or another layer only Stop clears are on. Stop clears them. ${keeps}` };
   return { stops: false, label: `Play ${name}`, title: `Play ${name}. Freeze, Blackout and output permission keep their settings.` };

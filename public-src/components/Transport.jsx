@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'preact/hooks';
+import { useEffect, useState } from 'preact/hooks';
 import { api, connectedSig, pick } from '../state.js';
 import { controlPending, takeControl } from '../control.js';
 import { beatsPerBar, positionText, presetNameOf } from '../preview-inputs.js';
@@ -34,60 +34,40 @@ export async function runTransport(requests) {
   return true;
 }
 
+// What the shelf says, by what the programme and the loaded sequence are; every sentence sizes its line.
+const SHELF_HELP = {
+  none: 'Load a sequence to select it.',
+  unloaded: 'No sequence is loaded: load one, or use the selected picture.',
+  stopped: 'Select here, then use the header’s Play button.',
+  switching: 'Select to switch the running playback to this sequence.',
+  ready: 'Ready in the header’s shared transport. Use the selected picture or turn Auto show on to leave this sequence.',
+  playing: 'Playing in the header’s shared transport. Use the selected picture or turn Auto show on to leave this sequence.',
+};
+
 /**
- * Perform's sequence shelf: a sequence is chosen as the programme here, and left for the selected picture; the header's
- * one Play/Stop plays it. Choosing loads it first only when it is not the loaded one, so a reselect never restarts it.
+ * The Sequence view's shelf: the loaded sequence is made the programme here, or left for the selected picture; the
+ * header's one Play/Stop plays it. It loads nothing (the view's own controls do), so a reselect never restarts a sequence.
+ * Both buttons and the line keep their boxes whatever the programme is, so selecting and leaving move nothing.
  */
 export function SequenceShelf() {
-  const s = pick(['sequence', 'sequences', 'control']);
-  const loaded = s.sequence?.loaded || null;
-  const saved = s.sequences || [];
-  const options = loaded && !saved.some((q) => q.id === loaded.id) ? [{ ...loaded, unsaved: true }, ...saved] : saved;
-  const [picked, setPicked] = useState(null);
-  // Another sequence loaded, here or elsewhere, is the one the shelf offers next.
-  useEffect(() => { setPicked(null); }, [loaded?.id]);
-  const choice = options.find((q) => q.id === picked) ?? options.find((q) => q.id === loaded?.id) ?? options[0] ?? null;
-  const c = s.control;
+  const { sequence, control: c } = pick(['sequence', 'control']);
+  const loaded = !!sequence?.loaded;
   const ready = connectedSig.value && c?.version === 1 && c?.ready !== false;
-  // The load and the select are one action: until both are done the shelf takes no other, so they cannot finish out of order.
-  const [selecting, setSelecting] = useState(false);
-  const pending = useRef(false);
-  const busy = selecting || controlPending.value > 0 || !!c?.pending;
+  const busy = controlPending.value > 0 || !!c?.pending;
   const chosen = c?.programme === 'sequence';
-  const selected = chosen && !!choice && choice.id === loaded?.id;
-  const select = async () => {
-    if (pending.current) return;
-    pending.current = true;
-    setSelecting(true);
-    try {
-      if (choice.id !== loaded?.id && !await runTransport(chooseDriver(choice.id))) { setPicked(null); return; }
-      await takeControl('select', 'sequence');
-    } finally {
-      pending.current = false;
-      setSelecting(false);
-    }
-  };
-  const help = chosen ? `${c?.playing ? 'Playing' : 'Ready'} in the header’s shared transport. Use the selected picture or turn Auto show on to leave this sequence.`
-    : c?.playing ? 'Select to switch the running playback to this sequence.' : 'Select here, then use the header’s Play button.';
+  const selected = chosen && loaded;
+  const [label, other] = selected ? ['Sequence selected ✓', 'Select sequence'] : ['Select sequence', 'Sequence selected ✓'];
+  const help = SHELF_HELP[!loaded ? (chosen ? 'unloaded' : 'none') : chosen ? (c?.playing ? 'playing' : 'ready') : c?.playing ? 'switching' : 'stopped'];
   return (
     <section class="sequence-shelf" aria-label="Sequence shelf">
-      <div class="sequence-shelf-head">
-        <span class="perform-kicker">Sequence shelf</span>
-        <h2>{choice ? choice.name || choice.id : 'No sequence saved'}</h2>
-      </div>
-      {options.length > 0 && <select class="sequence-shelf-picker" aria-label="Sequence" value={choice?.id}
-        onChange={(e) => setPicked(e.currentTarget.value)}>
-        {options.map((q) => <option key={q.id} value={q.id} disabled={busy && q.id !== choice?.id}>
-          {q.unsaved ? `${q.name || q.id} · not saved` : q.name || q.id}</option>)}
-      </select>}
-      <div class="sequence-shelf-actions">
-        <button type="button" class={`btn sequence-select${selected ? ' active' : ''}`} disabled={!choice || !ready || busy}
-          onClick={select}>{selected ? 'Sequence selected ✓' : 'Select sequence'}</button>
-        {chosen && <button type="button" class="btn" disabled={!ready || busy}
-          onClick={() => takeControl('select', 'look')}>Use selected picture</button>}
-        <a class="sequence-shelf-editor" href="#sequence">{options.length ? 'Open the sequence editor' : 'Make one in the sequence editor'}</a>
-      </div>
-      {options.length > 0 && <p class="hint" role="status">{help}</p>}
+      <button type="button" class={`btn sequence-select${selected ? ' active' : ''}`} aria-label={label} data-other={other}
+        disabled={!loaded || !ready || busy} onClick={() => takeControl('select', 'sequence')}><span>{label}</span></button>
+      <button type="button" class={`btn sequence-leave${chosen ? '' : ' kept'}`} disabled={!chosen || !ready || busy}
+        onClick={() => takeControl('select', 'look')}>Use selected picture</button>
+      <p class="sequence-shelf-help">
+        <span role="status">{help}</span>
+        {Object.values(SHELF_HELP).map((text) => <span key={text} aria-hidden="true">{text}</span>)}
+      </p>
     </section>
   );
 }
@@ -121,7 +101,7 @@ export function Transport({ initial, compact = false, prefer = null } = {}) {
   return (
     <section class={`perform-transport${compact ? ' transport-compact' : ''}`} aria-label="Transport">
       {!compact && <div class="transport-row">
-        {/* The sequence editor loads here; Perform chooses on its shelf. */}
+        {/* The Sequence view loads here; its shelf makes the loaded one the programme. */}
         {driver === 'sequence' && prefer === 'sequence' && <select class="transport-picker" aria-label="Loaded sequence" value={value}
           disabled={!!s.control?.playing} onChange={(e) => change(e.currentTarget)}>
           <option value="">No sequence loaded</option>

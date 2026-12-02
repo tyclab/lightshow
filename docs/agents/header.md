@@ -72,8 +72,10 @@ history. The rulings below stay.
 - One Play/Stop button and one Auto show switch (2026-11-14). Switching the programme never starts
   or stops playback, and keeps pads, Freeze, Blackout and Arm. Stop is offered whenever it would
   clear something: a programme playing or paused, or pads over a stopped programme (the control's
-  `layers`). Play's name says what it starts. A sequence is selected on Perform; no Look button,
-  no programme menu.
+  `layers`). Play's name says what it starts. A sequence is selected in the Sequence view (2026-12-02,
+  moved there from Perform, which that day's order replaces with an Auto tab): its shelf, under the
+  transport, makes the loaded sequence the programme or leaves it for the selected picture, and loads
+  nothing, since the view's own controls load. No Look button, no programme menu.
 - A stage follows Play (2026-11-17, replacing "a stage previews by itself" of 2026-11-14): "the stage shows
   start on side load, so it runs without play beeing active, toglleing play turns it of. exspected would be
   to not start stage show on side load, except play is active?". Every stage draws the server's feed, so it
@@ -107,9 +109,9 @@ history. The rulings below stay.
   2026-11-16). Stage, Auto Show and Preflight are panels (Rig's Room, Music's Auto show, Settings'
   Check). Every hash, alias and digit key that opened a view opens its place (`public-src/views.js`),
   an address that names a panel wins over the remembered one, and the digits 4, 5 and 0 open their
-  panel whichever its view last showed. Perform carries the
-  sequence shelf and Stop pads. A view switch writes its hash once, at the switch: nothing writes
-  it again after a navigation the page did not cause.
+  panel whichever its view last showed. Perform carries
+  Stop pads; the sequence shelf is in the Sequence view. A view switch writes its hash once, at the
+  switch: nothing writes it again after a navigation the page did not cause.
 - Visible without a tap: BPM and Online, in the one status chip. Armed is shown by the Arm button
   itself, so its armed state must be unmistakable, not a status pill (2026-11-07). The chip keeps its
   width and place whatever the tempo reads (2026-12-01: "why does the layout jitter?"): a tempo heard

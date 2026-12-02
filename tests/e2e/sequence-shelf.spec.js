@@ -1,5 +1,6 @@
-// Show v3: a sequence is chosen on Perform's shelf and played by the header's one Play/Stop; a paused timeline
-// resumes on Perform; leaving a stopped sequence lets its picture go. Puts back the shelf, the loaded sequence and the look.
+// The Sequence view's shelf makes the loaded sequence the programme and the header's one Play/Stop plays it; the shelf
+// loads nothing and moves nothing; a paused timeline resumes in the view; leaving a stopped sequence lets its picture go.
+// Puts back the saved sequences, the loaded sequence and the look.
 
 import { test, expect } from '@playwright/test';
 import { io } from 'socket.io-client';
@@ -15,6 +16,10 @@ const sequence = (id, name, effect = GREEN) => ({
 const SHELF = [sequence('shelf-a', 'Shelf A'), sequence('shelf-b', 'Shelf B')];
 
 const shelf = (page) => page.getByRole('region', { name: 'Sequence shelf' });
+const select = (page, name = 'Select sequence') => shelf(page).getByRole('button', { name, exact: true });
+const usePicture = (page) => shelf(page).getByRole('button', { name: 'Use selected picture', exact: true });
+/** A saved sequence loaded as the operator does it: the view's own controls load, the shelf does not. */
+const loadSaved = (page, name) => page.getByRole('group', { name: 'Saved sequences' }).getByRole('button', { name: `Load ${name}`, exact: true }).click();
 
 /** The server's rendered DMX, as a page's stage receives it: the frame last sent is the frame now. */
 async function dmxFeed(baseURL) {
@@ -55,139 +60,181 @@ test.afterEach(async ({ request }) => {
   await reset(request);
 });
 
-test('a sequence is selected on Perform and played from the header', async ({ page, request }) => {
+test('a sequence is selected in the Sequence view and played from the header', async ({ page, request }) => {
   const puts = [];
   page.on('request', (r) => { if (r.method() === 'PUT' && new URL(r.url()).pathname === '/api/sequence') puts.push(r.postDataJSON()); });
-  await open(page, 'perform');
-  await expect(shelf(page).getByRole('button', { name: 'Use selected picture' })).toHaveCount(0);
-  await shelf(page).getByRole('combobox', { name: 'Sequence' }).selectOption('shelf-b');
-  await shelf(page).getByRole('button', { name: 'Select sequence', exact: true }).click();
+  await open(page, 'sequence');
+  await expect(usePicture(page)).toHaveCount(0);
+  await loadSaved(page, 'Shelf B');
+  await expect(page.getByLabel('Loaded sequence')).toHaveValue('shelf-b');
+  await select(page).click();
   let s = await until(request, (x) => x.control.programme === 'sequence' && x.sequence.loaded?.id === 'shelf-b' && !x.control.pending);
   expect(s.control.playing, 'selecting starts nothing').toBe(false);
-  expect(puts).toEqual([{ id: 'shelf-b' }]);
-  await expect(shelf(page).getByRole('button', { name: 'Sequence selected ✓', exact: true })).toBeVisible();
+  expect(puts, 'the view loaded it; selecting loads nothing').toEqual([{ id: 'shelf-b' }]);
+  await expect(select(page, 'Sequence selected ✓')).toBeVisible();
 
   await playButton(page, 'Play', 'sequence', 'Shelf B').click();
   await until(request, (x) => x.control.playing && x.sequence.playing);
   await expect(playButton(page, 'Stop', 'sequence', 'Shelf B')).toBeVisible();
   const running = await until(request, (x) => x.sequence.beat > 1, { timeout: 8000 });
-  // A reselect loads nothing and never restarts the sequence.
-  await shelf(page).getByRole('button', { name: 'Sequence selected ✓', exact: true }).click();
+  // A reselect never restarts the sequence.
+  await select(page, 'Sequence selected ✓').click();
   await expect.poll(async () => (await state(request)).sequence.beat, { timeout: 4000 }).toBeGreaterThan(running.sequence.beat);
-  expect(puts).toHaveLength(1);
 
   // Use selected picture: the look plays in the sequence's place.
-  await shelf(page).getByRole('button', { name: 'Use selected picture', exact: true }).click();
+  await usePicture(page).click();
   s = await until(request, (x) => x.control.programme === 'look' && !x.control.pending);
   expect([s.control.playing, s.sequence.playing]).toEqual([true, false]);
 
   // Sequence, then Auto on, then Auto off ends on the selected picture, never back on the sequence.
   await playButton(page, 'Stop').click();
   await until(request, (x) => !x.control.playing && !x.control.pending);
-  await shelf(page).getByRole('button', { name: 'Select sequence', exact: true }).click();
+  await select(page).click();
   await until(request, (x) => x.control.programme === 'sequence' && !x.control.pending);
-  expect(puts, 'the loaded sequence is chosen without a load').toHaveLength(1);
   await autoSwitch(page).click();
   await until(request, (x) => x.control.programme === 'auto' && !x.control.pending);
   await autoSwitch(page).click();
   s = await until(request, (x) => x.control.programme === 'look' && !x.control.pending);
   expect(s.control.playing).toBe(false);
-  await expect(shelf(page).getByRole('button', { name: 'Select sequence', exact: true })).toBeVisible();
+  await expect(select(page)).toBeVisible();
   await expect(playButton(page, 'Play')).toBeVisible();
 
-  // A loaded sequence that is not on the shelf is selected as it is, with no load.
+  // A loaded sequence that is not saved is selected as it is.
   expect((await request.put('/api/sequence', { data: sequence('unsaved-e2e', 'Not saved yet') })).ok()).toBe(true);
-  await expect(shelf(page).getByRole('combobox', { name: 'Sequence' })).toHaveValue('unsaved-e2e');
-  await expect(shelf(page).getByRole('option', { name: 'Not saved yet · not saved' })).toHaveCount(1);
-  await shelf(page).getByRole('button', { name: 'Select sequence', exact: true }).click();
+  await expect(page.locator('.seq-now')).toContainText('Not saved yet');
+  await select(page).click();
   await until(request, (x) => x.control.programme === 'sequence' && !x.control.pending);
-  expect(puts).toHaveLength(1);
+  expect(puts, 'no selection loaded anything').toHaveLength(1);
   await expect(playButton(page, 'Play', 'sequence', 'Not saved yet')).toBeVisible();
 });
 
-// Review R04 (Show v3 fixes, G6): two selections could finish in reverse order and leave the earlier one loaded. The
-// load and the select are one pending action: while it waits, the shelf is busy and offers no other sequence.
-test('while a selection loads, the shelf is busy and a second selection sends nothing', async ({ page, request }) => {
+test('Select is offered for the loaded sequence and for nothing while none is loaded', async ({ page, request }) => {
   const sent = [];
   page.on('request', (r) => {
     const path = new URL(r.url()).pathname;
-    if ((r.method() === 'PUT' && path === '/api/sequence') || (r.method() === 'POST' && path === '/api/control')) {
-      sent.push(path === '/api/control' ? `control ${r.postDataJSON().action}` : `load ${r.postDataJSON().id}`);
-    }
+    if (r.method() === 'PUT' && path === '/api/sequence') sent.push('load');
+    if (r.method() === 'POST' && path === '/api/control') sent.push(`${r.postDataJSON().action} ${r.postDataJSON().programme}`);
   });
-  let release, reached;
-  const gate = new Promise((resolve) => { release = resolve; });
-  const held = new Promise((resolve) => { reached = resolve; });
-  await page.route('**/api/sequence', async (route) => {
-    if (route.request().method() === 'PUT' && route.request().postDataJSON()?.id === 'shelf-a') { reached(); await gate; }
-    await route.continue();
-  });
-  try {
-    await open(page, 'perform');
-    const picker = shelf(page).getByRole('combobox', { name: 'Sequence' });
-    const select = shelf(page).getByRole('button', { name: 'Select sequence', exact: true });
-    await picker.selectOption('shelf-a');
-    await select.click();
-    await held;
-    await expect(select, 'busy across the load').toBeDisabled();
-    await expect(picker.getByRole('option', { name: 'Shelf B', exact: true }), 'the other sequence is not offered').toBeDisabled();
-    await picker.evaluate((element) => { element.value = 'shelf-b'; element.dispatchEvent(new window.Event('change', { bubbles: true })); });
-    await select.click({ force: true });
-    await page.waitForTimeout(300);
-    expect(sent, 'a press while busy sends nothing').toEqual(['load shelf-a']);
+  await open(page, 'sequence');
+  await expect(page.locator('.seq-now')).toContainText('No sequence loaded');
+  await expect(select(page), 'nothing to select').toBeDisabled();
+  await expect(shelf(page).getByRole('status')).toHaveText('Load a sequence to select it.');
+  await expect(shelf(page).getByRole('combobox'), 'the view loads; its shelf has no picker').toHaveCount(0);
 
-    release();
-    await expect(shelf(page).getByRole('button', { name: 'Sequence selected ✓', exact: true })).toBeVisible();
-    let s = await state(request);
-    expect([s.sequence.loaded?.id, s.control.programme], 'the first finishes loaded and selected').toEqual(['shelf-a', 'sequence']);
-    expect(sent).toEqual(['load shelf-a', 'control select']);
+  expect((await request.put('/api/sequence', { data: { id: 'shelf-a' } })).ok()).toBe(true);
+  await expect(page.getByLabel('Loaded sequence')).toHaveValue('shelf-a');
+  await expect(shelf(page).getByRole('combobox')).toHaveCount(0);
+  await select(page).click();
+  const s = await until(request, (x) => x.control.programme === 'sequence' && !x.control.pending);
+  expect(s.sequence.loaded?.id).toBe('shelf-a');
+  expect(sent, 'one control action, and no load').toEqual(['select sequence']);
 
-    await picker.selectOption('shelf-b');
-    await select.click();
-    await expect(shelf(page).getByRole('button', { name: 'Sequence selected ✓', exact: true })).toBeVisible();
-    s = await state(request);
-    expect([s.sequence.loaded?.id, s.control.programme], 'the second then loads').toEqual(['shelf-b', 'sequence']);
-    await shelf(page).getByRole('button', { name: 'Sequence selected ✓', exact: true }).click();
-    await expect.poll(() => sent.length).toBe(5);
-    expect(sent, 'selecting the loaded sequence again loads nothing').toEqual(['load shelf-a', 'control select', 'load shelf-b', 'control select', 'control select']);
-  } finally {
-    release();
-    await page.unrouteAll({ behavior: 'wait' });
-  }
+  // Unloaded while it is the programme: nothing to select, and the selected picture stays one press away.
+  await page.getByRole('button', { name: 'Unload', exact: true }).click();
+  await expect(page.locator('.seq-now')).toContainText('No sequence loaded');
+  await expect(select(page)).toBeDisabled();
+  await usePicture(page).click();
+  await until(request, (x) => x.control.programme === 'look' && !x.control.pending);
+  await expect(usePicture(page)).toHaveCount(0);
 });
 
+/** Where the shelf stands on the page with the group after it, and each of its parts within it. */
+const places = (page) => page.locator('.sequence-shelf').evaluate((el) => {
+  const box = (node) => node.getBoundingClientRect();
+  const own = box(el);
+  return {
+    page: [own.x, own.y, own.width, own.height, box(el.nextElementSibling).y],
+    parts: [...el.children].flatMap((node) => { const b = box(node); return [b.x - own.x, b.y - own.y, b.width, b.height]; }),
+  };
+});
+const moved = (a, b) => Math.max(...a.map((value, i) => Math.abs(value - b[i])));
+
+// Nothing shifts when a value changes: both buttons and the line under them keep their boxes whatever the programme is.
+for (const width of [360, 768, 1280]) {
+  test(`${width} wide, selecting a sequence and leaving it moves nothing in the Sequence view`, async ({ page, request }) => {
+    await page.setViewportSize({ width, height: 900 });
+    expect((await request.put('/api/sequence', { data: { id: 'shelf-a' } })).ok()).toBe(true);
+    await open(page, 'sequence');
+    await expect(select(page)).toBeEnabled();
+    const stopped = await places(page);
+    expect(stopped.parts, 'two buttons and the line, each with a box').toHaveLength(12);
+    expect(Math.min(stopped.parts[2], stopped.parts[6], stopped.parts[10]), 'none collapsed').toBeGreaterThan(1);
+
+    const steps = [
+      ['selected', async () => { await select(page).click(); await expect(usePicture(page)).toBeVisible(); }],
+      ['left for the selected picture', async () => { await usePicture(page).click(); await expect(usePicture(page)).toHaveCount(0); }],
+      ['the selected picture playing', async () => {
+        await playButton(page, 'Play').click();
+        await expect(shelf(page).getByRole('status')).toHaveText(/^Select to switch/);
+      }],
+    ];
+    for (const [what, step] of steps) {
+      await step();
+      const now = await places(page);
+      expect(moved(now.parts, stopped.parts), `${what}: within the shelf`).toBeLessThanOrEqual(0.5);
+      expect(moved(now.page, stopped.page), `${what}: the shelf and what follows it`).toBeLessThanOrEqual(0.5);
+    }
+    // Playing, the view's own top line changes above the shelf: the shelf is measured within itself.
+    await select(page).click();
+    await expect(shelf(page).getByRole('status')).toHaveText(/^Playing in the header/);
+    expect(moved((await places(page)).parts, stopped.parts), 'the sequence playing').toBeLessThanOrEqual(0.5);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), 'no sideways scroll').toBe(true);
+  });
+}
+
+// A filled button under the pointer: the plain button's hover wash would leave its dark label on a dark ground.
+test('Select sequence stays readable under the pointer', async ({ page, request }) => {
+  expect((await request.put('/api/sequence', { data: { id: 'shelf-a' } })).ok()).toBe(true);
+  await open(page, 'sequence');
+  /** The label's contrast against the button's fill; 0 while the fill lets the ground through. */
+  const contrast = () => select(page).evaluate((el) => {
+    const channels = (colour) => colour.match(/[\d.]+/g).map(Number);
+    const luminance = ([r, g, b]) => [r, g, b].map((v) => v / 255).map((v) => (v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4))
+      .reduce((sum, v, i) => sum + v * [0.2126, 0.7152, 0.0722][i], 0);
+    const style = getComputedStyle(el);
+    const fill = channels(style.backgroundColor);
+    if ((fill[3] ?? 1) < 1) return 0;
+    const [a, b] = [luminance(channels(style.color)), luminance(fill)].sort((x, y) => y - x);
+    return (a + 0.05) / (b + 0.05);
+  });
+  expect(await contrast(), 'at rest').toBeGreaterThanOrEqual(4.5);
+  await select(page).hover();
+  expect(await contrast(), 'under the pointer').toBeGreaterThanOrEqual(4.5);
+});
+
+// The view's saved sequences stay in reach while a sequence plays: the server refuses the load and the view keeps what plays.
 test('a load refused while the sequence plays changes nothing', async ({ page, request }) => {
   expect((await request.put('/api/sequence', { data: { id: 'shelf-a' } })).ok()).toBe(true);
   await control(request, 'start', 'sequence');
-  await open(page, 'perform');
+  await open(page, 'sequence');
   for (const paused of [false, true]) {
     if (paused) {
       expect((await request.post('/api/sequence/pause')).ok()).toBe(true);
       await until(request, (x) => x.sequence.paused);
     }
-    const picker = shelf(page).getByRole('combobox', { name: 'Sequence' });
-    await picker.selectOption('shelf-b');
-    await shelf(page).getByRole('button', { name: 'Select sequence', exact: true }).click();
+    await loadSaved(page, 'Shelf B');
     await expect(page.locator('.toast:not(.leaving)', { hasText: 'Stop the sequence programme before replacing it' }).first()).toBeVisible();
     const s = await state(request);
     expect([s.control.programme, s.control.playing, s.sequence.loaded?.id, s.sequence.paused], paused ? 'paused' : 'playing')
       .toEqual(['sequence', true, 'shelf-a', paused]);
-    await expect(picker).toHaveValue('shelf-a');
+    await expect(page.locator('.seq-now')).toContainText('Shelf A');
+    await expect(select(page, 'Sequence selected ✓')).toBeVisible();
   }
 });
 
-// Show v3, G4: the sequencer's pause is one-way, so Perform's Pause becomes Pause/Resume and Resume is the control's Start.
-test('a paused sequence resumes from Perform and its position moves on', async ({ page, request, baseURL }) => {
+// Show v3, G4: the sequencer's pause is one-way, so the transport's Pause becomes Pause/Resume and Resume is the control's Start.
+test('a paused sequence resumes from the Sequence view and its position moves on', async ({ page, request, baseURL }) => {
   const feed = await dmxFeed(baseURL);
   try {
     expect((await request.put('/api/sequence', { data: { id: 'shelf-a' } })).ok()).toBe(true);
     await control(request, 'start', 'sequence');
-    await open(page, 'perform');
+    await open(page, 'sequence');
     const transport = page.getByRole('region', { name: 'Transport' });
     await until(request, (x) => x.sequence.beat > 0.5, { timeout: 8000 });
     await transport.getByRole('button', { name: 'Pause timeline', exact: true }).click();
     await until(request, (x) => x.sequence.paused);
-    await expect(playButton(page, 'Stop', 'sequence', 'Shelf A'), 'Stop stays in reach while paused').toBeVisible();
+    await expect(playButton(page, 'Stop', 'sequence', 'Shelf A'), 'Stop stays in reach while paused, and says where Resume is')
+      .toHaveAttribute('title', /Resume timeline is in the Sequence view\./);
     // A pause is answered at once and holds the position at the next frame.
     let held = null;
     await expect.poll(async () => { const beat = (await state(request)).sequence.beat; const still = beat === held; held = beat; return still; }).toBe(true);
@@ -211,8 +258,8 @@ test('after a stopped sequence, Play of the selected picture renders nothing of 
     const look = await feed.settled();
     await control(request, 'stop');
     expect((await request.put('/api/sequence', { data: { id: 'shelf-a' } })).ok()).toBe(true);
-    await open(page, 'perform');
-    await shelf(page).getByRole('button', { name: 'Select sequence', exact: true }).click();
+    await open(page, 'sequence');
+    await select(page).click();
     await until(request, (x) => x.control.programme === 'sequence' && !x.control.pending);
     await playButton(page, 'Play', 'sequence', 'Shelf A').click();
     await until(request, (x) => x.sequence.playing);
@@ -220,7 +267,7 @@ test('after a stopped sequence, Play of the selected picture renders nothing of 
     expect(difference(green, look), 'the sequence draws something else than the look').toBeGreaterThanOrEqual(100);
     await playButton(page, 'Stop', 'sequence', 'Shelf A').click();
     await until(request, (x) => !x.control.playing && !x.control.pending);
-    await shelf(page).getByRole('button', { name: 'Use selected picture', exact: true }).click();
+    await usePicture(page).click();
     const left = await until(request, (x) => x.control.programme === 'look' && !x.control.pending);
     expect([left.control.playing, left.sequence.loaded?.id]).toEqual([false, 'shelf-a']);
     await playButton(page, 'Play').click();
@@ -229,4 +276,14 @@ test('after a stopped sequence, Play of the selected picture renders nothing of 
   } finally {
     feed.close();
   }
+});
+
+// Until Perform goes, it no longer carries a shelf: the control is in one place.
+test('Perform carries no sequence shelf', async ({ page, request }) => {
+  expect((await request.put('/api/sequence', { data: { id: 'shelf-a' } })).ok()).toBe(true);
+  await control(request, 'select', 'sequence');
+  await open(page, 'perform');
+  await expect(page.getByRole('region', { name: 'Transport' }), 'its transport stays for the timeline').toBeVisible();
+  await expect(shelf(page)).toHaveCount(0);
+  await expect(page.getByRole('button', { name: /Select sequence|Sequence selected|Use selected picture/ })).toHaveCount(0);
 });

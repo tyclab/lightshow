@@ -249,7 +249,7 @@ the same on every view, including while scrolling through Show:
   Identify) over a stopped programme, where its name is **Stop and clear pads**. Stop
   ends the programme and clears the pads. Otherwise it reads **▶ Play** and its name says
   what it starts: **Play selected picture**, **Play Auto show** or **Play sequence**
-  with the loaded sequence's name. A sequence is chosen on Perform, not here; a
+  with the loaded sequence's name. A sequence is chosen in the Sequence view, not here; a
   programme that cannot start (no sequence loaded, no listening live input) is
   refused with the reason.
 - **Resume** shows only while the picture is frozen, after the master (`(Resume)` above),
@@ -374,7 +374,7 @@ to effects; pad banks launch effects or patterns over the look.
 | Perform | 3 | Pads and Matrix, transport, strobe, tap, colours and the picture's colour grade |
 | Rig | 7 | **Plan & patch** (the plan, the patch and the fixture inspector), **Room** (the rendered rig in 3D: import a room and bind its lights; **4** opens it), **Profiles**, **Outputs** (Art-Net, sACN, WLED, DDP, OpenRGB, Hue and the hardware limits) |
 | Effect settings | 2 | **Effects** (the catalogue and the editor, whose own stage draws the open draft) and **Cues** (rename, overwrite or delete a saved cue; Show recalls and saves) |
-| Sequence | 6 | Create/load sequences; timeline tools and recording; lanes, clips and patterns behind Edit |
+| Sequence | 6 | Create/load sequences and select the loaded one as the programme; timeline tools and recording; lanes, clips and patterns behind Edit |
 | Music | 8 | **Live input** (device, source, room latency, its Python, and what it hears now) and **Auto show** (what the Auto show does by ear: playing, idle, or waiting for the live input, and three switches for what it changes: effects, colours and accents; **5** opens it) |
 | Settings | 9 | **Show** (an unattended show's stop, the flash limit, Hue's flash), **MIDI**, **Check** (the pre-show check, the DMX monitor and the log; **0** opens it), **System** (engine and server access) |
 
@@ -396,15 +396,15 @@ The global controls and the picture source appear once in the app header,
 including setup views; choosing a source or an effect never starts the programme
 or releases Freeze or Blackout.
 
-Perform's **Sequence shelf** chooses a sequence as the programme: pick one of the saved
-sequences (or the loaded one, saved or not) and press **Select sequence**; the header's
-Play then plays it. Selecting loads the sequence only when it is not the loaded one, so
-selecting the loaded one again neither reloads nor restarts it, and running or stopped
-stays as it was. Replacing a loaded sequence with unsaved changes asks first; while a
-sequence plays or is paused the server refuses to replace it and says so. Once a sequence
-is the programme, **Use selected picture** goes back to the selected picture (so does
-the Auto show switch, on and then off). Leaving a stopped sequence lets its held picture
-go without starting anything. **Open the sequence editor** leads to Sequence.
+The Sequence view chooses a sequence as the programme: load one there (saved or not) and
+press **Select sequence**, under the transport; the header's Play then plays it. Selecting
+loads nothing, so selecting again neither reloads nor restarts the sequence, and running
+or stopped stays as it was; while no sequence is loaded there is nothing to select.
+Replacing a loaded sequence with unsaved changes asks first; while a sequence plays or is
+paused the server refuses to replace it and says so. Once a sequence is the programme,
+**Use selected picture** goes back to the selected picture (so does the Auto show switch,
+on and then off). Leaving a stopped sequence lets its held picture go without starting
+anything. Both buttons and the line under them keep their places whatever the programme is.
 
 Hashes open a view or one of its panels directly, such as `/#perform` or `/#rig/outputs`; an
 address that names a panel wins over the one the view remembers.
@@ -1811,7 +1811,7 @@ palette take effect on Play. Select a clip to edit its timing/targets or open it
 effect settings. Apply to clip embeds that edited effect without changing its
 source preset. **Hold on live rig** launches a live voice using the clip's targets and releases on exit.
 Playlist rows move the playhead by click or keyboard without starting or stopping
-the programme. Select the sequence on Perform's shelf, then start or stop it with the header's Play. Saved patterns can be renamed, mapped to lanes or deleted.
+the programme. Select the sequence with **Select sequence**, under the transport, then start or stop it with the header's Play. Saved patterns can be renamed, mapped to lanes or deleted.
 Clips can carry a name; selected clips can be grouped, moved together by beats
 or lanes, and ungrouped. Command rows have Run now.
 
@@ -2097,7 +2097,7 @@ last displayed `version: 1`, `session` and `revision` to `POST /api/control`, pl
 `action` and optional `programme` (`look`, `auto`, `sequence`). Actions are
 `select`, `start`, `stop`, `freeze`, `resume`, `arm`, `disarm`, `blackout`, `restore`.
 `select` or `start` naming another programme while one plays switches to it in one
-step, as the Auto show switch and Perform's sequence shelf do. Naming another programme
+step, as the Auto show switch and the Sequence view's **Select sequence** do. Naming another programme
 while nothing plays starts nothing and lets a stopped sequence's held picture go.
 `control.layers` is true while a voice (pad), a held energy effect or Identify is on:
 the layers Stop clears besides the programme.
