@@ -180,11 +180,14 @@ wells sit between the search and the list. **E** on any view opens Show with the
 except while typing in a field, under a dialog or while the box offers nothing to choose. A cue row under the stage recalls a saved
 cue as the Cues card does (the current Background stays) or saves the look on stage as a new
 cue under a name. The right column holds **Palettes** (the selected palette named over a
-searchable list, two columns where they stay readable), **Edit colours**, one button that folds
+searchable list, two columns where they stay readable; the palette picked there is the show's:
+every effect plays it, through each change of effect and each look of the auto show, until another
+is picked or the list's first row, **Each effect's own colours**, takes it off; a colour changed
+on the wheel makes the colours in play the show's palette too), **Edit colours**, one button that folds
 the colour wheel and the colour order together (folded until it is opened; this browser
 remembers it; opened, it lengthens the page by its own height: the palettes keep theirs,
 Background moves down and the effects list takes the added height), and Background. An effect with a palette per band (a Disco) keeps its Bands card
-there. Show scales with the window: once the view is 68.75em wide (962.5 CSS px in the
+there, with **Play the bands** while the show's palette plays over them. Show scales with the window: once the view is 68.75em wide (962.5 CSS px in the
 app's 14px font) it has two columns as tall as the window; of the height the floors leave, the
 stage takes one part and the effects list two, and the palette list what the right column leaves.
 The floors: the stage at least 15rem and a third of its own width, each list four rows of tiles;
@@ -1572,7 +1575,7 @@ Editing a built-in saves a copy; user presets are editable and deletable.
 
 Base looks, effects and the global override use one palette model and one editor.
 The palette strip in Perform selects its destination: **Main effect** edits the selected look;
-**Global override** replaces palettes across the stage. Effects with their own palettes receive
+**Global override** replaces palettes across the stage, and is the palette Show's list picks. Effects with their own palettes receive
 a temporary colour edit; their saved preset, pads and sequence clips remain unchanged.
 **Colour distribution** chooses the first colour, colours across the effect, or colours
 over time where the effect supports it. **Reset effect colours** restores the preset.

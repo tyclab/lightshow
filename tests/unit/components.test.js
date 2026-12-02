@@ -540,6 +540,14 @@ test('Show keeps effect selection, Background and Bands; a Disco shows its bands
   assert.match(palettes, /aria-label="Colour distribution"/);
   assert.doesNotMatch(palettes, /Bass band|Fast Pulse/);
   assert.doesNotMatch(card + palettes, /band-mode|band-for|for Ambient|for Scatter Strobe/, 'neither card names the effect');
+  // The operator, 2026-12-01: a palette picked on Show stays "for every effect and for Auto show" ("1", stay for all).
+  assert.match(palettes, /aria-pressed="true" data-palette="own"><span>Each effect’s own colours</, 'no palette of the show: the first row is the one in play');
+  assert.match(palettes, /show-palette-name">Each effect’s own colours</);
+  givenLibrary({ pattern: 'v2.scatterStrobe', paletteOverride: ['#0029FF', '#FF0100'], overridePalette: { colours: ['#0029FF', '#FF0100'] } });
+  const picked = /<section class="card bands show-palettes" aria-label="Palettes"[^>]*>(.*?)<\/section>/s.exec(ui.html(ui.h(ui.Show)))[1];
+  assert.match(picked, /aria-pressed="false" data-palette="own"/, 'the show has a palette: the first row gives the colours back');
+  assert.doesNotMatch(picked, /show-palette-name">Each effect’s own colours</);
+  assert.doesNotMatch(picked, /global palette override|Perform/, 'the card is where the palette is picked: nothing sends the host elsewhere');
 });
 
 test('one button on Show folds the wheel and the colour order: folded first, remembered under its own key, deaf to the old one', () => {
