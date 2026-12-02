@@ -154,8 +154,8 @@ for (const [title, label, roomFor, walls, emission] of ROOMS) test(title, async 
     });
     await page.goto('/?performance=1#stage');
     await page.locator('.offline-veil').waitFor({ state: 'detached' });
-    // The room is on the stage once its own control is, and drawn a few frames later.
-    await expect(page.getByRole('button', { name: 'Cutaway walls' })).toBeVisible();
+    // The room is on the stage once its own viewpoint is, and drawn a few frames later.
+    await expect(page.getByRole('button', { name: 'Eye level', exact: true })).toBeVisible();
     const drawn = async (frames) => expect.poll(async () => (await snapshot()).counts['scene.draws'] || 0, { timeout: 15_000 }).toBeGreaterThan(frames);
     await startWindow();
     await drawn(8);

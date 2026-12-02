@@ -456,7 +456,7 @@ function beamLight(light, emission, floor = false, room = null, direction = null
   const hit = surfaceHit(from, aim, room?.bounds ?? null, room?.blockers ?? []);
   const length = hit ? hit.length : MAX_BEAM;
   const end = { x: from.x + aim.x * length, y: from.y + aim.y * length, z: from.z + aim.z * length };
-  const angle = (emission.beamAngle ?? 22) * Math.PI / 180, radius = Math.tan(angle / 2) * length;
+  const angle = (emission.beamAngle ?? null) === null ? 2 * BEAM_HALF_ANGLE : emission.beamAngle * Math.PI / 180, radius = Math.tan(angle / 2) * length;
   let pool = null;
   if (hit?.normal && length > 0) {
     // A lamp of known lumen lights its pool by what lands at its centre; a par of unknown lumen as it was drawn before.
@@ -737,6 +737,9 @@ export function landingRGB(light, frame, out, scratch, gains = null) {
   else lightRGB(frame[light.unit], out, 0, gains ? gains[light.unit] : 1);
   if (light.tint) { out[0] *= light.tint[0]; out[1] *= light.tint[1]; out[2] *= light.tint[2]; }
 }
+
+// How high Cutaway leaves a wall standing, in metres: a wall no higher is drawn whole either way.
+export const CUTAWAY_H = 0.9;
 
 export const STAGE_FOV = 48;
 /** The cameras on a room box, a model's bounds or the box of the rooms the stage draws: each view holds every corner of it. */

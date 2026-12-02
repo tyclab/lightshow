@@ -255,6 +255,33 @@ test('a home is stored whole and drawn where the rig stands: the panel names the
   await expect(panel).not.toContainText('The stage draws where the rig stands');
 });
 
+test('Cutaway walls is offered only where the stage draws a wall it would cut', async ({ page, request }) => {
+  const [first] = (await state(request)).fixtures;
+  const cutaway = page.getByRole('button', { name: 'Cutaway walls', exact: true });
+  const summary = page.locator('.stage-room-panel > summary');
+  const reload = async (model) => {
+    await replace(request, model);
+    await page.getByRole('button', { name: 'Reload room', exact: true }).click();
+    await expect(summary).toHaveText(`Room · ${model.name}`);
+  };
+  await replace(request, { ...room, name: 'No wall', objects: [] });
+  await showPanel(page);
+  // The room is on the stage: its own viewpoint is offered.
+  await expect(page.getByRole('button', { name: 'Eye level', exact: true })).toBeVisible();
+  await expect(cutaway).toHaveCount(0);
+  await reload({ ...room, name: 'High wall' });
+  await expect(cutaway).toBeVisible();
+  await reload({ ...room, name: 'Low wall', objects: [{ ...room.objects[0], position: { ...room.objects[0].position, y: 0.25 }, size: { ...room.objects[0].size, y: 0.5 } }] });
+  await expect(cutaway).toHaveCount(0);
+  // A home whose one wall bounds the room the rig does not stand in: stored, and not drawn.
+  const far = { id: 'far', kind: 'box', role: 'wall', position: { x: -3.95, y: 1.25, z: 0 }, size: { x: 0.1, y: 2.5, z: 3.8 } };
+  await reload({ ...HOME, name: 'Wall next door', objects: [far], bindings: [lamp('lamp', first.id, 2)] });
+  await expect(page.locator('.stage-room-panel')).toContainText('The stage draws where the rig stands: Right room.');
+  await expect(cutaway).toHaveCount(0);
+  await reload({ ...HOME, name: 'Wall here', objects: [far], bindings: [lamp('lamp', first.id, -2)] });
+  await expect(cutaway).toBeVisible();
+});
+
 test('a room the rig does not stand in is not in the picture: a home draws as its lit room alone, and with the other room once a light stands in it', async ({ page, request }) => {
   const [first, second] = (await state(request)).fixtures;
   const summary = page.locator('.stage-room-panel > summary');

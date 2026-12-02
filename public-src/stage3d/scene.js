@@ -3,7 +3,7 @@ import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { roomObjectGeometry } from './room-geometry.js';
 import { paintFloors } from './floor-pattern.js';
-import { meanLightRGB, landingRGB, onCeiling, roomViews, STAGE_FOV, E_FILL, E_WHITE, PAR_LEVEL, FLOOR_COLOUR, GROUND_COLOUR, OBJECT_COLOUR } from './world.js';
+import { meanLightRGB, landingRGB, onCeiling, roomViews, STAGE_FOV, CUTAWAY_H, E_FILL, E_WHITE, PAR_LEVEL, FLOOR_COLOUR, GROUND_COLOUR, OBJECT_COLOUR } from './world.js';
 
 /**
  * The 3D stage: the rig in a dark, hazy room, drawn with three.js.
@@ -28,9 +28,9 @@ import { meanLightRGB, landingRGB, onCeiling, roomViews, STAGE_FOV, E_FILL, E_WH
  * Loaded on its own (three.js is most of it), the first time a stage
  * opens. `createStageScene` throws when the browser has no WebGL.
  *
- * It imports nothing of the app's: the room's size and the colour of a light
- * (world.js) are handed in, so this chunk shares no code with the page's and
- * the page loads, and opens offline, without it.
+ * The generic venue's size and the colour of a light are handed in by the view.
+ * The stage's world (world.js) is a chunk this one shares with the page;
+ * three.js lies in this chunk alone, so the page loads without it.
  */
 
 // The output pass brings a pixel past white back by its largest channel, so it keeps its hue and saturation.
@@ -411,7 +411,7 @@ export function createStageScene(canvas, { haze = 0.6, room, lightRGB }) {
     invalidate();
     cutaway = value;
     for (const { mesh, model } of roomWalls) {
-      const height = value ? Math.min(0.9, model.size.y) : model.size.y;
+      const height = value ? Math.min(CUTAWAY_H, model.size.y) : model.size.y;
       mesh.scale.y = height / model.size.y;
       mesh.position.y = model.position.y - (model.size.y - height) / 2;
     }
@@ -949,7 +949,7 @@ export function createStageScene(canvas, { haze = 0.6, room, lightRGB }) {
     setRig, setLights, setHaze, setRoom, setCutaway, setPicture, view, nudge, focusAt, resize, render, dispose,
     /** The browser took the context away: this scene draws nothing more. */
     lost: () => renderer.getContext().isContextLost(),
-    /** What is drawn, for tests and the page's description. */
+    /** What is drawn, for tests. */
     info: () => ({ units, pars: parts ? parts.pars.length : 0, bulbs: parts ? parts.bulbs.length : 0, cells: parts ? parts.cells.length : 0,
       pools: parts ? parts.pools.reduce((sum, mesh) => sum + mesh.count, 0) : 0 }),
   };

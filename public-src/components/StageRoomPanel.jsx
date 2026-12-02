@@ -142,7 +142,7 @@ export function StageRoomPanel({ snapshot, drawn = snapshot.room, coverage, fixt
   const invalidSource = draft && bindingSources(draft).some((source) => !fixtures.some((fixture) => fixture.id === source.fixtureId) || !(Number(source.weight) > 0));
   return <details class="stage-room-panel">
     <summary>Room · {room?.name || (revision === null ? 'Loading…' : 'Generic venue')}</summary>
-    <p class="setting-help">Room imports change this preview only. Fixture patch positions and physical output stay unchanged.</p>
+    <p class="setting-help">A room changes this preview and where the effects mapped Through room find each light. Fixture patch positions, every other effect and arming stay unchanged.</p>
     {room && <p class="stage-room-status">
       {room.bounds.width.toFixed(2)} × {room.bounds.depth.toFixed(2)} × {room.bounds.height.toFixed(2)} m
       {' · '}{room.source?.name || 'Imported room'}{room.source?.revision ? ` · revision ${room.source.revision}` : ''}
@@ -173,7 +173,7 @@ export function StageRoomPanel({ snapshot, drawn = snapshot.room, coverage, fixt
       </details>}
       {coverage.shared.length > 0 && <details class="stage-room-topology">
         <summary>{coverage.shared.length} shared output channels</summary>
-        <p class="setting-help">These positions share output channels, so their colours cannot be controlled independently. Room bindings change only the preview.</p>
+        <p class="setting-help">These positions share output channels, so their colours cannot be controlled independently.</p>
         <ul class="stage-room-unplaced">{coverage.shared.map((output) => <li key={`${output.fixtureId}:${output.unit}`}>
           {fixtures.find((fixture) => fixture.id === output.fixtureId)?.label || output.fixtureId}, cell {output.unit}: {output.bindings.join(' + ')}
         </li>)}</ul>

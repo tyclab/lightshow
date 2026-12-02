@@ -6,7 +6,7 @@ import { rigLights, stageMode } from '../utils.js';
 import { pictureUnmetSig } from '../picture-source.js';
 import { useDmxFeed } from '../use-dmx.js';
 import { useUnitSpace } from '../unit-space.js';
-import { hasBeams, lightRGB, STAGE_W, STAGE_D, TRUSS_H } from '../stage3d/world.js';
+import { hasBeams, lightRGB, CUTAWAY_H, STAGE_W, STAGE_D, TRUSS_H } from '../stage3d/world.js';
 import { Audition } from './Audition.jsx';
 import { StagePreview } from './StagePreview.jsx';
 import { PreviewPaused, StageTag } from './PreviewPaused.jsx';
@@ -85,6 +85,8 @@ export function StageView({ compact = false, draft = null } = {}) {
 
   // `room` is the model as stored; `drawn` what the stage draws of it, the rooms the rig stands in (kept-rig.js).
   const { rig, placed, drawn } = keptRig(fixtures, profiles, room);
+  // Cutaway is offered where it changes the picture: the stage draws a wall higher than it leaves one standing.
+  const cuttable = !!drawn && drawn.objects.some((object) => object.role === 'wall' && object.size.y > CUTAWAY_H);
   const supply = supplyOf(rig, models);
   // The effects sample the stored room, as the engine does, whatever the stage draws of it.
   const space = useUnitSpace(rig, [rig], room);
@@ -308,7 +310,7 @@ export function StageView({ compact = false, draft = null } = {}) {
               onClick={() => setView(v.id)}>{v.label}</button>
           ))}
         </div>
-        {room && <button type="button" class={`btn sm ${cutaway ? 'active' : ''}`} aria-pressed={cutaway} onClick={() => setCutaway(!cutaway)}>Cutaway walls</button>}
+        {cuttable && <button type="button" class={`btn sm ${cutaway ? 'active' : ''}`} aria-pressed={cutaway} onClick={() => setCutaway(!cutaway)}>Cutaway walls</button>}
         {hasBeams(placed) && <label class="stage3d-haze">
           <span>Haze</span>
           <input type="range" min="0" max="100" value={haze} aria-valuetext={`${haze} percent`}
