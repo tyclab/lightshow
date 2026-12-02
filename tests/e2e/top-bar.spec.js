@@ -363,6 +363,26 @@ test('armed is unmistakable on the Arm button itself', async ({ page, request })
   await until(request, (s) => s.armed === false);
 });
 
+// 2026-12-01, "why does the layout jitter?": 100% was wider than the value's box, so the box followed its value,
+// and on a tablet the slider beside it did too.
+test('the master value keeps one box, and the slider its width, from 0% to 100%', async ({ page, request }) => {
+  for (const [width, height] of [[1915, 1367], [1024, 768], [768, 1024]]) {
+    await page.setViewportSize({ width, height });
+    await open(page, 'show');
+    const value = page.locator('.global-master-value');
+    const parts = { value, slider: page.getByRole('slider', { name: 'Master dimmer' }), master: page.locator('.global-master') };
+    const read = async (masterDimmer, text) => {
+      await set(request, { masterDimmer });
+      await expect(value).toHaveText(text);
+      const at = {};
+      for (const [name, locator] of Object.entries(parts)) at[name] = await box(locator);
+      return at;
+    };
+    const full = await read(255, '100%');
+    for (const [dim, text] of [[128, '50%'], [23, '9%'], [0, '0%']]) expect(await read(dim, text), `${width}px, at ${text}`).toEqual(full);
+  }
+});
+
 test('a refused control shows one toast with Refresh, and the next applied revision takes it away', async ({ page, request }) => {
   await control(request, 'freeze');
   await open(page, 'effects');

@@ -469,6 +469,45 @@ test('G7: a playing Auto show marks the Setup button and the Music entry, and Mu
   }
 });
 
+// 2026-12-01, "why does the layout jitter?": the running dot took room between the label and the caret, so the tab
+// grew and its caret moved whenever Auto show started or stopped.
+for (const [width, height, view] of [[1280, 900, 'effects'], [390, 844, 'show']]) {
+  test(`at ${width}px on ${view} the Setup tab keeps its width and its caret whether Auto show runs or not`, async ({ page, request }) => {
+    const box = (locator) => locator.evaluate((e) => { const r = e.getBoundingClientRect(); return { x: r.x, y: r.y, w: r.width, h: r.height }; });
+    await page.setViewportSize({ width, height });
+    await listenLive(request);
+    await open(page, view);
+    const setup = page.getByRole('navigation', { name: 'Views' }).getByRole('button', { name: /^Setup/ });
+    const dot = setup.locator('.mode-tab-dot');
+    const parts = { tab: setup, label: setup.locator('.mode-tab-label'), caret: setup.locator('.mode-setup-caret') };
+    const read = async () => {
+      const at = {};
+      for (const [name, locator] of Object.entries(parts)) at[name] = await box(locator);
+      return at;
+    };
+    await expect(dot).toHaveCount(0);
+    const off = await read();
+    await control(request, 'start', 'auto');
+    try {
+      await expect(dot).toBeVisible();
+      expect(await read(), 'Auto show running').toEqual(off);
+      const mark = await box(dot);
+      expect(mark.x, 'the dot inside the tab').toBeGreaterThanOrEqual(off.tab.x);
+      expect(mark.x + mark.w).toBeLessThanOrEqual(off.tab.x + off.tab.w);
+      expect(mark.y).toBeGreaterThanOrEqual(off.tab.y);
+      expect(mark.y + mark.h).toBeLessThanOrEqual(off.tab.y + off.tab.h);
+      for (const name of ['label', 'caret']) {
+        const text = off[name];
+        const apart = mark.x >= text.x + text.w || mark.x + mark.w <= text.x || mark.y >= text.y + text.h || mark.y + mark.h <= text.y;
+        expect(apart, `the dot clear of the ${name}`).toBe(true);
+      }
+    } finally {
+      await control(request, 'stop');
+      await stopListening(request);
+    }
+  });
+}
+
 test('the Auto show panel has a switch for effects, colours and accents: on by default, saved when switched and kept over a reload', async ({ page, request }) => {
   const stored = async () => (await (await request.get('/api/settings')).json()).settings.autoShow;
   try {

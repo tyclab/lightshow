@@ -42,7 +42,8 @@ function SyncHealth() {
   const listening = !!(s.live && s.live.listening);
   const chips = [
     { id: 'server', label: 'Server', value: connected ? 'online' : 'offline', state: connected ? 'ok' : 'off' },
-    { id: 'clock', label: 'Clock', value: `${clock.label} · ${formatBpm(s.bpm)} BPM`, state: clock.locked ? 'ok' : 'none', title: clock.title },
+    { id: 'clock', label: 'Clock', state: clock.locked ? 'ok' : 'none', title: clock.title,
+      value: <>{clock.label} · <span class="perform-chip-tempo" data-widest="888.8 BPM"><span>{formatBpm(s.bpm)} BPM</span></span></> },
     { id: 'live', label: 'Live input', value: listening ? 'listening' : s.live ? 'not listening' : 'off', state: listening ? 'ok' : 'off' },
   ];
   return (
