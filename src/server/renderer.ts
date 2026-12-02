@@ -1123,6 +1123,7 @@ function createRenderer({ profileOf, profilesRevision = () => 0, now = performan
       const painted = art && !pixel ? art : null;
       const dark = !pixel && !painted && (ownsRoom || !!ownsFixtures?.includes(fix.id));
       const hueGraded = !!painted && !!input.pictureGrade?.enabled && hueLamp(fix);
+      const pixelGraded = !!pixel && !!input.pictureGrade?.enabled;
       let first: EnergyLook | null = sync;
       let clip = !!pixel || !!painted || dark;
       for (let u = start; u < start + count; u++) {
@@ -1137,6 +1138,8 @@ function createRenderer({ profileOf, profilesRevision = () => 0, now = performan
           const at = (point.y * pixel.width + point.x) * 3;
           const d = pixel.data, rb = d[at], gb = d[at + 1], bb = d[at + 2], gain = gains[Math.max(rb, gb, bb)];
           colour = { r: levels[rb] * gain, g: levels[gb] * gain, b: levels[bb] * gain, w: 0, a: 0, uv: 0 };
+          // A panel's picture takes the grade as the room's does (a panel is no Hue lamp, so never the Hue ceiling).
+          if (pixelGraded) [colour.r, colour.g, colour.b] = gradeColour(colour.r, colour.g, colour.b, input.pictureGrade);
           pixelOwners[u] = `pixel:${pixel.leaseId}`;
         } else if (painted && !top && !overridden) {
           const d = painted.data, rb = d[u * 3], gb = d[u * 3 + 1], bb = d[u * 3 + 2], gain = gains[Math.max(rb, gb, bb)];

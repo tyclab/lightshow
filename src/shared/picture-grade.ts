@@ -34,7 +34,7 @@ export function pictureLift(decode: boolean, blackPoint: number): PictureLift {
   return { decode, blackPoint, levels, gains };
 }
 
-// An optional taste grade on the room picture, after the lift and before the masters; off by default.
+// An optional taste grade on the picture, its room units and a panel's pixels alike, after the lift and before the masters; off by default.
 export interface PictureGrade {
   enabled: boolean;
   /** Fraction of the white component (the smallest channel) taken out. */

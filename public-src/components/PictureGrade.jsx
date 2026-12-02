@@ -6,7 +6,7 @@ import { PICTURE_BLACK_POINT_DEFAULT, PICTURE_GRADE_DEFAULTS } from '../../src/s
 const SLIDERS = [
   ['whiteLimit', 'White limit', 0, 100, 'How much of the white is taken out: pale areas turn to their colour, white only dims.'],
   ['saturation', 'Saturation', 0, 200, 'How strongly the remaining colour shows; 100 % keeps it.'],
-  ['ceiling', 'Ceiling', 10, 100, 'The brightest a lamp gets from the picture, before the master and its trim.'],
+  ['ceiling', 'Ceiling', 10, 100, 'The brightest a lamp or a panel pixel gets from the picture, before the master and its trim.'],
   ['hueCeiling', 'Hue ceiling', 10, 100, 'The same for Hue lamps, which wash colours out with their own white LEDs when bright.'],
 ];
 const BLACK_POINT_PCT = Math.round(PICTURE_BLACK_POINT_DEFAULT * 100);
@@ -31,7 +31,7 @@ function LevelSlider({ id, label, min, max, hint, value, disabled, onSave, marks
   );
 }
 
-/** The room picture's lift and colour grade, live while the visualizer paints the room; stored under picture. */
+/** The picture's lift and colour grade, for the room's lamps and a panel's pixels alike, live while the visualizer paints; stored under picture. */
 export function PictureGrade() {
   const s = pick(['picture']);
   if (s.picture?.source !== 'visualizer') return null;
