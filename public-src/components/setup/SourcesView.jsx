@@ -12,7 +12,7 @@ import { PANELS } from '../../views.js';
  * Music (the view's id and address stay `sources`): how the show hears it, and what the auto show makes of it.
  *
  *   live  the live input the auto show and the pattern clock follow: its settings, and what it hears now
- *   auto  the auto show's status (the former Auto Show view; #auto and 5 open it)
+ *   auto  the auto show's status and the switches for what it changes (the former Auto Show view; #auto and 5 open it)
  */
 const TABS = PANELS.sources;
 

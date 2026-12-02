@@ -11,13 +11,14 @@ import { SPATIAL_AUTO_PATTERNS } from '../../src/show/look.ts';
 import { setupIntegrations } from '../../src/server/integrations.ts';
 import { state } from '../../src/server/state.ts';
 import { applyPatch } from '../../src/server/patch.ts';
+import { settings } from '../../src/server/settings.ts';
 
 // The integrations a test builds, their timers stopped after it.
 const built = [];
 const remember = (integrations) => { built.push(integrations); return integrations; };
 test.afterEach(() => { for (const integrations of built.splice(0)) integrations.stopTimers(); });
 
-function director({ refuse = () => null } = {}) {
+function director({ refuse = () => null, patterns = PATTERNS, changes = null } = {}) {
   const patches = [];
   const timers = [];
   let now = 0;
@@ -27,7 +28,9 @@ function director({ refuse = () => null } = {}) {
       if (err) throw err;
       patches.push(p);
     },
-    patterns: PATTERNS,
+    patterns,
+    // The switches as the test holds them: it may flip one while the director plays.
+    ...(changes ? { changes: () => changes } : {}),
     now: () => now,
     setTimer: (fn, ms) => { const t = { fn, at: now + ms }; timers.push(t); return t; },
     clearTimer: (t) => { const i = timers.indexOf(t); if (i >= 0) timers.splice(i, 1); },
@@ -233,6 +236,126 @@ test('the director reports holding until its next look', () => {
   assert.strictEqual(holding(), false, 'and a new start holds nothing');
 });
 
+// ── What it may change ───────────────────────────────────────────────────────
+
+const WITH_SPATIAL = [...PATTERNS, ...SPATIAL_AUTO_PATTERNS];
+const ON = { effects: true, colours: true, accents: true };
+const EFFECT_KEYS = ['pattern', 'pixelPattern', 'panelPattern', 'pixelMap', 'pixelSpan', 'pixelFrom', 'split'];
+const COLOUR_KEYS = ['colorA', 'colorB', 'colorC', 'colorD'];
+const ACCENT_KEYS = ['energyOverride', 'beatDivision'];
+const setting = (patches, keys) => patches.filter((p) => keys.some((k) => k in p));
+
+/** Every way the director changes a rig that is not silent: a start, section changes, a build, a drop, a spike and a rotation. */
+function playThrough(t) {
+  t.hear({ seconds: 3 });
+  t.d.start();
+  t.event('TRANSITION', { to: 'high' });
+  t.event('BUILDUP');
+  t.event('DROP');
+  t.run(5000);
+  t.event('ENERGY_SPIKE');
+  t.run(200);
+  for (let i = 0; i < 16; i++) t.event('BAR');
+  t.event('TRANSITION', { to: 'low' });
+  return t;
+}
+
+test('with every switch on it plays as it does without them: effects, colours and accents', () => {
+  const t = playThrough(director({ patterns: WITH_SPATIAL, changes: { ...ON } }));
+  assert.deepStrictEqual(t.patches, playThrough(director({ patterns: WITH_SPATIAL })).patches);
+  assert.strictEqual(setting(t.patches, ['pattern']).length, 6, 'five looks and the wall of the build');
+  assert.strictEqual(setting(t.patches, COLOUR_KEYS).length, 6);
+  assert.ok(t.patches.some((p) => p.pattern === 'v2.risingWall' && p.beatDivision === 2), 'the build plays the wall at double pace');
+  assert.strictEqual(t.patches.filter((p) => ENERGY_EFFECT_IDS.includes(p.energyOverride)).length, 2, 'the drop and the spike');
+});
+
+test('with Effects off no look, build or drop sets an effect', () => {
+  const t = playThrough(director({ patterns: WITH_SPATIAL, changes: { ...ON, effects: false } }));
+  assert.deepStrictEqual(setting(t.patches, EFFECT_KEYS), []);
+  assert.strictEqual(t.d.status().pattern, null);
+  assert.strictEqual(setting(t.patches, COLOUR_KEYS).length, 5, 'every look still turns the colours');
+  assert.ok(t.patches.some((p) => p.fadeMs > 0 && 'colorA' in p), 'and fades them where a look fades');
+  assert.deepStrictEqual(t.patches.filter((p) => p.beatDivision === 2), [{ beatDivision: 2 }], 'the build still doubles the pace');
+  assert.strictEqual(t.patches.filter((p) => ENERGY_EFFECT_IDS.includes(p.energyOverride)).length, 2);
+});
+
+test('with Colours off no look or build sets a colour', () => {
+  const t = playThrough(director({ patterns: WITH_SPATIAL, changes: { ...ON, colours: false } }));
+  assert.deepStrictEqual(setting(t.patches, COLOUR_KEYS), []);
+  assert.strictEqual(setting(t.patches, ['pattern']).length, 6, 'the effects still change');
+  assert.ok(t.patches.some((p) => p.pattern === 'v2.risingWall' && p.beatDivision === 2));
+  assert.strictEqual(t.patches.filter((p) => ENERGY_EFFECT_IDS.includes(p.energyOverride)).length, 2);
+});
+
+test('with Accents off no drop or spike bursts and no build doubles the pace', () => {
+  const t = playThrough(director({ patterns: WITH_SPATIAL, changes: { ...ON, accents: false } }));
+  assert.deepStrictEqual(setting(t.patches, ACCENT_KEYS), [], 'no burst, and the pace is left alone');
+  assert.strictEqual(setting(t.patches, ['pattern']).length, 6, 'the drop still starts a look, and the build its wall');
+  assert.ok(t.patches.some((p) => p.pattern === 'v2.risingWall'));
+  assert.strictEqual(setting(t.patches, COLOUR_KEYS).length, 6);
+  t.event('SILENCE');
+  assert.deepStrictEqual(t.last(), { energyOverride: 'kill' }, 'silence is still dark');
+  t.hear({ energy: 0.3, seconds: 0.1 });
+  t.d.stop();
+  assert.deepStrictEqual(t.last(), { energyOverride: null });
+});
+
+test('with Effects and Colours off a look changes nothing, and the status names no pattern', () => {
+  const t = playThrough(director({ patterns: WITH_SPATIAL, changes: { effects: false, colours: false, accents: false } }));
+  assert.deepStrictEqual(t.patches, [], 'no pattern, no colour, no pace and no fade of the picture that plays');
+  assert.deepStrictEqual(t.d.status(), { active: true, pattern: null, silent: false, holding: false });
+
+  // The accents alone: the pace of a build and the bursts, and nothing else.
+  const accents = playThrough(director({ patterns: WITH_SPATIAL, changes: { effects: false, colours: false, accents: true } }));
+  assert.deepStrictEqual(setting(accents.patches, [...EFFECT_KEYS, ...COLOUR_KEYS, 'fadeMs']), []);
+  assert.strictEqual(accents.d.status().pattern, null);
+  assert.ok(accents.patches.some((p) => p.beatDivision === 2));
+});
+
+test('a switch changed while it plays applies from the next look or event and undoes nothing', () => {
+  const changes = { ...ON };
+  const t = director({ changes });
+  t.hear({ seconds: 3 });
+  t.d.start();
+  t.event('BUILDUP');
+  assert.deepStrictEqual(t.last(), { beatDivision: 2 });
+  Object.assign(changes, { effects: false, colours: false, accents: false });
+  assert.strictEqual(t.patches.length, 2, 'the look and the doubled pace stay on the rig');
+  t.event('TRANSITION', { to: 'low' });
+  assert.deepStrictEqual(t.last(), { beatDivision: 1 }, 'the next look ends the build the director doubled, and sets nothing else');
+  t.event('TRANSITION', { to: 'high' });
+  t.event('DROP');
+  assert.strictEqual(t.patches.length, 3);
+  changes.colours = true;
+  t.event('TRANSITION', { to: 'high' });
+  assert.deepStrictEqual(Object.keys(t.last()), COLOUR_KEYS, 'switched on again, the next look turns the colours');
+
+  // A build plays its wall over the look as the director set it: less what a switch has taken from it since.
+  const built = { ...ON };
+  const wall = director({ patterns: WITH_SPATIAL, changes: built });
+  wall.hear({ seconds: 3 });
+  wall.d.start();
+  Object.assign(built, { colours: false, accents: false });
+  wall.event('BUILDUP');
+  assert.strictEqual(wall.last().pattern, 'v2.risingWall');
+  assert.deepStrictEqual(Object.keys(wall.last()).filter((k) => [...COLOUR_KEYS, ...ACCENT_KEYS].includes(k)), [], 'the wall brings back no colour and no pace');
+});
+
+// Amber is preset 1: its amber die makes it mostly bright light on a rig, a yellow among the saturated colours.
+test('the wheel has no Amber, and the four colours of a look differ wherever it stands', () => {
+  const t = director();
+  t.hear({ seconds: 3 });
+  t.d.start();
+  for (let i = 0; i < 64; i++) t.event('TRANSITION', { to: 'high' });
+  const looks = t.patches.map((p) => COLOUR_KEYS.map((k) => p[k]));
+  assert.deepStrictEqual([...new Set(looks.map(([a]) => a))].sort(), [0, 2, 3, 4, 5, 6, 7, 8], 'every place of the wheel led a look');
+  for (const colours of looks) {
+    assert.ok(!colours.includes(1), `no Amber: ${colours}`);
+    assert.ok(colours.every((c) => c >= 0 && c <= 8), `from the saturated presets: ${colours}`);
+    assert.strictEqual(new Set(colours).size, 4, `four colours: ${colours}`);
+  }
+});
+
 // ── When it plays ────────────────────────────────────────────────────────────
 
 function rig({ listening = true } = {}) {
@@ -279,4 +402,24 @@ test('a look set by hand while it plays is held, and its own looks are not', () 
   for (let i = 0; i < 8; i++) r.handlers.event(TRANSITION);
   assert.strictEqual(state.pattern, 'chase', 'the hand\'s look stays');
   r.integrations.stopAutoShow();
+});
+
+test('the Auto show switches of the settings reach the playing director at its next look', () => {
+  const values = settings._values;
+  const r = rig();
+  r.integrations.startAutoShow();
+  try {
+    settings._values = { ...values, autoShow: { effects: false, colours: false, accents: true } };
+    state.pattern = 'operator-choice';
+    state.colorA = 1;
+    for (let i = 0; i < 8; i++) r.handlers.event(TRANSITION);
+    assert.deepStrictEqual([state.pattern, state.colorA], ['operator-choice', 1], 'switched off while it plays: its looks leave both');
+    settings._values = { ...values, autoShow: { effects: true, colours: true, accents: true } };
+    r.handlers.event(TRANSITION);
+    assert.ok(patternIds.has(state.pattern), `switched on again, the next look sets its effect: ${state.pattern}`);
+    assert.notStrictEqual(state.colorA, 1, 'and its colours');
+  } finally {
+    settings._values = values;
+    r.integrations.stopAutoShow();
+  }
 });
