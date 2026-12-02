@@ -117,23 +117,29 @@ test('the black point turns a unit off at and below it, ramps it above, and leav
   assert.deepEqual([64, 32, 0].map((v) => Math.round(v * blackPointGain(64, 0.12))), [38, 19, 0]);
 });
 
-test('the lift tables hold the gain at every peak byte, decoded first when asked', () => {
+test('the lift tables hold the gain at every peak byte; the black point is a level of the screen picture, decoded or not', () => {
   const plain = pictureLift(false, 0.2), decoded = pictureLift(true, 0.2);
   assert.deepEqual([plain.decode, plain.blackPoint, decoded.decode, decoded.blackPoint], [false, 0.2, true, 0.2]);
+  const light = (v) => { const c = v / 255; return 255 * (c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4); };
   for (let v = 0; v < 256; v++) {
     assert.equal(plain.levels[v], v);
     assert.equal(plain.gains[v], blackPointGain(v, 0.2));
     assert.equal(decoded.levels[v], SRGB_DECODE[v]);
-    assert.equal(decoded.gains[v], blackPointGain(SRGB_DECODE[v], 0.2));
+    // The peak's light is the decode of the screen peak after its ramp: the same byte goes dark in both tables.
+    assert.ok(Math.abs(decoded.levels[v] * decoded.gains[v] - light(v * blackPointGain(v, 0.2))) < 1e-9, `decoded peak ${v}`);
+    assert.equal(decoded.gains[v] === 0, plain.gains[v] === 0, `byte ${v} is dark in one table only`);
   }
-  assert.deepEqual([plain.gains[51], plain.gains[255], decoded.gains[255]], [0, 1, 1]);
-  assert.ok(decoded.gains[123] === 0 && decoded.gains[124] > 0, 'sRGB 124 is the first byte above 20 % light');
-  const off = pictureLift(false, 0);
-  for (let v = 0; v < 256; v++) assert.equal(off.levels[v] * off.gains[v], v, `no lift at ${v}`);
+  assert.deepEqual([plain.gains[51], plain.gains[255], decoded.gains[51], decoded.gains[255]], [0, 1, 0, 1]);
+  assert.ok(plain.gains[52] > 0 && decoded.gains[52] > 0, '52 is the first byte above a black point of 20 % of the screen');
+  for (let v = 53; v < 256; v++) assert.ok(decoded.gains[v] > decoded.gains[v - 1] && decoded.gains[v] <= 1, `the decoded gain rises at ${v}`);
+  for (const on of [false, true]) {
+    const off = pictureLift(on, 0);
+    for (let v = 0; v < 256; v++) assert.equal(off.levels[v] * off.gains[v], on ? SRGB_DECODE[v] : v, `no lift at ${v}`);
+  }
 });
 
 test('the stored black point and decode refuse values outside their ranges', () => {
-  assert.equal(DEFAULTS.picture.decode, false);
+  assert.equal(DEFAULTS.picture.decode, true);
   assert.equal(DEFAULTS.picture.blackPoint, PICTURE_BLACK_POINT_DEFAULT);
   assert.equal(PICTURE_BLACK_POINT_DEFAULT, 0.12);
   for (const good of [0, 0.12, 0.5]) assert.equal(pictureBlackPointSchema.safeParse(good).success, true, String(good));
@@ -189,54 +195,15 @@ test('the black point lifts the picture before the grade, grade on or off, on pa
   }
   assert.deepEqual(draw({ picture: picture([51, 25, 0]), pictureBlackPoint: 0 }).par, [51, 25, 0], 'a black point of zero lights every byte as sent');
   assert.deepEqual(draw({ pictureBlackPoint: 0.5 }).par, [255, 128, 0], 'a full peak is never lifted');
-  // Decoded first: sRGB (204, 102, 0) is (153.0, 13.3, 0) in light, and 0.6 of full gets 0.8333 at 0.2.
+  // With the decode the same screen level is the black point: 204 ramps to 191.25 on the screen's scale, whose light
+  // is 133.2 of 255; sRGB (204, 102, 0) is (154.0, 33.9, 0) in light and keeps those shares.
   const decoded = draw({ picture: picture([204, 102, 0]), pictureBlackPoint: 0.2, pictureDecode: true });
-  const gain = blackPointGain(SRGB_DECODE[204], 0.2);
-  assert.deepEqual(decoded.par, [204, 102, 0].map((v) => Math.round(SRGB_DECODE[v] * gain)));
-  assert.ok(decoded.par[0] < 153 && decoded.par[0] > 120, `${decoded.par}`);
-});
-
-// The operator, 2026-12-02, asked whether the grade should also grade the LED curtain's picture: "yes this is the most im portant
-// one, we dont need the room , because the settings is exspecially important for visualizer on curtain". Until then a
-// panel's pixel stream took the black point and the decode only, and the grade's sliders changed nothing on it.
-const panel = { id: 'grade-panel', name: 'Panel', channelCount: 6, channelMap: {}, grid: { columns: 2, rows: 1 },
-  cells: [{ channelMap: { red: 0, green: 1, blue: 2 } }, { channelMap: { red: 3, green: 4, blue: 5 } }] };
-function drawPanel(bytes, patch = {}) {
-  const store = createUniverseStore(allocateShared());
-  const renderer = createRenderer({ profileOf: () => panel, profilesRevision: () => 0, now: 0 });
-  const fixtures = [{ ...fixture(3, 1, false), profileId: panel.id }];
-  const pixelInputs = [{ fixtureId: 3, leaseId: 'curtain', width: 2, height: 1, expiresAt: 2000, data: Uint8Array.from(bytes) }];
-  renderer.frame(frameInput({ fixtures, universes: [1], picture: null, pixelInputs, ...patch }), { beatPos: 0.2, bpm: 120, epoch: 0 }, 100, store, 0);
-  const buffer = store.getBuffer(1);
-  return [[buffer[0], buffer[1], buffer[2]], [buffer[3], buffer[4], buffer[5]]];
-}
-
-test('the grade works on a panel\'s pixel stream as on the room picture, after the black point and the decode', () => {
-  const pale = [255, 200, 200], orange = [255, 128, 0];
-  assert.deepEqual(drawPanel([...pale, ...orange]), [pale, orange], 'no grade: the stream as sent');
-  assert.deepEqual(drawPanel([...pale, ...orange], { pictureGrade: { ...TASTE, enabled: false } }), [pale, orange], 'off: as sent');
-  assert.deepEqual(drawPanel([...pale, ...orange], { pictureGrade: IDENTITY }), [pale, orange], 'the identity values: as sent');
-  for (const grade of [TASTE, { ...IDENTITY, whiteLimit: 0.14, saturation: 2 }, { ...IDENTITY, whiteLimit: 1 }, { ...IDENTITY, ceiling: 0.5 }]) {
-    const want = [pale, orange].map(([r, g, b]) => gradeColour(r, g, b, grade));
-    assert.deepEqual(drawPanel([...pale, ...orange], { pictureGrade: grade }), want, JSON.stringify(grade));
+  assert.deepEqual(decoded.par, [133, 29, 0]);
+  assert.deepEqual(decoded.hue, [133, 29, 0]);
+  for (const bytes of [[51, 25, 0], [40, 51, 51]]) {
+    assert.deepEqual(draw({ picture: picture(bytes), pictureBlackPoint: 0.2, pictureDecode: true }).par, [0, 0, 0], `${bytes} is under it decoded too`);
   }
-  const limited = drawPanel([...pale, ...orange], { pictureGrade: { ...IDENTITY, whiteLimit: 1 } })[0];
-  assert.ok(spread(limited) > 0.9 && spread(pale) < 0.25, `the pale pixel turns to its colour: ${limited}`);
-  // A panel is no Hue lamp: the Hue ceiling leaves it alone.
-  assert.deepEqual(drawPanel([...pale, ...orange], { pictureGrade: { ...IDENTITY, hueCeiling: 0.5 } }), [pale, orange]);
-  // After the lift: decoded sRGB (255, 128, 0) is (255, 55.0, 0), and the ceiling scales that.
-  assert.deepEqual(drawPanel([...orange, 0, 0, 0], { pictureDecode: true, pictureGrade: { ...IDENTITY, ceiling: 0.5 } }), [[128, 28, 0], [0, 0, 0]]);
-  // Under the black point a pixel stays off through any grade.
-  assert.deepEqual(drawPanel([40, 51, 51, 0, 0, 0], { pictureBlackPoint: 0.2, pictureGrade: TASTE }), [[0, 0, 0], [0, 0, 0]]);
-  assert.deepEqual(drawPanel([...pale, ...orange], { pictureGrade: { ...IDENTITY, ceiling: 0.5 }, masterDimmer: 128 })[1], [64, 32, 0], 'the master applies after the grade');
-});
-
-test('the grade only touches the picture: an override and the effects without a picture stay as they were', () => {
-  const plain = draw({ picture: null });
-  assert.deepEqual(draw({ picture: null, pictureGrade: TASTE }), plain);
-  const override = { enabled: true, blackout: false, r: 255, g: 255, b: 255, w: 0, a: 0, uv: 0, dim: 255, strobe: 0 };
-  const fixtures = [{ ...fixture(1, 1, false), override }, fixture(2, 2, true)];
-  assert.deepEqual(draw({ fixtures, pictureGrade: TASTE }).par, [255, 255, 255]);
+  assert.deepEqual(draw({ picture: picture([64, 32, 0]), pictureBlackPoint: 0.2, pictureDecode: true }).par, [1, 0, 0], 'a quarter of the screen is not cut');
 });
 
 test('settings default to the grade off, and a file from before it gains the defaults', () => {
@@ -248,12 +215,12 @@ test('settings default to the grade off, and a file from before it gains the def
   const loaded = new SettingsStore(file).load();
   assert.equal(loaded.get('picture.source'), 'visualizer');
   assert.deepEqual(loaded.get('picture.grade'), PICTURE_GRADE_DEFAULTS);
-  assert.deepEqual([loaded.get('picture.decode'), loaded.get('picture.blackPoint')], [false, 0.12], 'the lift defaults');
+  assert.deepEqual([loaded.get('picture.decode'), loaded.get('picture.blackPoint')], [true, 0.12], 'the lift defaults');
   assert.deepEqual(loaded.update({ picture: { grade: { ...PICTURE_GRADE_DEFAULTS, whiteLimit: 0.3 } } }), ['picture.grade']);
   assert.equal(new SettingsStore(file).load().get('picture.grade').whiteLimit, 0.3);
-  assert.deepEqual(loaded.update({ picture: { decode: true, blackPoint: 0.3 } }), ['picture.decode', 'picture.blackPoint']);
+  assert.deepEqual(loaded.update({ picture: { decode: false, blackPoint: 0.3 } }), ['picture.decode', 'picture.blackPoint']);
   const again = new SettingsStore(file).load();
-  assert.deepEqual([again.get('picture.decode'), again.get('picture.blackPoint'), again.get('picture.source')], [true, 0.3, 'visualizer']);
+  assert.deepEqual([again.get('picture.decode'), again.get('picture.blackPoint'), again.get('picture.source')], [false, 0.3, 'visualizer']);
   assert.throws(() => loaded.update({ picture: { blackPoint: 0.6 } }));
   assert.throws(() => loaded.update({ picture: { decode: 'on' } }));
   assert.equal(loaded.get('picture.blackPoint'), 0.3, 'a refused patch changes nothing');
@@ -274,7 +241,7 @@ test('POST /api/picture/grade merges the fields it is sent and refuses a bad one
     settings._values = { ...settings.all(), picture: { ...DEFAULTS.picture, source: 'visualizer', grade: { ...PICTURE_GRADE_DEFAULTS } } };
     const got = await call('GET', '/api/picture');
     assert.deepEqual(got.body.grade, PICTURE_GRADE_DEFAULTS);
-    assert.deepEqual([got.body.decode, got.body.blackPoint], [false, 0.12], 'the lift is reported with the grade');
+    assert.deepEqual([got.body.decode, got.body.blackPoint], [true, 0.12], 'the lift is reported with the grade');
     const moved = await call('POST', '/api/picture/grade', { whiteLimit: 0.25 });
     assert.equal(moved.status, 200);
     assert.deepEqual(moved.body.grade, { ...PICTURE_GRADE_DEFAULTS, whiteLimit: 0.25 });

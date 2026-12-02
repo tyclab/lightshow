@@ -9,14 +9,18 @@ import { ddpRoutes } from '../../src/server/ddp-routes.ts';
 import { seedFrom } from '../../src/shared/effects/hash.ts';
 import { channelReader } from '../../src/shared/placement.ts';
 import { hrtimeMs } from '../../src/server/frame-clock.ts';
-import { SRGB_DECODE } from '../../src/shared/color.ts';
+import { SRGB_DECODE, srgbLight } from '../../src/shared/color.ts';
 import { blackPointGain } from '../../src/shared/picture-grade.ts';
 
 // Screen bytes are sRGB; the panel is driven with them as sent, or, with the decode on, with the linear light they stand for.
 const linear = (bytes) => [...bytes].map((v) => Math.round(SRGB_DECODE[v]));
 // One pixel's three bytes through the black point: the peak sets the gain, all three take it.
 const lifted = (bytes, blackPoint, gain = 1) => bytes.map((v) => Math.round(v * blackPointGain(Math.max(...bytes), blackPoint) * gain));
-const decodedLift = (bytes, blackPoint) => { const gain = blackPointGain(SRGB_DECODE[Math.max(...bytes)], blackPoint); return bytes.map((v) => Math.round(SRGB_DECODE[v] * gain)); };
+// With the decode the peak ramps on the screen's scale and is then decoded; the channels keep their shares of light.
+const decodedLift = (bytes, blackPoint) => {
+  const peak = Math.max(...bytes), ramp = blackPointGain(peak, blackPoint), gain = ramp > 0 ? srgbLight(peak * ramp) / SRGB_DECODE[peak] : 0;
+  return bytes.map((v) => Math.round(SRGB_DECODE[v] * gain));
+};
 
 const grid = (width, height, reverse = false) => ({
   id: 'pixel-input-grid', name: 'Screen', channelCount: width * height * 3, channelMap: {}, grid: { columns: width, rows: height },
@@ -76,7 +80,9 @@ test('the black point darkens the pixels at or under it and ramps the rest, hue 
   assert.deepEqual(half.slice(3, 6), lifted([80, 160, 240], 0.5), 'half: a peak of 240 is 0.94 of full and ramps');
   assert.ok(half[5] > 0 && half[5] < 238 && Math.abs(half[3] / half[5] - 80 / 240) < 0.01, `${half.slice(3, 6)} ramps with its ratios`);
   assert.deepEqual(at(0.2, { pictureDecode: true }), [...decodedLift([255, 128, 64], 0.2), ...decodedLift([80, 160, 240], 0.2), ...decodedLift([30, 20, 10], 0.2)],
-    'decode on: decoded, then lifted');
+    'decode on: the same black point of the screen, then its light');
+  assert.deepEqual(r.draw(100, { pixelInputs: [frame(p, [64, 32, 0, 51, 0, 0, 52, 52, 52])], pictureBlackPoint: 0.2, pictureDecode: true }).pixels,
+    [1, 0, 0, 0, 0, 0, 0, 0, 0], 'a quarter of the screen is lit on a panel too, and byte 51 is the last dark one as without the decode');
   assert.deepEqual(at(0.12, { masterDimmer: 128 }).slice(3, 6), lifted([80, 160, 240], 0.12, 128 / 255), 'the master applies after the lift');
 });
 
