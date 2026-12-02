@@ -44,8 +44,9 @@ test('a saved palette edited under its id is listed and chosen as it is now', as
   await editor.getByRole('button', { name: 'Close library', exact: true }).click();
   try {
     await expect(tile, 'the new name').toHaveText('Renamed palette');
+    // The strip draws a colour as it plays: #ABCDEF with its white, amber and UV on a lamp without those dies.
     await expect.poll(() => tile.locator('.band-palette-strip').evaluate((strip) => strip.style.background), { message: 'the new colours' })
-      .toContain('rgb(171, 205, 239)');
+      .toContain('rgb(205, 189, 255)');
     // For an effect with colours of its own the list sends the palette's colours themselves, not its id: there the
     // old ones would have reached the rig.
     await set(request, { pattern: 'v2.wash' });

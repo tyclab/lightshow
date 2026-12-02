@@ -10,7 +10,7 @@ import { ColourWheel, StopOrder } from './ColourWheel.jsx';
 import { bandEffect } from '../../src/shared/effect-colours.ts';
 import { BAND_LIVE_KEYS, MAX_BAND_STOPS, bandBarCss, bandColourAt, hdColour, hueDegrees, huesOnly, playsPalette, toDegrees }
   from '../../src/shared/effects/band-colour.ts';
-import { hueHex, insertStop, moveStop, removeStop, stopAt, unitsOf } from '../../src/shared/colour-wheel.ts';
+import { hueHex, insertStop, moveStop, removeStop, shownHex, stopAt, unitsOf } from '../../src/shared/colour-wheel.ts';
 import { colourHsv } from '../../src/shared/colour-sliders.ts';
 import { parseHex, toHex } from '../../src/shared/palette-model.ts';
 
@@ -64,9 +64,9 @@ function Toggle({ label, checked, onChange }) {
   </label>;
 }
 
-/** A palette's colours as one strip, as the list and Show's selected palette draw it. */
+/** A palette's colours as one strip, as the list and Show's selected palette draw it: each as it plays, its white, amber and UV with it. */
 function strip(p) {
-  const colours = p.colours.filter((c) => typeof c === 'string').map((c) => c.slice(0, 7));
+  const colours = p.colours.filter((c) => typeof c === 'string').map(shownHex);
   return colours.length > 1 ? `linear-gradient(in oklch 90deg, ${colours.join(', ')})` : colours[0] || '#808080';
 }
 
@@ -106,7 +106,8 @@ function useLibraryPalettes() {
   return useMemo(() => [...builtin, ...user].sort((x, y) => paletteName(x).localeCompare(paletteName(y))), [builtin, user]);
 }
 
-const point = (hex) => { const { hue, saturation } = colourHsv(hex); return { hex, hue, saturation: saturation / 100 }; };
+// A colour sits on the wheel where it plays: one with white, amber or UV in it is paler than its red, green and blue alone.
+const point = (hex) => { const shown = shownHex(hex), { hue, saturation } = colourHsv(shown); return { hex: shown, hue, saturation: saturation / 100 }; };
 // A palette saved before Blend and Steps plays each colour's hue only: the wheel shows it as it plays.
 const hueOnly = (hex) => toHex(hdColour(hueDegrees(parseHex(hex)), 255));
 
