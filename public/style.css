@@ -1514,6 +1514,8 @@ input[type=range]::-moz-range-thumb {
 }
 .auto-badge-idle        { background: var(--surface); color: var(--muted); }
 .auto-badge-playing     { background: var(--wash-blue); color: var(--accent); }
+/* The switches for what the auto show changes, set off from the status line above them. */
+.auto-show .setting-rows { margin-top: 1rem; }
 
 .auto-select {
   background: var(--surface);
@@ -3099,7 +3101,7 @@ input[type=range]::-moz-range-thumb {
 }
 .status-chip:hover { border-color: var(--accent); }
 .status-chip:focus-visible { outline: .125rem solid var(--accent); outline-offset: .1875rem; }
-.status-chip-bpm { font: 700 15px var(--mono); font-variant-numeric: tabular-nums; }
+.status-chip-bpm { flex: none; width: 5ch; font: 700 15px var(--mono); font-variant-numeric: tabular-nums; text-align: right; }
 .status-chip-unit { font-size: 10px; font-weight: 700; letter-spacing: .08em; color: var(--muted); }
 .status-chip-conn { color: var(--text-2); }
 .status-chip.alert { background: var(--wash-amber); border-color: var(--amber); }

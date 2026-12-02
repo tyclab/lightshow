@@ -311,14 +311,27 @@ test('Stop is offered while pads light a stopped programme and clears them', asy
   await expect(playButton(page, 'Play')).toBeVisible();
 });
 
+test('the status chip keeps its place and width whatever the tempo reads', async ({ page, request }) => {
+  await page.setViewportSize({ width: 1024, height: 768 });
+  await open(page, 'show');
+  const chip = page.locator('.status-chip'), first = page.getByRole('group', { name: 'Picture source' });
+  const read = async (bpm, text) => {
+    await set(request, { bpm });
+    await expect(chip.locator('.status-chip-bpm')).toHaveText(text);
+    return { chip: await box(chip), source: await box(first) };
+  };
+  const whole = await read(120, '120.0');
+  for (const [bpm, text] of [[166.4, '166.4'], [99.5, '99.5'], [200, '200.0']]) expect(await read(bpm, text), `at ${bpm} BPM`).toEqual(whole);
+});
+
 test('BPM and the connection need no tap; the rest of the status and this device\'s tools are one tap away', async ({ page }) => {
   for (const [width, height] of WIDTHS) {
     await page.setViewportSize({ width, height });
     await open(page, 'show');
     const chip = page.locator('.status-chip');
-    await expect(chip.locator('.status-chip-bpm')).toHaveText('120');
+    await expect(chip.locator('.status-chip-bpm')).toHaveText('120.0');
     await expect(chip.locator('.status-dot.connected')).toBeVisible();
-    await expect(chip).toHaveAccessibleName(/^120 BPM Online/);
+    await expect(chip).toHaveAccessibleName(/^120\.0 BPM Online/);
     if (width > 680) await expect(chip.locator('.status-chip-conn')).toBeVisible();
     await chip.click();
     const details = page.getByRole('group', { name: 'Status details' });

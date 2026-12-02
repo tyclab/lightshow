@@ -11,11 +11,12 @@ import { captureLook, recallLook } from '../../src/server/cues.ts';
 import { renderInput, stopEngine } from '../../src/server/engine.ts';
 import { parseHex } from '../../src/shared/palette-model.ts';
 
-// Blue, violet, red, violet: the mark's gradient out to red and back, so the fourth slot wraps to blue.
-// The palette holds the light those screen colours stand for: an LED's byte is duty, so the page's blue sent as it
-// is written would be 35 % white on a pixel where the screen shows 10 %.
-const LIGHT = ['#1A5CFF', '#4226DE', '#FF110C', '#4226DE'];
-const whiteShare = (c) => Math.min(c.r, c.g, c.b) / Math.max(c.r, c.g, c.b);
+// Blue and red: the mark's two colours. Its violet is what the two make where they mix, not a colour of its own
+// (the operator, 2026-12-01). A screen colour is tinted for a dark page and reads pale as light, so the palette
+// holds each at full saturation at its own hue, as the light that stands for: an LED's byte is duty.
+const LIGHT = ['#0029FF', '#FF0100'];
+// A screen colour's hue at full saturation: its lowest channel taken out, the rest stretched to full.
+const saturated = (c) => { const low = Math.min(c.r, c.g, c.b), top = Math.max(c.r, c.g, c.b); return { r: (c.r - low) * 255 / (top - low), g: (c.g - low) * 255 / (top - low), b: (c.b - low) * 255 / (top - low) }; };
 // IEC 61966-2-1, written out here so the test does not borrow the code's table.
 const decoded = (byte) => { const v = byte / 255; return v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4; };
 test.after(() => stopEngine());
@@ -27,15 +28,13 @@ test('TycStation is an offered built-in palette in the light of the mark colours
   assert.equal(ALL_PALETTES.at(-1), entry, 'appended, so every older palette keeps its place in the list');
 });
 
-test('a pixel shows the mark with the white the page shows, from the page\'s own colours', () => {
+test('TycStation is the blue and the red of the page at full saturation, as light, and no violet', () => {
   const css = fs.readFileSync(new URL('../../public/style.css', import.meta.url), 'utf8');
-  const page = ['blue', 'violet', 'red', 'violet'].map((name) => parseHex(css.match(new RegExp(`--${name}:\\s*(#[0-9a-f]{6})`, 'i'))[1]));
+  const page = ['blue', 'red'].map((name) => parseHex(css.match(new RegExp(`--${name}:\\s*(#[0-9a-f]{6})`, 'i'))[1]));
   page.forEach((screen, i) => {
-    const light = parseHex(LIGHT[i]);
-    for (const die of ['r', 'g', 'b']) assert.equal(light[die], Math.round(255 * decoded(screen[die])), `slot ${i} ${die}`);
-    const onScreen = whiteShare({ r: decoded(screen.r), g: decoded(screen.g), b: decoded(screen.b) });
-    assert.ok(Math.abs(whiteShare(light) - onScreen) < 1 / 255, `slot ${i} keeps the page's white share ${onScreen.toFixed(3)}`);
-    assert.ok(whiteShare(screen) > 2 * onScreen, `slot ${i}: the page's bytes as duty would more than double the white`);
+    const light = parseHex(LIGHT[i]), full = saturated(screen);
+    for (const die of ['r', 'g', 'b']) assert.equal(light[die], Math.round(255 * decoded(Math.round(full[die]))), `slot ${i} ${die}`);
+    assert.equal(Math.min(light.r, light.g, light.b), 0, `slot ${i} carries no white`);
   });
 });
 

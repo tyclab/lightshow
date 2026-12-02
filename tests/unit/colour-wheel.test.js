@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { insertStop, moveStop, onWheel, ordinal, rangePath, readableOn, removeStop, stopAt, stopsPath, unitsOf, wheelPick, wheelPlace }
+import { insertStop, moveStop, onWheel, ordinal, rangePath, readableOn, removeStop, shownHex, stopAt, stopsPath, unitsOf, wheelPick, wheelPlace }
   from '../../src/shared/colour-wheel.ts';
 import { colourHsv } from '../../src/shared/colour-sliders.ts';
 import { MAX_BAND_STOPS, toDegrees } from '../../src/shared/effects/band-colour.ts';
@@ -29,16 +29,27 @@ test('a drag reads hue and saturation back from the place, clamped at the rim', 
   assert.ok(onWheel(1, 50) && !onWheel(0, 0), 'the corners of the square are not the wheel');
 });
 
-test('dragging a colour sets its hue and saturation and keeps its brightness and white, amber and UV', () => {
+// The operator, 2026-11-18: "no white except it is white really selected". A place on the wheel is a whole colour, so white, amber and
+// UV go when a colour is moved there. Before, they rode along unseen: the Amber preset (amber at 255) dragged to blue stayed
+// #0045C800FF, which the page showed as blue and lamps without an amber die played as (227, 211, 255).
+test('dragging a colour sets its hue and saturation, keeps the brightness it shows and leaves white, amber and UV behind', () => {
   assert.equal(stopAt('#FFFFFF', 180, 0.5), '#80FFFF');
   assert.equal(stopAt('#FF0000', 120, 1), '#00FF00');
   const dim = stopAt('#800000', 240, 1);
   assert.equal(dim, '#000080', 'half brightness stays half');
   assert.equal(stopAt('#000000', 0, 1), '#FF0000', 'black has no brightness to keep: it comes up full');
-  assert.equal(stopAt('#FF00001A', 120, 1), '#00FF001A', 'the white emitter rides along');
+  assert.equal(stopAt('#FF00001A', 120, 1), '#00FF00', 'no white rides along unseen');
+  assert.equal(stopAt('#C8960000FF', 219, 1), '#0059FF', 'the Amber preset dragged to blue is that blue, as bright as the preset shows');
+  assert.equal(stopAt('#0000000000FF', 120, 1), '#00D900', 'UV alone shows at 85 %: the colour moved keeps that, not black');
   const { hue, saturation } = colourHsv(stopAt('#FFFFFF', 300, 0.25));
   near(Math.round(hue), 300, 'hue');
   near(Math.round(saturation), 25, 'saturation');
+});
+
+test('a colour is drawn as a lamp without white, amber and UV dies shows it', () => {
+  assert.equal(shownHex('#FF0000'), '#FF0000', 'red, green and blue alone: as they are');
+  assert.equal(shownHex('#0045C800FF'), '#E3D3FF', 'blue with the amber die at 255 is near white, and is drawn so');
+  assert.equal(shownHex('#C8960000FF'), '#FFB231', 'the Amber preset');
 });
 
 test('adding appends the next colour, up to eight; removing keeps one; reordering moves only the one', () => {

@@ -66,7 +66,7 @@ function BpmPill({ bpm, running, source }) {
   return (
     <div class={`stat-pill ${running ? 'live' : ''}`} title={`BPM · ${clock.label}: ${clock.title}`}>
       <span class="label">BPM</span>
-      <span>{formatBpm(bpm)}</span>
+      <span>{formatBpm(bpm, true)}</span>
     </div>
   );
 }
@@ -148,7 +148,7 @@ function StatusChip() {
       <button ref={trigger} type="button" class={`status-chip${held ? ' alert' : ''}${s.running ? ' live' : ''}`} aria-expanded={open}
         aria-controls={open ? 'status-details' : undefined} title="Status details" onClick={() => setOpen(!open)}>
         <span class={`status-dot ${connected ? 'connected' : ''}`} aria-hidden="true" />
-        <span class="status-chip-bpm">{formatBpm(s.bpm)}</span>
+        <span class="status-chip-bpm">{formatBpm(s.bpm, true)}</span>
         <span class="status-chip-unit">BPM</span>
         <span class="status-chip-conn">{connected ? 'Online' : 'Offline'}</span>
         {held && <span class="status-chip-alert">Hue busy</span>}

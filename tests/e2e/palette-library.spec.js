@@ -44,19 +44,19 @@ test('a saved palette edited under its id is listed and chosen as it is now', as
   await editor.getByRole('button', { name: 'Close library', exact: true }).click();
   try {
     await expect(tile, 'the new name').toHaveText('Renamed palette');
+    // The strip draws a colour as it plays: #ABCDEF with its white, amber and UV on a lamp without those dies.
     await expect.poll(() => tile.locator('.band-palette-strip').evaluate((strip) => strip.style.background), { message: 'the new colours' })
-      .toContain('rgb(171, 205, 239)');
-    // For an effect with colours of its own the list sends the palette's colours themselves, not its id: there the
-    // old ones would have reached the rig.
+      .toContain('rgb(205, 189, 255)');
+    // Show's list picks the show's palette: chosen again, it is the palette as it is now.
     await set(request, { pattern: 'v2.wash' });
     await page.evaluate(() => { window.location.hash = '#show'; });
     const shown = page.getByRole('region', { name: 'Palettes', exact: true }).locator(`[data-palette="${paletteId}"]`);
     await expect(shown).toHaveText('Renamed palette');
     await shown.click();
-    await expect.poll(async () => (await state(request)).effectColours?.palette?.colours, { message: 'chosen, the new colours apply' })
+    await expect.poll(async () => (await state(request)).paletteOverride, { message: 'chosen, the new colours apply' })
       .toEqual(['#ABCDEF123456', '#010203040506']);
   } finally {
-    await set(request, { effectColours: null, pattern: 'chase' });
+    await set(request, { paletteOverride: null, pattern: 'chase' });
   }
 });
 

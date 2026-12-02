@@ -188,6 +188,25 @@ test('live input settings: off by default, a source it knows, a latency in range
   assert.strictEqual(s.get('live.source'), 'input', 'a refused update changes nothing');
 });
 
+// What the auto show changes on the rig: all of it until a switch is turned off, also for a file from before the switches.
+test('auto show switches: on by default and in a file without them, booleans only, kept across reloads', () => {
+  assert.deepStrictEqual(DEFAULTS.autoShow, { effects: true, colours: true, accents: true });
+  const earlier = store();
+  fs.mkdirSync(path.dirname(earlier.file), { recursive: true });
+  fs.writeFileSync(earlier.file, JSON.stringify({ formatVersion: 1, values: { live: { latencyMs: 40 } } }));
+  assert.deepStrictEqual(earlier.load().group('autoShow'), DEFAULTS.autoShow);
+  assert.strictEqual(earlier.get('live.latencyMs'), 40, 'the file was read, not replaced by the defaults');
+
+  const s = store().load();
+  assert.deepStrictEqual(s.update({ autoShow: { colours: false } }), ['autoShow.colours']);
+  assert.deepStrictEqual(new SettingsStore(s.file).load().group('autoShow'), { effects: true, colours: false, accents: true });
+  assert.throws(() => s.update({ autoShow: { colours: 'off' } }), (err) => Array.isArray(err.issues));
+  assert.throws(() => s.update({ autoShow: { palette: false } }), (err) => Array.isArray(err.issues));
+  assert.strictEqual(s.get('autoShow.colours'), false, 'a refused update changes nothing');
+  const boot = { server: { host: '127.0.0.1', port: 3000, token: '' }, engine: { thread: 'worker' } };
+  assert.deepStrictEqual(s.pendingRestart(boot), [], 'a switch needs no restart');
+});
+
 // Automatic tempo match is on unless the operator switched it off, and stays
 // how it was left across a restart.
 test('tempo mode validates and persists across reloads', () => {
