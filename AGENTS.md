@@ -2,7 +2,8 @@
 
 Node/TypeScript lighting server, Preact client and an optional Python live input.
 Read [what the Lightshow is for](docs/agents/product.md) before any change: a home party
-rig nobody operates, one place per action, fix what you find, less.
+rig its host operates as little as possible, controls that guide the automation, one place
+per action, fix what you find, less.
 README holds setup, protocols and safety for a person. It does not describe the page control
 by control: where it still does, a change deletes the description of what it touches
 instead of rewriting it.

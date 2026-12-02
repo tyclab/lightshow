@@ -5,12 +5,22 @@ code happens to hold: where they disagree with it, they are what is wrong.
 
 ## Purpose
 
-A home party rig. The operator is the host and is with the guests, so nobody operates the rig during a party:
-the party start arms it (Home Assistant), the Auto show plays to the music the room hears, and it ends by
-itself. The page is for setting the rig up before a party and for choosing what plays. It is not a lighting
-console: a part only someone at a desk during the show would use does not belong in it.
+A home party rig that its host operates as little as possible. The operator, 2026-12-02:
 
-The operator, 2026-12-02: "do we still should have perfome? i think my use case doesnt really need it? we should
+> "i want to operate lightshow, but as little as possible. at the moment that is not there yet, but goal is to
+> improve it until i basically dont need. details what means exactly are operator only. we try to match the feel
+> of the music with the room, or go all out unicorn rainbow barf. since the feel is not technically detecable, we
+> need controll for user to guide automation to what is wanted"
+
+- The automation plays the show: the party start arms it (Home Assistant) and the Auto show plays to the music
+  the room hears.
+- The show aims at one of two things: the feel of the music matched to the room, or all-out colour.
+- The feel cannot be measured, so the page's controls are there to guide the automation to what is wanted.
+  A touch the operator needs during a party is a gap in the automation; the work closes such gaps.
+- What "as little as possible" means in detail, and which controls it takes, is the operator's alone. Do not
+  decide it for him in either direction: ask.
+
+Earlier the same day: "do we still should have perfome? i think my use case doesnt really need it? we should
 rather have auto mode tab", then "fully replace perform with auto make sure to clean up code it is a mess".
 
 ## What follows
@@ -43,7 +53,7 @@ rather have auto mode tab", then "fully replace perform with auto make sure to c
 | Place | For |
 | --- | --- |
 | Show | choosing what plays and its colours, beside the stage |
-| Auto | what the Auto show does, what it hears, the picture, safety |
+| Auto | guiding the Auto show: what it changes, what it hears, the picture, safety |
 | Setup | the rig, effect settings, music, settings |
 
 Going, on the operator's word of 2026-12-02: Perform with its pad deck, Matrix board, strobe pad and palette
