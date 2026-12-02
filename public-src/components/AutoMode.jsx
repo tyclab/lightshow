@@ -41,8 +41,8 @@ export function AutoMode() {
             <p class="setting-help" id={`auto-show-${key}-help`}>{help}</p>
           </div>
         ))}
-        <p class="setting-help">With Colours on, each look gives the effects new base colours; a palette picked on Show plays over
-          them until the effect changes, and on a classic pattern until the next look.</p>
+        <p class="setting-help">With Colours on, each look gives the effects new base colours; a palette picked on Show is the
+          show’s and plays over them.</p>
       </div>
     </section>
   );

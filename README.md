@@ -1979,8 +1979,7 @@ applied from the director's next look or event; none undoes what is on the rig:
 
 - **Effects** (`autoShow.effects`): the effect of each look, and Rising Wall over a build-up.
 - **Colours** (`autoShow.colours`): the four base colours of each look. A palette picked on Show
-  plays over them until the effect changes; a classic pattern takes its palette as the base
-  colours, so there it plays until the next look.
+  is the show's and plays over them, until the list's first row there takes it off.
 - **Accents** (`autoShow.accents`): the burst on a drop or a spike, and the doubled pace of a
   build-up. Off, the director leaves the beat division alone, except to end a build it doubled.
 
