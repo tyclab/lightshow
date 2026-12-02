@@ -1,0 +1,43 @@
+name: Rollout
+
+# A deployment that builds this repository at a pinned commit raises that pin when
+# main moves. Without a signal it learns of a merge at its next scheduled
+# dependency run, hours later; this workflow tells it at once.
+#
+# The deployment's owner stores the address to call as the repository secret
+# ROLLOUT_HOOK_URL. The address is a credential and this repository's logs are
+# public, so the step prints the status code and nothing else
+# (tests/unit/rollout-hook.test.js). A repository without the secret, a fork
+# among them, calls nothing.
+#
+# It does not wait for CI on main: the ruleset lets a pull request merge only
+# when `gate` passed on a branch that is up to date with main, so the merge
+# commit holds what was tested.
+#
+# A workflow of its own, not a job of ci.yml: `gate` waits for every job there
+# (tests/unit/ci-gate.test.js), and this one never runs on a pull request.
+on:
+  push:
+    branches: [main]
+
+permissions: {}
+
+jobs:
+  notify:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Tell the deployment that main moved
+        env:
+          ROLLOUT_HOOK_URL: ${{ secrets.ROLLOUT_HOOK_URL }}
+        run: |
+          if [ -z "${ROLLOUT_HOOK_URL:-}" ]; then
+            echo "No rollout hook is set for this repository."
+            exit 0
+          fi
+          # Silent with the answer thrown away: curl's own messages name the host, the answer names accounts.
+          code=$(curl -s -o /dev/null -w '%{http_code}' --max-time 30 -X POST "$ROLLOUT_HOOK_URL" 2>/dev/null) || true
+          echo "The rollout hook answered ${code:-nothing}."
+          case "$code" in
+            2??) ;;
+            *) exit 1 ;;
+          esac
