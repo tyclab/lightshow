@@ -5,13 +5,17 @@ import { COLOR_PRESETS } from './presets.ts';
 import { PALETTES } from './palettes.ts';
 import type { BuiltinPalette } from '../shared/effects/ldj-palettes.ts';
 
-// The product's mark as its page shows it: blue to violet to red at the middle, mirrored back to blue so an effect
-// running round the palette meets no seam. Evenly spaced, so slots A-D are blue, violet, red, violet.
-const MARK = ['#5AA2FF', '#8B6CF0', '#FF4A3D', '#8B6CF0'];
-/** A screen colour as the light it stands for: the engine's values are linear light and an output's byte is duty. */
+// The product's mark as its page shows it: blue and red. Its violet is what the two make where they mix, not a
+// colour of its own (the operator, 2026-12-01), so an effect running round the palette goes blue, red, blue.
+const MARK = ['#5AA2FF', '#FF4A3D'];
+/**
+ * A screen colour as the light it stands for, at full saturation at its own hue: a colour tinted for a dark page
+ * reads pale as light. The engine's values are linear light and an output's byte is duty.
+ */
 function lightOf(screen: string): string {
-  const { r, g, b } = parseHex(screen);
-  return toHex({ r: SRGB_DECODE[r], g: SRGB_DECODE[g], b: SRGB_DECODE[b], w: 0, a: 0, uv: 0 });
+  const { r, g, b } = parseHex(screen), low = Math.min(r, g, b), top = Math.max(r, g, b);
+  const full = (v: number) => SRGB_DECODE[top > low ? Math.round((v - low) * 255 / (top - low)) : v];
+  return toHex({ r: full(r), g: full(g), b: full(b), w: 0, a: 0, uv: 0 });
 }
 const TYCSTATION: BuiltinPalette = { id: 'tycStation', name: 'TycStation', app: 'own', colours: MARK.map(lightOf) };
 
