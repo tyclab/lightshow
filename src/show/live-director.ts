@@ -72,7 +72,7 @@ class LiveDirector {
   declare _clearTimer: (timer: unknown) => void;
   declare active: boolean;
   declare _peaks: Record<string, number>;
-  declare _character: Required<Pick<Character, 'kick' | 'bassline' | 'vocal' | 'hats' | 'texture' | 'energy' | 'pulse'>>;
+  declare _character: Required<Character>;
   declare _lastReadingAt: number;
   declare _bpm: number;
   declare _seed: number;
@@ -308,7 +308,7 @@ class LiveDirector {
         if (this._silent) break;
         if (!this._heldUntil) this._newLook({ rise: true });
         if (!this._changes().accents) break;
-        const kind = burstFor({ moment: 'drop', character: this._character, score: null, drive: this._drive() });
+        const kind = burstFor({ moment: 'drop', character: this._character, drive: this._drive() });
         this._burst(kind, Math.max(800, Math.min(2500, this._barMs())));
         this._lastAccentAt = now;
         break;
@@ -319,7 +319,7 @@ class LiveDirector {
         if (drive < 0.45) break;
         this._lastAccentAt = now;
         // An accent marks a loud moment and never blacks the rig: darkness is silence's. Where the pick is a blackout the glow plays.
-        const kind = burstFor({ moment: 'accent', character: this._character, score: null, drive });
+        const kind = burstFor({ moment: 'accent', character: this._character, drive });
         this._burst(kind === 'kill' ? 'glow' : kind, 150);
         break;
       }

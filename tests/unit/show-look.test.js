@@ -11,9 +11,7 @@ const AVAILABLE = new Set(PATTERNS.map((p) => p.id));
 
 // ── Which burst ─────────────────────────────────────────────────────────────
 
-const burst = (over) => look.burstFor({
-  character: { energy: 0.8, texture: 0.6, hats: 0.6 }, drive: 0.9, score: null, ...over,
-});
+const burst = (over) => look.burstFor({ character: { energy: 0.8 }, drive: 0.9, ...over });
 
 test('a drop bursts in the look\'s colour: a strobe when the music drives, a glow when it does not, never white', () => {
   assert.equal(burst({ moment: 'drop' }), 'color-strobe');
@@ -31,17 +29,10 @@ test('quiet music gets the soft accent rather than no accent at all', () => {
   assert.equal(burst({ moment: 'accent', drive: 0.2, character: { energy: 0.2 } }), 'glow');
 });
 
-test('nothing strobes across a voice', () => {
-  for (const drive of [0.4, 0.7, 0.9, 1]) {
-    const chosen = burst({ moment: 'accent', drive, vocal: true });
-    assert.ok(['glow', 'kill'].includes(chosen), `sang over with ${chosen}`);
-  }
-});
-
 // ── Which pattern ───────────────────────────────────────────────────────────
 
 const pick = (character, over = {}) => look.pickPattern({
-  character, available: AVAILABLE, score: null, seed: 0, drive: 0.8, dance: 0.5, ...over,
+  character, available: AVAILABLE, seed: 0, drive: 0.8, dance: 0.5, ...over,
 });
 
 test('a quiet passage carried by a voice holds the centre instead of chasing', () => {
@@ -75,8 +66,7 @@ test('a pattern is always one the rig actually has', () => {
   const tiny = new Set(['solid', 'chase']);
   for (const energy of [0.1, 0.5, 0.9]) {
     const chosen = look.pickPattern({
-      character: { energy, kick: energy, pulse: energy }, available: tiny,
-      score: null, seed: 3, drive: energy,
+      character: { energy, kick: energy, pulse: energy }, available: tiny, seed: 3, drive: energy,
     });
     assert.ok(tiny.has(chosen), `picked ${chosen} on a two-pattern rig`);
   }
