@@ -75,6 +75,12 @@ const DEFAULTS: Settings = {
     // Blank detects one that can import what src/live_input.py needs.
     pythonPath: '',
   },
+  // What the auto show changes on the rig (live-director.ts); a file without the block reads as all of it.
+  autoShow: {
+    effects: true,
+    colours: true,
+    accents: true,
+  },
   clock: {
     tempoMode: 'auto',
   },
@@ -211,6 +217,11 @@ const schema = z.object({
       (value) => value === '' || PYTHON_BASENAME_RE.test(value.trim().split(/[\\/]/).pop() ?? ''),
       'must be the path to a Python interpreter (python, python3, pythonw, py)',
     ),
+  }).strict(),
+  autoShow: z.object({
+    effects: z.boolean(),
+    colours: z.boolean(),
+    accents: z.boolean(),
   }).strict(),
   clock: z.object({
     tempoMode: z.enum(TEMPO_MODES),

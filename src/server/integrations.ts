@@ -258,6 +258,8 @@ function setupIntegrations({ io, midi,
       try { applyPatch(patch); } finally { directing = false; }
     },
     patterns: [...PATTERNS, ...SPATIAL_AUTO_PATTERNS],
+    // Read as stored, so a switch saved while the director plays applies from its next look or event.
+    changes: () => settings.group('autoShow'),
     pixels: () => currentRig().hasPixels,
     usablePatterns: () => lookCoverage.allowed,
   }) : null;

@@ -372,7 +372,7 @@ to effects; pad banks launch effects or patterns over the look.
 | Rig | 7 | **Plan & patch** (the plan, the patch and the fixture inspector), **Room** (the rendered rig in 3D: import a room and bind its lights; **4** opens it), **Profiles**, **Outputs** (Art-Net, sACN, WLED, DDP, OpenRGB, Hue and the hardware limits) |
 | Effect settings | 2 | **Effects** (the catalogue and the editor, whose own stage draws the open draft) and **Cues** (rename, overwrite or delete a saved cue; Show recalls and saves) |
 | Sequence | 6 | Create/load sequences; timeline tools and recording; lanes, clips and patterns behind Edit |
-| Music | 8 | **Live input** (device, source, room latency, its Python, and what it hears now) and **Auto show** (what the Auto show does by ear: playing, idle, or waiting for the live input; **5** opens it) |
+| Music | 8 | **Live input** (device, source, room latency, its Python, and what it hears now) and **Auto show** (what the Auto show does by ear: playing, idle, or waiting for the live input, and three switches for what it changes: effects, colours and accents; **5** opens it) |
 | Settings | 9 | **Show** (an unattended show's stop, the flash limit, Hue's flash), **MIDI**, **Check** (the pre-show check, the DMX monitor and the log; **0** opens it), **System** (engine and server access) |
 
 The strip under the header has two tabs, **Show** and **Perform**, and a **Setup** menu with the
@@ -804,6 +804,7 @@ New mapping revisions discard delayed and partially staged colours.
 | `picture` | `source: 'effects'`, `'visualizer'` or `'squid'`; `blackPoint: 0.12`, the peak under which a picture unit stays dark; `decode: false`, sRGB to linear light; `grade`: the room picture's optional colour grade, off by default, `{ enabled: false, whiteLimit: 0, saturation: 1, ceiling: 1, hueCeiling: 1 }`; see [Room picture](#room-picture) |
 | `outputs` | `armed: false`; always reset to false at startup. `idleDisarmMin: 15`: minutes armed with nothing playing before the outputs disarm themselves; `0` never. `idleStopMin: 60`: minutes disarmed without a control action or page input before a show is stopped as Stop does and an idle page pauses its preview; `0` never |
 | `live` | `enabled: false`, `source: 'loopback'`, `device: ''`, `latencyMs: 0`, `pythonPath: ''` (blank detects an interpreter that can run the live input) |
+| `autoShow` | `effects: true`, `colours: true`, `accents: true`: what the auto show changes on the rig; see [Live input](#live-input) |
 | `clock` | `tempoMode: 'auto'` or `'manual'` |
 | `audio` | `mode: 'tempo'`, the party master controls, `ldjTrigger: 0.3` |
 | `safety` | `photosensitivityAcknowledged: false` (ends at each disarm and start), `strobeMaxLatchSec: 60`, `hdFlashIntervalMs: 350`, `flashLimit: false` |
@@ -1969,7 +1970,22 @@ silence, with a new look when the music returns; and a new look after sixteen ba
 without a change. It picks only looks the rig shows (see
 [Spatial effects](#spatial-effects)). A look picked by hand holds as described under
 [Views and controls](#views-and-controls). The state's `live.director` is
-`{ active, pattern, silent, holding }`.
+`{ active, pattern, silent, holding }`; `pattern` is `null` while the director has set no effect.
+
+A look takes its four colours from the saturated colour presets, without Amber: on a rig
+it is mostly bright light. Three switches on Music's **Auto show** panel choose what the auto
+show changes (`autoShow` in the settings). Each is on by default, saved as it is switched and
+applied from the director's next look or event; none undoes what is on the rig:
+
+- **Effects** (`autoShow.effects`): the effect of each look, and Rising Wall over a build-up.
+- **Colours** (`autoShow.colours`): the four base colours of each look. A palette picked on Show
+  plays over them until the effect changes; a classic pattern takes its palette as the base
+  colours, so there it plays until the next look.
+- **Accents** (`autoShow.accents`): the burst on a drop or a spike, and the doubled pace of a
+  build-up. Off, the director leaves the beat division alone, except to end a build it doubled.
+
+With Effects and Colours both off a new look changes nothing. Silence still turns the rig dark,
+and a look picked by hand still holds.
 
 ### Clock and sync
 
@@ -2319,7 +2335,8 @@ Transport routes answer `{ ok, status }`; with no sequence loaded they answer
 Auto is a programme of [`/api/control`](#global-control-contract) (`programme: 'auto'`);
 starting it needs a listening live input (409 otherwise). `POST /api/auto/start` and
 `/api/auto/stop` are retired and return 409. The live state's `live.director` says what
-it is doing (see [Live input](#live-input)).
+it is doing, and the settings' `autoShow` block (`PUT /api/settings`) what it changes
+(see [Live input](#live-input)).
 
 ### MIDI and integrations
 

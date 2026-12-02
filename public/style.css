@@ -1504,6 +1504,8 @@ input[type=range]::-moz-range-thumb {
 }
 .auto-badge-idle        { background: var(--surface); color: var(--muted); }
 .auto-badge-playing     { background: var(--wash-blue); color: var(--accent); }
+/* The switches for what the auto show changes, set off from the status line above them. */
+.auto-show .setting-rows { margin-top: 1rem; }
 
 .auto-select {
   background: var(--surface);

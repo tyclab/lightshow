@@ -22,13 +22,16 @@ import type { LiveEvent, LiveReading } from '../live-input.ts';
  * Every sixteen bars without a change of section the look moves on anyway, so
  * a long passage does not sit on one pattern.
  *
+ * The settings' `autoShow` switches take the patterns (Effects), the palette (Colours) or the accents out of this.
+ *
  * What is playing is read off the live bands, each against its own recent
  * peak: there is no whole track to normalise against, so "loud" means loud for
  * the last minute.
  */
 
-/** The saturated wheel of the colour presets, by index (see presets.ts). */
-const WHEEL = [0, 1, 2, 3, 4, 5, 6, 7, 8];
+/** The saturated wheel of the colour presets, by index (see presets.ts), without Amber (1): on a rig it is mostly bright light. */
+const WHEEL = [0, 2, 3, 4, 5, 6, 7, 8];
+const COLOUR_SLOTS = ['colorA', 'colorB', 'colorC', 'colorD'];
 // How fast a band's remembered peak fades, per second: about a minute to half.
 const PEAK_DECAY_PER_SEC = 0.988;
 // How much of a section's character comes from the last second: a few seconds
@@ -42,8 +45,12 @@ const ACCENT_COOLDOWN_MS = 4000;
 
 type Patch = Record<string, unknown>;
 
+export interface AutoShowChanges { effects: boolean; colours: boolean; accents: boolean }
+
 export interface LiveDirectorOptions {
   applyPatch: (patch: Patch) => unknown;
+  /** What the director may change on the rig, read at each look and event: a switch applies from the next one. All of it unless given. */
+  changes?: () => AutoShowChanges;
   /** The patterns the rig can play. */
   patterns: readonly { id: string }[];
   /** Whether a rig with LED bars can take the pixel patterns. */
@@ -56,6 +63,7 @@ export interface LiveDirectorOptions {
 
 class LiveDirector {
   declare _apply: (patch: Patch) => unknown;
+  declare _changes: () => AutoShowChanges;
   declare _available: Set<string>;
   declare _pixels: () => boolean;
   declare _usablePatterns: () => ReadonlySet<string> | undefined;
@@ -75,10 +83,12 @@ class LiveDirector {
   declare _heldUntil: number;
   declare _silent: boolean;
   declare _building: boolean;
+  declare _doubled: boolean;
   declare _lastAccentAt: number;
   declare _timers: Set<unknown>;
 
-  constructor({ applyPatch, patterns, pixels = () => false, usablePatterns = () => undefined, now = () => performance.now(),
+  constructor({ applyPatch, patterns, changes = () => ({ effects: true, colours: true, accents: true }),
+    pixels = () => false, usablePatterns = () => undefined, now = () => performance.now(),
     setTimer = (fn, ms) => setTimeout(fn, ms), clearTimer = (t) => clearTimeout(t as ReturnType<typeof setTimeout>) }: LiveDirectorOptions) {
     // Called from the live input's events, where a throw would end the server:
     // a patch refused (a strobe burst before the photosensitivity
@@ -91,6 +101,7 @@ class LiveDirector {
         return undefined;
       }
     };
+    this._changes = changes;
     this._available = new Set(patterns.map((p) => p.id));
     this._pixels = pixels;
     this._usablePatterns = usablePatterns;
@@ -109,6 +120,7 @@ class LiveDirector {
     this._heldUntil = 0;
     this._silent = false;
     this._building = false;
+    this._doubled = false;
     this._lastAccentAt = -Infinity;
     this._timers = new Set();
   }
@@ -130,7 +142,7 @@ class LiveDirector {
     this._timers.clear();
     this._silent = false;
     this._building = false;
-    this._apply({ energyOverride: null, beatDivision: 1 });
+    this._apply({ energyOverride: null, ...this._pace() });
   }
 
   /**
@@ -146,7 +158,7 @@ class LiveDirector {
 
   /** What the rig is showing, for the UI. `holding`: a hand's look stays until the director's next one. */
   status(): { active: boolean; pattern: string | null; silent: boolean; holding: boolean } {
-    return { active: this.active, pattern: this._look ? String(this._look.pattern) : null, silent: this._silent,
+    return { active: this.active, pattern: typeof this._look?.pattern === 'string' ? this._look.pattern : null, silent: this._silent,
       holding: this.active && this._heldUntil > 0 };
   }
 
@@ -202,9 +214,17 @@ class LiveDirector {
     return this._bpm > 0 ? (4 * 60000) / this._bpm : 2000;
   }
 
-  /** A new pattern for what is playing, and the palette turned on. */
+  /** The pace back to 1 where it is the director's: Accents is on, or a build it doubled is still on the rig. */
+  _pace(): Patch {
+    const mine = this._doubled || this._changes().accents;
+    this._doubled = false;
+    return mine ? { beatDivision: 1 } : {};
+  }
+
+  /** A new pattern for what is playing, and the palette turned on: each where its switch is on. */
   _newLook({ fadeMs = 0, rise = false }: { fadeMs?: number; rise?: boolean } = {}): void {
     if (!this.active) return;
+    const { effects, colours } = this._changes();
     this._seed++;
     // Well apart from the last few, round the wheel.
     this._hue = goldenStep(this._seed, WHEEL.length);
@@ -223,16 +243,17 @@ class LiveDirector {
     });
     const at = (k: number) => WHEEL[(this._hue + k) % WHEEL.length];
     const look: Patch = {
-      pattern,
-      colorA: at(0), colorB: at(3), colorC: at(5), colorD: at(7),
-      beatDivision: 1,
-      ...(pattern.startsWith('v2.') ? { pixelPattern: null, panelPattern: null, pixelMap: 'stage', pixelSpan: null, pixelFrom: null, split: null } : {}),
-      ...(fadeMs > 0 ? { fadeMs: Math.min(10000, Math.round(fadeMs)) } : {}),
+      ...(effects ? { pattern } : {}),
+      ...(colours ? { colorA: at(0), colorB: at(3), colorC: at(5), colorD: at(7) } : {}),
+      ...this._pace(),
+      ...(effects && pattern.startsWith('v2.') ? { pixelPattern: null, panelPattern: null, pixelMap: 'stage', pixelSpan: null, pixelFrom: null, split: null } : {}),
+      // Only with something to fade to: a fade alone would blend the frame it started on into the picture that plays on.
+      ...(fadeMs > 0 && (effects || colours) ? { fadeMs: Math.min(10000, Math.round(fadeMs)) } : {}),
     };
     this._look = look;
     this._bars = 0;
     this._building = false;
-    this._apply(look);
+    if (Object.keys(look).length) this._apply(look);
   }
 
   _burst(kind: string, ms: number): void {
@@ -265,26 +286,35 @@ class LiveDirector {
         this._newLook({ fadeMs: rising ? 0 : this._barMs() * 2, rise: rising });
         break;
       }
-      case 'BUILDUP':
+      case 'BUILDUP': {
         if (this._building || this._silent || this._heldUntil) break;
         this._building = true;
-        if (this._available.has('v2.risingWall') && automaticPattern('v2.risingWall', this._usablePatterns())) {
-          this._look = { ...this._look, pattern: 'v2.risingWall', beatDivision: 2, pixelPattern: null, panelPattern: null,
+        const { effects, colours, accents } = this._changes();
+        const pace: Patch = accents ? { beatDivision: 2 } : {};
+        if (accents) this._doubled = true;
+        if (effects && this._available.has('v2.risingWall') && automaticPattern('v2.risingWall', this._usablePatterns())) {
+          // The wall plays over the look as it was set, less what a switch has taken from the director since.
+          const kept: Patch = { ...this._look };
+          if (!colours) for (const slot of COLOUR_SLOTS) delete kept[slot];
+          if (!accents) delete kept.beatDivision;
+          this._look = { ...kept, pattern: 'v2.risingWall', ...pace, pixelPattern: null, panelPattern: null,
             pixelMap: 'stage', pixelSpan: fillBeats('v2.risingWall'), pixelFrom: null, split: null };
           this._apply(this._look);
-        } else this._apply({ beatDivision: 2 });
+        } else if (accents) this._apply(pace);
         break;
+      }
       case 'DROP': {
         // A drop heard in a pause is not one: its gesture would light the dark and stay, as no timer ends a burst in silence.
         if (this._silent) break;
         if (!this._heldUntil) this._newLook({ rise: true });
+        if (!this._changes().accents) break;
         const kind = burstFor({ moment: 'drop', character: this._character, score: null, drive: this._drive() });
         this._burst(kind, Math.max(800, Math.min(2500, this._barMs())));
         this._lastAccentAt = now;
         break;
       }
       case 'ENERGY_SPIKE': {
-        if (now - this._lastAccentAt < ACCENT_COOLDOWN_MS || this._silent) break;
+        if (!this._changes().accents || now - this._lastAccentAt < ACCENT_COOLDOWN_MS || this._silent) break;
         const drive = this._drive();
         if (drive < 0.45) break;
         this._lastAccentAt = now;
@@ -298,7 +328,7 @@ class LiveDirector {
         this._silent = true;
         this._building = false;
         // Held, not timed: the rig stays dark until the music comes back.
-        this._apply({ energyOverride: 'kill', beatDivision: 1 });
+        this._apply({ energyOverride: 'kill', ...this._pace() });
         break;
       default:
         break;
