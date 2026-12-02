@@ -370,6 +370,8 @@ main {
 .mode-setup-button { min-width: 0; padding-inline: .875rem; background: var(--surface); border-color: var(--border); border-radius: var(--radius); }
 .mode-setup-current { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .mode-setup-caret { font-size: .75rem; }
+/* The running dot rides the button's corner, so the button is as wide with it as without. */
+.mode-setup-button .mode-tab-dot { position: absolute; top: .375rem; inset-inline-end: .375rem; margin: 0; }
 .mode-setup-menu {
   position: absolute; top: calc(100% + .25rem); left: 0; z-index: 110;
   display: grid; width: max-content; min-width: 16rem; max-width: calc(100vw - 1rem);
@@ -498,7 +500,8 @@ main {
 
 .perform-sync { display: flex; flex-wrap: wrap; gap: 8px; }
 .perform-tempo, .perform-divisions { display: flex; flex-wrap: wrap; gap: 4px; align-items: center; }
-.perform-bpm { min-width: 4.5em; font-variant-numeric: tabular-nums; }
+/* Five digits and the button's padding, as a width: a tenth that comes or goes cannot widen it. */
+.perform-bpm { flex: none; width: calc(5ch + 2em); justify-content: center; font-variant-numeric: tabular-nums; }
 .perform-bpm-input { width: 5.5em; }
 .perform-chip {
   display: inline-flex;
@@ -514,6 +517,10 @@ main {
 .perform-chip-dot { width: 10px; height: 10px; border-radius: 50%; background: var(--border-hi); flex: none; }
 .perform-chip-label { font-size: 11px; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; color: var(--muted); }
 .perform-chip-value { font-weight: 600; }
+/* The Clock chip's tempo lies over its widest reading, unseen, which alone sizes the box: the reading cannot widen the chip. */
+.perform-chip-tempo { position: relative; display: inline-block; font-variant-numeric: tabular-nums; }
+.perform-chip-tempo::before { content: attr(data-widest); visibility: hidden; }
+.perform-chip-tempo > span { position: absolute; inset-block-start: 0; inset-inline-start: 0; white-space: nowrap; }
 .chip-ok .perform-chip-dot { background: var(--green); }
 .chip-warn { border-color: var(--amber); }
 .chip-warn .perform-chip-dot { background: var(--amber); }
@@ -1129,7 +1136,8 @@ input[type=range]::-moz-range-thumb {
   background: var(--wash-blue);
 }
 .effects-now-label { font-size: 9px; font-weight: 800; letter-spacing: .1em; text-transform: uppercase; color: var(--text-blue); }
-.effects-now-name { flex: 1; min-width: 0; font-size: 14px; font-weight: 800; color: var(--text); overflow-wrap: anywhere; }
+/* The name takes the chip's free width, so the pencil stands at its end whatever the effect is called. */
+.effects-now .now-playing { flex: 1; min-width: 0; overflow-wrap: anywhere; }
 .effects-now-app { font-size: 9px; font-weight: 700; letter-spacing: .1em; text-transform: uppercase; color: var(--muted); }
 .effects-now-layers { flex-basis: 100%; font-size: 11px; color: var(--muted); }
 /* The picture's layers under the chip: one muted line, wrapping between layers on a phone.
@@ -1137,6 +1145,8 @@ input[type=range]::-moz-range-thumb {
 .picture-layers { display: flex; flex-wrap: wrap; row-gap: 2px; margin: 0 4px; overflow: hidden; font-size: 11px; line-height: 1.4; color: var(--muted); }
 .picture-layer { min-width: 0; margin-left: -1px; padding: 0 6px; border-left: 1px solid var(--border); overflow-wrap: anywhere; }
 .picture-layer-name { font-weight: 700; color: var(--text); }
+/* The main effect's name takes the line's free width, so the Background link after it keeps its place. */
+.picture-layer[data-layer="main"] { flex-grow: 1; }
 /* On a phone the chip right above names the main effect; the strip keeps the layers over and under it. */
 @media (max-width: 640px) { .picture-layer[data-layer="main"] { display: none; } }
 .effects-search {
@@ -2537,11 +2547,13 @@ input[type=range]::-moz-range-thumb {
 }
 .preview-paused .btn { margin-inline-start: auto; }
 .preview-paused.over { position: absolute; inset: auto .75rem .75rem; z-index: 3; cursor: default; }
-/* Pause preview and Resume preview share one box, as wide as the longer label. */
+/* Pause preview and Resume preview share one box, as wide as the longer label; it stays, empty, while neither is offered. */
 .preview-toggle { flex-direction: column; gap: 0; }
 .preview-toggle::after { content: attr(data-other); height: 0; overflow: hidden; visibility: hidden; }
+.preview-toggle.kept { visibility: hidden; }
+/* The feed's tags share one box, as wide as the longest: data-alt lists them, one to a line. */
 .stage-tag { display: inline-flex; flex-direction: column; align-items: center; }
-.stage-tag::before { content: attr(data-alt); height: 0; overflow: hidden; visibility: hidden; }
+.stage-tag::before { content: attr(data-alt); height: 0; overflow: hidden; visibility: hidden; white-space: pre; }
 
 /* =============================================================
    LOG — the server's log and health, under Settings, Check
@@ -3070,7 +3082,9 @@ input[type=range]::-moz-range-thumb {
 .global-arm-state, .global-blackout-state { font-size: 10px; font-weight: 800; letter-spacing: .08em; text-transform: uppercase; white-space: nowrap; }
 .global-master { display: flex; align-items: center; gap: 6px; min-height: 44px; font-size: 12px; color: var(--text-2); }
 .global-master input { width: 7rem; min-height: 44px; }
-.global-master-value { min-width: 4ch; font-variant-numeric: tabular-nums; text-align: right; color: var(--text); }
+/* 100% sizes the value's box, so it is one width from 0% to 100% (4ch was narrower than 100%: the % is wider than a digit). */
+.global-master-value { display: inline-flex; flex-direction: column; flex: none; font-variant-numeric: tabular-nums; text-align: right; color: var(--text); }
+.global-master-value::before { content: '100%'; height: 0; overflow: hidden; visibility: hidden; }
 .global-master input[type=range] { background: none; border: 0; border-radius: 0; }
 .global-master input[type=range]::-webkit-slider-runnable-track { height: 6px; background: var(--surface); border: 1px solid var(--border); border-radius: 999px; }
 .global-master input[type=range]::-webkit-slider-thumb { width: 16px; height: 16px; margin-top: -6px; }

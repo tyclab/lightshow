@@ -84,6 +84,45 @@ test('on Show, a stopped stage says Play starts it, and Blackout names itself an
   await expect(note, 'playing, nothing to explain').toHaveCount(0);
 });
 
+// 2026-12-01, "why does the layout jitter?": on Blackout and on Arm the tag shrank to its word and Pause preview left
+// the row, so the format, the viewpoints and Haze jumped sideways, and on a phone the row count and the stage with it.
+for (const [width, height] of [[1280, 900], [390, 844]]) {
+  test(`at ${width}px the stage tools on Show keep their place under Blackout and while armed`, async ({ page, request }) => {
+    await page.setViewportSize({ width, height });
+    await open(page, 'show');
+    const tools = page.locator('#panel-show .stage3d-tools');
+    const tag = tools.locator('.panel-tag');
+    await expect(page.locator('#panel-show .stage3d-canvas')).toBeVisible();
+    // Against the toolbar's own corner, and of the stage its top edge alone: the banners Blackout and Arm bring push
+    // the page down and take their height from the window's share.
+    const read = () => tools.evaluate((bar) => {
+      const origin = bar.getBoundingClientRect();
+      const at = (e) => { const r = e.getBoundingClientRect(); return { x: r.x - origin.x, y: r.y - origin.y, w: r.width, h: r.height }; };
+      const parts = { toolbar: { w: origin.width, h: origin.height }, stageTop: at(bar.parentElement.querySelector('.stage3d-wrap')).y };
+      for (const part of bar.querySelectorAll('[role="group"], .stage3d-haze')) parts[part.getAttribute('aria-label') || 'Haze'] = at(part);
+      return parts;
+    });
+    await expect(tag).toHaveText('Preview (disarmed)');
+    await expect(tools.getByRole('button', { name: 'Pause preview', exact: true })).toHaveCount(1);
+    const before = await read();
+    expect(Object.keys(before)).toEqual(expect.arrayContaining(['Stage format', 'Viewpoint']));
+    try {
+      await control(request, 'blackout');
+      await expect(tag).toHaveText('Blackout');
+      await expect(tools.getByRole('button', { name: 'Pause preview', exact: true })).toHaveCount(0);
+      expect(await read(), 'under Blackout').toEqual(before);
+      await control(request, 'restore');
+      await control(request, 'arm');
+      await expect(tag).toHaveText('Live output');
+      await expect(tools.getByRole('button', { name: 'Pause preview', exact: true })).toHaveCount(0);
+      expect(await read(), 'armed').toEqual(before);
+    } finally {
+      await control(request, 'restore');
+      await control(request, 'disarm');
+    }
+  });
+}
+
 test('without WebGL the Stage view says so', async ({ page }) => {
   await page.addInitScript(() => {
     const getContext = HTMLCanvasElement.prototype.getContext;

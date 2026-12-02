@@ -92,7 +92,9 @@ history. The rulings below stay.
   are, works with `outputs.idleStopMin` 0 and is not stored, so a reload draws the preview again. Paused,
   by the button or by idleness, the toolbar shows "Resume preview" in Pause preview's box, and the note lies
   over the stage as the Blackout note does, so neither the toolbar nor the stage moves ("fix all bugs",
-  2026-11-15). The preview's two tags share one box for the same reason. The Rig view's plan, which has no
+  2026-11-15). The feed's tags (the preview's two, Blackout, Live output, Offline) share one box for the same
+  reason, and Pause preview's box stays in the row, empty, while it is not offered, so Blackout and Arm move
+  nothing in the toolbar either (2026-12-01: "why does the layout jitter?"). The Rig view's plan, which has no
   such toolbar, carries the note and its Resume over the plan; a view without a stage (the DMX monitor's
   fallback) keeps its line and its own Resume.
 - A disarmed show nobody attends stops after 60 minutes (2026-11-14): "if not we should make sure it
