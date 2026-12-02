@@ -21,6 +21,9 @@ This outranks the README, `docs/` and what the code happens to hold.
 - Fix what you find: a doubled control, a control that does nothing, dead code or a false sentence
   in the files a change touches is fixed in that change, without asking. What a change leaves
   undone it names with the reason it could not be built; its scope is no reason.
+- The code and the saved data are the facts. A document, a comment, a commit or pull request text
+  and another agent's report are claims: check them in the code before you state them or build on
+  them, and delete the sentence that turns out false.
 - Less: before improving a view, feature or route, check that it is used (saved data, callers, the
   party start). If it is not, do not tidy it: put its removal to the operator as one question with
   that evidence. A recorded decision is no reason to keep a part; the newest word wins.
