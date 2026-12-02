@@ -169,6 +169,31 @@ test('Perform types the tempo, nudges it by one, halves and doubles it, and sets
   }
 });
 
+// 2026-12-01, "why does the layout jitter?": a tempo heard live crosses whole numbers all the time, and each tenth that
+// came or went changed the width of the Clock chip and of the tempo button, pushing what stands after them.
+test('the tempo row keeps its place whatever the tempo reads', async ({ page, request }) => {
+  const box = (locator) => locator.evaluate((e) => { const r = e.getBoundingClientRect(); return { x: r.x, y: r.y, w: r.width, h: r.height }; });
+  await page.setViewportSize({ width: 1920, height: 1080 });
+  await open(page, 'perform');
+  const sync = page.getByRole('region', { name: 'Sync health' });
+  const tempo = sync.getByRole('group', { name: 'Tempo', exact: true });
+  const button = tempo.locator('.perform-bpm');
+  const parts = {
+    clock: sync.locator('.perform-chip', { hasText: 'Clock' }), button, tempo,
+    minus: tempo.getByRole('button', { name: 'Tempo −1 BPM' }), live: sync.locator('.perform-chip', { hasText: 'Live input' }),
+  };
+  const read = async (bpm, text) => {
+    await set(request, { bpm });
+    await expect(button).toHaveText(text);
+    await expect(parts.clock).toContainText(`${text} BPM`);
+    const at = {};
+    for (const [name, locator] of Object.entries(parts)) at[name] = await box(locator);
+    return at;
+  };
+  const whole = await read(166, '166');
+  for (const [bpm, text] of [[166.4, '166.4'], [99.7, '99.7'], [20, '20'], [299.9, '299.9']]) expect(await read(bpm, text), `at ${bpm} BPM`).toEqual(whole);
+});
+
 test('the bank tabs switch the eight pads shown', async ({ page, request }) => {
   await open(page, 'perform');
   const { pads } = await state(request);

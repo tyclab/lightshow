@@ -1,5 +1,5 @@
 import { useRef, useState } from 'preact/hooks';
-import { WHEEL_BACKGROUND, onWheel, ordinal, rangePath, readableOn, stopsPath, unitsOf, wheelPick, wheelPlace } from '../../src/shared/colour-wheel.ts';
+import { WHEEL_BACKGROUND, onWheel, ordinal, rangePath, readableOn, shownHex, stopsPath, unitsOf, wheelPick, wheelPlace } from '../../src/shared/colour-wheel.ts';
 
 /**
  * A sequence of colours on a colour wheel: each colour a numbered point, the
@@ -123,7 +123,7 @@ export function StopOrder({ name, stops, selected, onSelect, onHex, onReorder, o
         <button type="button" class="stop-ordinal" aria-pressed={selected === i} aria-label={`Select ${ordinal(i)} ${name} colour`}
           onClick={() => onSelect(i)}>{ordinal(i)}</button>
         {random ? <span class="stop-chip random">Random</span>
-          : <label class="stop-chip" style={{ '--stop': hex.slice(0, 7), color: readableOn(hex) }} onClick={() => onSelect(i)}>
+          : <label class="stop-chip" style={{ '--stop': shownHex(hex), color: readableOn(shownHex(hex)) }} onClick={() => onSelect(i)}>
             <span>{hex.slice(0, 7)}</span>
             <input type="color" aria-label={`${name} colour ${i + 1}`} value={hex.slice(0, 7).toLowerCase()}
               onChange={(e) => onHex(i, e.currentTarget.value.toUpperCase())} />

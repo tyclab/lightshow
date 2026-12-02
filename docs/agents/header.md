@@ -92,7 +92,9 @@ history. The rulings below stay.
   are, works with `outputs.idleStopMin` 0 and is not stored, so a reload draws the preview again. Paused,
   by the button or by idleness, the toolbar shows "Resume preview" in Pause preview's box, and the note lies
   over the stage as the Blackout note does, so neither the toolbar nor the stage moves ("fix all bugs",
-  2026-11-15). The preview's two tags share one box for the same reason. The Rig view's plan, which has no
+  2026-11-15). The feed's tags (the preview's two, Blackout, Live output, Offline) share one box for the same
+  reason, and Pause preview's box stays in the row, empty, while it is not offered, so Blackout and Arm move
+  nothing in the toolbar either (2026-12-01: "why does the layout jitter?"). The Rig view's plan, which has no
   such toolbar, carries the note and its Resume over the plan; a view without a stage (the DMX monitor's
   fallback) keeps its line and its own Resume.
 - A disarmed show nobody attends stops after 60 minutes (2026-11-14): "if not we should make sure it
@@ -162,6 +164,14 @@ history. The rulings below stay.
   step only at 35, 47.5, 68.75 and 120em, the columns follow the view's own width at 68.75em, and in two
   columns a list keeps four rows of tiles and the preview 15rem and a third of its width; when those floors
   do not fit, the page scrolls.
+- A palette picked on Show is the show's, not the playing effect's (2026-12-01: asked whether it should stay
+  "for every effect and for Auto show, until you pick another", the operator answered "1", stay for all; before,
+  "i tried changeing clours and was a mess": the pick coloured the playing effect alone, the next effect dropped
+  it and the auto show set four colours of its own at every look). The list sets the show's palette (the one
+  Perform calls Global override), which every effect plays; its first row, Each effect's own colours, takes it
+  off. The wheel and the order show the colours in play, and a colour changed there makes them the show's
+  palette. Colour distribution stays the effect's own. A Disco keeps its Bands card, with Play the bands while
+  the show's palette plays over them.
 - The open colour editor makes the page longer; it does not take the palettes' room (2026-11-14, 15:17: "the
   colour wheel should move or resize the panel not go over it"; asked which, the operator chose "Push down").
   In two columns the palette list is what the window leaves, so an editor inside that share shrank the list

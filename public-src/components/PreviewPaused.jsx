@@ -26,24 +26,25 @@ export function PreviewPaused({ fallback = false, over = false } = {}) {
   );
 }
 
-const PREVIEW_TAGS = ['Preview (disarmed)', 'Preview paused'];
+// Every tag of a stage that draws the feed (stageMode in utils.js).
+const FEED_TAGS = ['Preview (disarmed)', 'Preview paused', 'Blackout', 'Live output', 'Offline'];
 
-/** The stage's tag. The preview's two share one box, so pausing never reflows the toolbar or moves the stage. */
+/** The stage's tag. The feed's tags share one box, so pausing, Blackout and Arm never reflow the toolbar or move the stage. */
 export function StageTag({ tag, class: cls }) {
-  if (!PREVIEW_TAGS.includes(tag)) return <span class={cls}>{tag}</span>;
-  const [other] = PREVIEW_TAGS.filter((each) => each !== tag);
-  return <span class={`${cls} stage-tag`} data-alt={other}>{tag}</span>;
+  if (!FEED_TAGS.includes(tag)) return <span class={cls}>{tag}</span>;
+  return <span class={`${cls} stage-tag`} data-alt={FEED_TAGS.join('\n')}>{tag}</span>;
 }
 
 /**
  * Pause preview, and Resume preview in the same box while paused: only this page lets its feeds go, as an idle page
- * does; nothing reaches the server. Both labels size the box, so the swap moves nothing.
+ * does; nothing reaches the server. Both labels size the box, so the swap moves nothing. While neither is offered
+ * (armed, under Blackout, offline, an audition) the box stays in the row, unseen and out of reach, so nothing after it moves.
  */
 export function PreviewToggle({ pausable }) {
   const paused = idlePause.paused.value !== null;
-  if (!paused && !pausable) return null;
+  const offered = paused || pausable;
   const [label, other] = paused ? ['Resume preview', 'Pause preview'] : ['Pause preview', 'Resume preview'];
-  return <button type="button" class="btn sm preview-toggle" aria-label={label} data-other={other}
+  return <button type="button" class={`btn sm preview-toggle${offered ? '' : ' kept'}`} aria-label={label} data-other={other} disabled={!offered}
     title={paused ? 'Draw the preview again; starts nothing' : 'Stop drawing the preview on this page; the show and other pages go on'}
     onClick={() => (paused ? idlePause.resume() : idlePause.pause())}><span>{label}</span></button>;
 }

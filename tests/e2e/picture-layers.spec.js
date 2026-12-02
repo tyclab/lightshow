@@ -2,7 +2,7 @@
 // beside it follow the Background card and what plays over the effect, from the state.
 
 import { test, expect } from '@playwright/test';
-import { open, reset, set, state } from './helpers.js';
+import { control, open, reset, set, state } from './helpers.js';
 
 const nameOf = (patterns, id) => patterns.find((p) => p.id === id).name;
 const FOLLOW = { version: 1, mode: 'follow', level: 1, colour: { r: 255, g: 160, b: 70, w: 0, a: 0, uv: 0 } };
@@ -47,5 +47,31 @@ for (const view of ['effects']) {
     expect(strip.y).toBeGreaterThanOrEqual(chip.y + chip.height - 0.5);
     expect(strip.y + strip.height).toBeLessThanOrEqual(search.y + 0.5);
     await card.locator('.effects-now').getByRole('button', { name: `Edit ${nameOf(patterns, 'chase')}`, exact: true }).click({ trial: true });
+  });
+}
+
+// 2026-12-01, "why does the layout jitter?": Auto show changes the effect by itself every few bars, and the chip's pencil
+// and the Background link stood right after the effect's name, so both moved with every change, and with Stop.
+for (const [width, height] of [[1280, 900], [768, 1024]]) {
+  test(`at ${width}px the pencil on the chip and the Background link keep their place whatever the effect is called`, async ({ page, request }) => {
+    const box = (locator) => locator.evaluate((e) => { const r = e.getBoundingClientRect(); return { x: r.x, y: r.y, w: r.width, h: r.height }; });
+    const { patterns } = await state(request);
+    const byLength = patterns.filter((p) => !p.retired).sort((a, b) => a.name.length - b.name.length);
+    const short = byLength[0], long = byLength.at(-1);
+    await page.setViewportSize({ width, height });
+    await open(page, 'effects');
+    const card = page.locator('.card.effects');
+    const layers = card.getByRole('group', { name: 'Picture layers' });
+    const read = async (text) => {
+      await expect(layers.locator('[data-layer="main"]')).toHaveText(`Main effect: ${text}`);
+      await expect(card.locator('.effects-now .now-playing')).toContainText(`Main effect: ${text}`);
+      return { pencil: await box(card.locator('.effects-now .effect-edit')), background: await box(layers.locator('[data-layer="background"]')) };
+    };
+    await set(request, { pattern: short.id });
+    const before = await read(short.name);
+    await set(request, { pattern: long.id });
+    expect(await read(long.name), `${short.name} to ${long.name}`).toEqual(before);
+    await control(request, 'stop');
+    expect(await read(`${long.name} (stopped)`), 'stopped').toEqual(before);
   });
 }

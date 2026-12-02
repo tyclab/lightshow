@@ -459,13 +459,79 @@ test('G7: a playing Auto show marks the Setup button and the Music entry, and Mu
     const panel = page.locator(AUTO);
     await expect(panel.locator('.auto-badge')).toHaveText('By ear');
     await expect(panel.getByRole('status')).toContainText('live input hears');
-    await expect(panel.locator('input, select, textarea'), 'the panel holds the status and no setting').toHaveCount(0);
+    await expect(panel.locator('input, select, textarea'), 'the panel holds the status and the three switches').toHaveCount(3);
     await control(request, 'stop');
     await expect(setup.locator('.mode-tab-dot'), 'gone when Auto stops').toHaveCount(0);
     await expect(panel.locator('.auto-badge')).toHaveText('Idle');
   } finally {
     await control(request, 'stop');
     await stopListening(request);
+  }
+});
+
+// 2026-12-01, "why does the layout jitter?": the running dot took room between the label and the caret, so the tab
+// grew and its caret moved whenever Auto show started or stopped.
+for (const [width, height, view] of [[1280, 900, 'effects'], [390, 844, 'show']]) {
+  test(`at ${width}px on ${view} the Setup tab keeps its width and its caret whether Auto show runs or not`, async ({ page, request }) => {
+    const box = (locator) => locator.evaluate((e) => { const r = e.getBoundingClientRect(); return { x: r.x, y: r.y, w: r.width, h: r.height }; });
+    await page.setViewportSize({ width, height });
+    await listenLive(request);
+    await open(page, view);
+    const setup = page.getByRole('navigation', { name: 'Views' }).getByRole('button', { name: /^Setup/ });
+    const dot = setup.locator('.mode-tab-dot');
+    const parts = { tab: setup, label: setup.locator('.mode-tab-label'), caret: setup.locator('.mode-setup-caret') };
+    const read = async () => {
+      const at = {};
+      for (const [name, locator] of Object.entries(parts)) at[name] = await box(locator);
+      return at;
+    };
+    await expect(dot).toHaveCount(0);
+    const off = await read();
+    await control(request, 'start', 'auto');
+    try {
+      await expect(dot).toBeVisible();
+      expect(await read(), 'Auto show running').toEqual(off);
+      const mark = await box(dot);
+      expect(mark.x, 'the dot inside the tab').toBeGreaterThanOrEqual(off.tab.x);
+      expect(mark.x + mark.w).toBeLessThanOrEqual(off.tab.x + off.tab.w);
+      expect(mark.y).toBeGreaterThanOrEqual(off.tab.y);
+      expect(mark.y + mark.h).toBeLessThanOrEqual(off.tab.y + off.tab.h);
+      for (const name of ['label', 'caret']) {
+        const text = off[name];
+        const apart = mark.x >= text.x + text.w || mark.x + mark.w <= text.x || mark.y >= text.y + text.h || mark.y + mark.h <= text.y;
+        expect(apart, `the dot clear of the ${name}`).toBe(true);
+      }
+    } finally {
+      await control(request, 'stop');
+      await stopListening(request);
+    }
+  });
+}
+
+test('the Auto show panel has a switch for effects, colours and accents: on by default, saved when switched and kept over a reload', async ({ page, request }) => {
+  const stored = async () => (await (await request.get('/api/settings')).json()).settings.autoShow;
+  try {
+    await open(page, 'sources/auto');
+    const group = page.locator(AUTO).getByRole('group', { name: 'Auto show changes' });
+    const box = (name) => group.getByRole('checkbox', { name, exact: true });
+    await expect(group.getByRole('checkbox')).toHaveCount(3);
+    // Enabled once the stored settings are in: from there a box shows what is stored.
+    for (const name of ['Effects', 'Colours', 'Accents']) {
+      await expect(box(name)).toBeEnabled();
+      await expect(box(name), `${name} is on by default`).toBeChecked();
+    }
+    await expect(box('Colours')).toHaveAccessibleDescription('Four new base colours with each look.');
+    await box('Colours').uncheck();
+    await expect.poll(stored, 'switching it saves it').toEqual({ effects: true, colours: false, accents: true });
+    await page.reload();
+    await expect(box('Colours'), 'still off after a reload').not.toBeChecked();
+    await expect(box('Colours')).toBeEnabled();
+    await expect(box('Effects')).toBeChecked();
+    await expect(box('Accents')).toBeChecked();
+    await box('Colours').check();
+    await expect.poll(stored).toEqual({ effects: true, colours: true, accents: true });
+  } finally {
+    await request.put('/api/settings', { data: { autoShow: { effects: true, colours: true, accents: true } } });
   }
 });
 
