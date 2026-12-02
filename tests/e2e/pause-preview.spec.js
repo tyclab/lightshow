@@ -1,6 +1,8 @@
-// A preview can be paused (Show v3 fixes, G1). The operator, 2026-11-15: "explain to me why the button top stop
-// preview is removed." Disarmed, a stage drawing the server's feed, stopped or playing, offers one Pause preview: the
-// page lets its own feeds go as the idle pause does, until Resume preview or Arm. Nothing reaches the server.
+// The preview pauses by itself only. The operator, 2026-12-02, on Pause preview in the stage's toolbar beside the header's
+// Play and Stop ("doubled controlls?"): "yes remove button manual". No stage has a button to pause or resume. A disarmed
+// page nobody touches for outputs.idleStopMin lets its own feeds go; the notice lies over the stage and is the control: a
+// click on the stage, or Enter on the notice, brings the feeds back and starts nothing. The page's clock is faked, the
+// server's is not.
 
 import { test, expect } from '@playwright/test';
 import { control, open, reset, set } from './helpers.js';
@@ -8,9 +10,11 @@ import { stageImage, stageMotion } from './stage-image.js';
 import { watchControlWrites } from './audition-isolation.js';
 
 const FEED = 'Preview (disarmed)';
+const NOTE = 'Preview paused after 60 minutes without input. Click or tap to resume.';
 const STOPPED_NOTE = 'Stopped: the stage shows the show as it stands. Play, in the header, starts it.';
 const BACKGROUND_OFF = { version: 1, mode: 'off', level: 1, colour: { r: 0, g: 0, b: 0, w: 0, a: 0, uv: 0 } };
 const FORMATS = ['3D', '2D'];
+const HELD = { dmx: 'subscribe', picture: 'subscribe' };
 
 // Each case reads the stage's motion before and after: a few seconds of screenshots in 3D.
 test.describe.configure({ timeout: 90_000 });
@@ -26,31 +30,43 @@ test.afterEach(async ({ request }) => {
 
 const awake = async (request) => (await (await request.get('/api/health')).json()).engine.awake;
 const controlOf = async (request) => (await (await request.get('/api/control')).json()).control;
-const pauseButton = (page) => page.getByRole('button', { name: 'Pause preview', exact: true });
-// PR 9: Resume preview stands in the stage's toolbar, in Pause preview's box; the notice is the note alone.
-const resumeButton = (page) => page.getByRole('button', { name: 'Resume preview', exact: true });
-const notice = (page) => page.getByRole('status').filter({ hasText: /^Preview paused\./ });
+const byHand = (page) => page.getByRole('button', { name: /^(Pause|Resume) preview$/ });
+const notice = (page) => page.getByRole('status').filter({ hasText: /^Preview paused after/ });
 const tag = (page) => page.locator('.stage3d-tools .panel-tag');
+/** The drawing in `format`. Paused, its notice covers it: a click on the drawing is a click on the notice. */
+const stageOf = (page, format) => (format === '3D' ? page.locator('.stage3d-wrap') : page.getByRole('group', { name: 'Stage layout, viewed from the audience' }));
 
-/** What this page's socket asked of each topic last, and how many DMX frames it heard. */
+/** What this page's sockets asked of the topics, in order, and how many DMX frames they heard. */
 function feeds(page) {
-  const seen = { topics: {}, dmxFrames: 0 };
+  const seen = { asked: [], dmxFrames: 0 };
   page.on('websocket', (ws) => {
     ws.on('framesent', ({ payload }) => {
       if (typeof payload !== 'string' || !payload.startsWith('42')) return;
       const [event, topics] = JSON.parse(payload.slice(payload.indexOf('[')));
-      if (event === 'subscribe' || event === 'unsubscribe') for (const topic of topics) seen.topics[topic] = event;
+      if (event === 'subscribe' || event === 'unsubscribe') for (const topic of topics) seen.asked.push([topic, event]);
     });
     ws.on('framereceived', ({ payload }) => { if (typeof payload === 'string' && payload.includes('"dmx-frame"')) seen.dmxFrames++; });
   });
   return seen;
 }
+/** What was asked of each topic last, among `asked` from `since` on. */
+const latest = (seen, since = 0) => Object.fromEntries(seen.asked.slice(since));
 
 async function useFormat(page, format) {
   if (format === '2D') {
     await page.locator('.stage3d-tools').getByRole('button', { name: '2D plot', exact: true }).click();
     await expect(page.getByRole('group', { name: 'Stage layout, viewed from the audience' })).toBeVisible();
   }
+}
+
+/**
+ * An hour of the page's clock without input: the page pauses. The jump also runs out socket.io's ping wait, so the page
+ * may be reconnecting as it pauses and its unsubscribe never leaves: what the server holds is read from the server.
+ */
+async function idle(page) {
+  await page.clock.fastForward('01:00:00');
+  await expect(notice(page)).toHaveText(NOTE);
+  await expect(byHand(page), 'no button resumes: the notice does').toHaveCount(0);
 }
 
 /** Every lamp of the 2D plot on every animation frame for `ms`. */
@@ -93,255 +109,242 @@ async function rests(page, format) {
 }
 
 for (const format of FORMATS) {
-  test(`${format}: stopped, Pause preview lets this page's feeds go; Resume preview brings them back and starts nothing`, async ({ page, request }) => {
+  test(`${format}: stopped, an idle page lets its feeds go; a click on the stage brings them back and starts nothing`, async ({ page, request }) => {
     await control(request, 'stop');
     const socket = feeds(page);
     const writes = watchControlWrites(page);
     const stopped = page.getByRole('status').filter({ hasText: STOPPED_NOTE });
+    await page.clock.install();
     await open(page, 'show');
     await useFormat(page, format);
     await expect(tag(page)).toHaveText(FEED);
     await expect(stopped).toBeVisible();
-    await expect.poll(() => socket.topics).toEqual({ dmx: 'subscribe', picture: 'subscribe' });
+    await expect(byHand(page), 'no button pauses a stage').toHaveCount(0);
+    await expect.poll(() => latest(socket)).toEqual(HELD);
     await expect.poll(() => awake(request)).toContain('dmx');
 
-    await pauseButton(page).click();
-    await expect(notice(page)).toHaveText('Preview paused.');
+    await idle(page);
     await expect(tag(page)).toHaveText('Preview paused');
-    await expect(pauseButton(page), 'paused, nothing more to pause').toHaveCount(0);
-    await expect.poll(() => socket.topics).toEqual({ dmx: 'unsubscribe', picture: 'unsubscribe' });
+    await expect(stopped, 'the pause is the one note read').toHaveCount(0);
     await expect.poll(() => awake(request)).not.toContain('dmx');
     await stillAndDark(page, format);
+    const asked = socket.asked.length;
 
-    await resumeButton(page).click();
+    await stageOf(page, format).click();
     await expect(notice(page)).toHaveCount(0);
     await expect(tag(page)).toHaveText(FEED);
     await expect(stopped).toBeVisible();
-    await expect.poll(() => socket.topics).toEqual({ dmx: 'subscribe', picture: 'subscribe' });
+    await expect.poll(() => latest(socket, asked)).toEqual(HELD);
     await expect.poll(() => awake(request)).toContain('dmx');
     await expect.poll(() => rests(page, format), { message: 'the stopped show stays still', timeout: 15_000 }).toBe(true);
-    expect(writes, 'neither button sends anything').toEqual([]);
+    expect(writes, 'neither the pause nor the click sends anything that changes the show').toEqual([]);
     expect((await controlOf(request)).playing).toBe(false);
   });
 
-  test(`${format}: with the show playing, Pause preview lets only this page's feeds go and changes nothing on the server`, async ({ page, context, request }) => {
+  test(`${format}: with the show playing, an idle page lets only its own feeds go and changes nothing on the server`, async ({ page, browser, baseURL, request }) => {
     const socket = feeds(page);
     const writes = watchControlWrites(page);
+    await page.clock.install();
     await open(page, 'show');
     await useFormat(page, format);
-    const other = await context.newPage();
-    const otherSocket = feeds(other);
-    await open(other, 'stage');
-    await useFormat(other, format);
-    for (const p of [page, other]) await expect(tag(p)).toHaveText(FEED);
-    await expect.poll(() => socket.topics).toEqual({ dmx: 'subscribe', picture: 'subscribe' });
-    await expect.poll(() => otherSocket.topics).toEqual({ dmx: 'subscribe', picture: 'subscribe' });
-    expect(await moves(page, format, 'feed'), 'the feed moves').toBe(true);
-    const before = await controlOf(request);
-    const stateBefore = await (await request.get('/api/state/live')).json();
+    // The other page is in a context of its own, on the real clock: nothing pauses it.
+    const elsewhere = await browser.newContext({ baseURL });
+    try {
+      const other = await elsewhere.newPage();
+      const otherSocket = feeds(other);
+      await open(other, 'stage');
+      await useFormat(other, format);
+      for (const p of [page, other]) await expect(tag(p)).toHaveText(FEED);
+      await expect.poll(() => latest(socket)).toEqual(HELD);
+      await expect.poll(() => latest(otherSocket)).toEqual(HELD);
+      expect(await moves(page, format, 'feed'), 'the feed moves').toBe(true);
+      const before = await controlOf(request);
+      const stateBefore = await (await request.get('/api/state/live')).json();
 
-    await pauseButton(page).click();
-    await expect(tag(page)).toHaveText('Preview paused');
-    await expect.poll(() => socket.topics).toEqual({ dmx: 'unsubscribe', picture: 'unsubscribe' });
-    await stillAndDark(page, format);
-    const heard = socket.dmxFrames;
-    const otherHeard = otherSocket.dmxFrames;
-    // The server sends a frame only when it changed, so the count grows with the chase's steps.
-    await expect.poll(() => otherSocket.dmxFrames, { message: 'the other page keeps receiving', timeout: 10_000 }).toBeGreaterThan(otherHeard + 2);
-    expect(socket.dmxFrames, 'this page receives none').toBe(heard);
-    expect(otherSocket.topics, 'the other page holds its feeds').toEqual({ dmx: 'subscribe', picture: 'subscribe' });
-    await expect(tag(other)).toHaveText(FEED);
-    expect(await moves(other, format, 'other'), 'and draws them').toBe(true);
+      await idle(page);
+      await expect(tag(page)).toHaveText('Preview paused');
+      await stillAndDark(page, format);
+      const heard = socket.dmxFrames;
+      const otherHeard = otherSocket.dmxFrames;
+      // The server sends a frame only when it changed, so the count grows with the chase's steps.
+      await expect.poll(() => otherSocket.dmxFrames, { message: 'the other page keeps receiving', timeout: 10_000 }).toBeGreaterThan(otherHeard + 2);
+      expect(socket.dmxFrames, 'this page receives none').toBe(heard);
+      expect(latest(otherSocket), 'the other page holds its feeds').toEqual(HELD);
+      await expect(tag(other)).toHaveText(FEED);
+      expect(await moves(other, format, 'other'), 'and draws them').toBe(true);
 
-    expect(await controlOf(request), 'no control action: revision, playing, Freeze and Blackout as they were').toEqual(before);
-    const stateAfter = await (await request.get('/api/state/live')).json();
-    expect({ armed: stateAfter.armed, blackout: stateAfter.masterBlackout }).toEqual({ armed: stateBefore.armed, blackout: stateBefore.masterBlackout });
-    expect(writes).toEqual([]);
-  });
-
-  test(`${format}: one Pause preview while disarmed and previewing, none otherwise`, async ({ page, request }) => {
-    await open(page, 'show');
-    await useFormat(page, format);
-    await expect(tag(page)).toHaveText(FEED);
-    await expect(pauseButton(page), 'the feed').toHaveCount(1);
-    await control(request, 'stop');
-    await expect(tag(page)).toHaveText(FEED);
-    await expect(pauseButton(page), 'the stopped feed').toHaveCount(1);
-    await control(request, 'blackout');
-    await expect(tag(page)).toHaveText('Blackout');
-    await expect(pauseButton(page), 'Blackout').toHaveCount(0);
-    await control(request, 'restore');
-    await control(request, 'arm');
-    await expect(tag(page)).toHaveText('Live output');
-    await expect(pauseButton(page), 'armed').toHaveCount(0);
-    await control(request, 'start', 'look');
-    await expect(pauseButton(page), 'armed and playing').toHaveCount(0);
-    await control(request, 'disarm');
-    await expect(tag(page)).toHaveText(FEED);
-    await expect(pauseButton(page)).toHaveCount(1);
+      expect(await controlOf(request), 'no control action: revision, playing, Freeze and Blackout as they were').toEqual(before);
+      const stateAfter = await (await request.get('/api/state/live')).json();
+      expect({ armed: stateAfter.armed, blackout: stateAfter.masterBlackout }).toEqual({ armed: stateBefore.armed, blackout: stateBefore.masterBlackout });
+      expect(writes).toEqual([]);
+    } finally {
+      await elsewhere.close();
+    }
   });
 
   test(`${format}: Arm ends the pause`, async ({ page, request }) => {
-    const socket = feeds(page);
+    await page.clock.install();
     await open(page, 'show');
     await useFormat(page, format);
-    await pauseButton(page).click();
-    await expect(notice(page)).toBeVisible();
-    await expect.poll(() => socket.topics).toEqual({ dmx: 'unsubscribe', picture: 'unsubscribe' });
+    await idle(page);
+    await expect.poll(() => awake(request)).not.toContain('dmx');
     await control(request, 'arm');
     await expect(notice(page)).toHaveCount(0);
     await expect(tag(page)).toHaveText('Live output');
-    await expect.poll(() => socket.topics).toEqual({ dmx: 'subscribe', picture: 'subscribe' });
     await expect.poll(() => awake(request)).toContain('dmx');
   });
 
-  test(`${format}: with the idle stop off, Pause preview still pauses; a reload previews again`, async ({ page, request }) => {
-    expect((await request.put('/api/settings', { data: { outputs: { idleStopMin: 0 } } })).ok()).toBe(true);
+  test(`${format}: the pause is not stored: a reload previews again`, async ({ page, request }) => {
     await control(request, 'stop');
     const socket = feeds(page);
+    await page.clock.install();
     await open(page, 'show');
     await useFormat(page, format);
     await expect(tag(page)).toHaveText(FEED);
-    await pauseButton(page).click();
-    await expect(notice(page)).toHaveText('Preview paused.');
-    await expect.poll(() => socket.topics).toEqual({ dmx: 'unsubscribe', picture: 'unsubscribe' });
+    await idle(page);
     await stillAndDark(page, format);
+    const asked = socket.asked.length;
 
     await page.reload();
     await page.locator('.offline-veil').waitFor({ state: 'detached' });
     await useFormat(page, format);
     await expect(tag(page), 'the pause is not stored').toHaveText(FEED);
     await expect(notice(page)).toHaveCount(0);
-    await expect(pauseButton(page)).toHaveCount(1);
-    await expect.poll(() => socket.topics, 'the reloaded page holds its feeds').toEqual({ dmx: 'subscribe', picture: 'subscribe' });
+    await expect.poll(() => latest(socket, asked), 'the reloaded page holds its feeds').toEqual(HELD);
   });
 }
 
-// G7: Music's Auto show draws no stage; the full stage is Rig's Room, and on Effect settings the editor has a stage of its own.
-test('the stage of every other view offers the one button too', async ({ page, request }) => {
+test('Enter on the notice resumes too, and sends nothing that changes the show', async ({ page, request }) => {
   await control(request, 'stop');
+  const writes = watchControlWrites(page);
+  await page.clock.install();
+  await open(page, 'show');
+  await expect(tag(page)).toHaveText(FEED);
+  await idle(page);
+  await page.getByRole('button', { name: NOTE, exact: true }).focus();
+  await page.keyboard.press('Enter');
+  await expect(notice(page)).toHaveCount(0);
+  await expect(tag(page)).toHaveText(FEED);
+  expect(writes).toEqual([]);
+  expect((await controlOf(request)).playing).toBe(false);
+});
+
+// G7: Music's Auto show draws no stage; the full stage is Rig's Room, and on Effect settings the editor has a stage of its
+// own, which draws its draft until the page pauses: paused, it is the stage as everywhere else.
+test('the stage of every other view pauses and resumes the same way', async ({ page, request }) => {
+  await control(request, 'stop');
+  await page.clock.install();
   for (const view of ['stage', 'effects']) {
     await open(page, view);
     if (view === 'effects') {
       await page.getByLabel('Search effects').fill('Chase');
       await page.getByRole('button', { name: 'Edit Chase', exact: true }).first().click();
     }
-    await expect(pauseButton(page), view).toHaveCount(1);
-    await pauseButton(page).click();
+    const drawn = view === 'effects' ? 'Draft · demo beat' : FEED;
+    await expect(tag(page), view).toHaveText(drawn);
+    await idle(page);
     await expect(notice(page), view).toHaveCount(1);
-    await resumeButton(page).click();
+    await expect(tag(page), view).toHaveText('Preview paused');
+    await stageOf(page, '3D').click();
     await expect(notice(page), view).toHaveCount(0);
+    await expect(tag(page), view).toHaveText(drawn);
   }
 });
 
-// An audition is not a preview row: it keeps drawing whatever the pause, so it offers no Pause preview (G1).
-// G7: Effect settings' plot of its own went with its Audition row; the editor's stage draws its draft, not the audition.
-test('no Pause preview while auditioning, on the stage in 3D and 2D', async ({ page, request }) => {
+// An audition is drawn in this browser whatever the pause: the stage that draws one shows no notice over it, and the
+// notice is back when the audition closes.
+test('paused, a stage that draws an audition shows no notice until the audition closes', async ({ page, request }) => {
   await control(request, 'stop');
-  for (const [view, format] of [['stage', '3D'], ['stage', '2D']]) {
-    const where = `${view}${format ? ` ${format}` : ''}`;
-    await open(page, view);
-    if (format) await useFormat(page, format);
-    await expect(pauseButton(page), `${where}: previewing`).toHaveCount(1);
+  await page.clock.install();
+  for (const format of FORMATS) {
+    await open(page, 'stage');
+    await useFormat(page, format);
+    await idle(page);
     await page.getByRole('button', { name: 'Audition effects', exact: true }).first().click();
     await page.getByLabel('Audition effect', { exact: true }).first().selectOption('v2.wash');
     await expect(page.locator('.panel-tag', { hasText: 'Audition · browser only' }).first()).toBeVisible();
-    await expect(pauseButton(page), `${where}: auditioning`).toHaveCount(0);
+    await expect(notice(page), `${format}: auditioning`).toHaveCount(0);
     await page.getByRole('button', { name: 'Close audition', exact: true }).first().click();
-    await expect(pauseButton(page), `${where}: the audition closed`).toHaveCount(1);
+    await expect(notice(page), `${format}: the audition closed`).toHaveCount(1);
+    await stageOf(page, format).click();
+    await expect(notice(page), `${format}: resumed`).toHaveCount(0);
   }
 });
 
-/** The plot header's boxes: the header's content edges, its overflow, each button and the tag's lines of text. */
+/** The plot header's boxes: the header's content edges, its overflow, its button and the tag's lines of text. */
 const plotHead = (page) => page.locator('.stage-panel .panel-head').first().evaluate((head) => {
   const style = getComputedStyle(head), box = head.getBoundingClientRect();
-  const edge = (el) => { const r = el.getBoundingClientRect(); return { left: r.left, right: r.right, top: r.top }; };
-  const button = (name) => [...head.querySelectorAll('button')].find((b) => b.textContent.trim() === name);
+  const position = [...head.querySelectorAll('button')].find((b) => b.textContent.trim() === 'Position fixtures').getBoundingClientRect();
   const tag = head.querySelector('.panel-tag'), range = document.createRange();
   range.selectNodeContents(tag);
-  const pause = button('Pause preview');
   return {
     left: box.left + parseFloat(style.paddingLeft), right: box.right - parseFloat(style.paddingRight),
     overflow: head.scrollWidth - head.clientWidth, tagLines: new Set([...range.getClientRects()].map((r) => Math.round(r.top))).size,
-    position: edge(button('Position fixtures')), pause: pause ? edge(pause) : null,
+    position: { left: position.left, right: position.right },
   };
 });
 
-// The plot header was laid out for one button at its right end (F3 of the review of G1): Pause preview sits beside it.
-// G7: the plot with Pause preview in its own header went from Effect settings; the stage's plot (Show here) has the
-// button in the stage's toolbar, and its header keeps Position fixtures at the right end.
+// The plot header has one button, at its right end, and the feed's tags share one box as wide as the longest (StageTag).
 for (const [width, height] of [[1280, 900], [390, 844]]) {
-  test(`${width} wide, the plot header keeps Position fixtures at its right end and Pause preview beside it`, async ({ page, request }) => {
+  test(`${width} wide, the plot header keeps Position fixtures at its right end and its tag on one line`, async ({ page, request }) => {
     await page.setViewportSize({ width, height });
-    for (const view of ['show']) for (const armed of [false, true]) {
+    for (const armed of [false, true]) {
       await control(request, armed ? 'arm' : 'disarm');
       await control(request, 'stop');
-      await open(page, view);
+      await open(page, 'show');
       await useFormat(page, '2D');
-      await expect(pauseButton(page)).toHaveCount(armed ? 0 : 1);
       const head = await plotHead(page);
-      const what = `${view}, ${width} wide, ${armed ? 'armed, as on main' : 'previewing'}`;
+      const what = `${width} wide, ${armed ? 'armed' : 'previewing'}`;
       expect(head.overflow, `${what}: nothing overflows`).toBeLessThanOrEqual(0);
       expect(head.tagLines, `${what}: the tag on one line`).toBe(1);
       expect(Math.abs(head.position.right - head.right), `${what}: Position fixtures at the right end`).toBeLessThanOrEqual(1);
-      for (const b of [head.position, head.pause].filter(Boolean)) {
-        expect(b.left, `${what}: inside the header`).toBeGreaterThanOrEqual(head.left - 1);
-        expect(b.right, `${what}: inside the header`).toBeLessThanOrEqual(head.right + 1);
-      }
-      if (head.pause && head.pause.top === head.position.top) {
-        const gap = head.position.left - head.pause.right;
-        expect(gap, `${what}: Pause preview beside it`).toBeGreaterThanOrEqual(0);
-        expect(gap, `${what}: Pause preview beside it`).toBeLessThanOrEqual(16);
-      } else if (head.pause) {
-        expect(Math.abs(head.pause.right - head.right), `${what}: on a line of its own, Pause preview at the right end`).toBeLessThanOrEqual(1);
-      }
+      expect(head.position.left, `${what}: inside the header`).toBeGreaterThanOrEqual(head.left - 1);
     }
   });
 }
 
-// PR 9 (the operator, 2026-11-15: "fix all bugs"): paused by the button or by idleness, Resume preview stands in the box
-// Pause preview had, and the note shows over the stage as the Blackout note does, so neither the toolbar nor the stage moves.
-const rect = (locator) => locator.evaluate((e) => { const r = e.getBoundingClientRect(); return { x: r.x, y: r.y, w: r.width, h: r.height }; });
+// Nothing moves when the pause begins or ends (the operator, 2026-11-15: "fix all bugs"; 2026-12-01: "why does the layout
+// jitter?"): the notice lies over the stage, the toolbar is the same paused or not, and the line under the 2D plot keeps
+// its box. Each box is read against the stage view's own corner, so a scroll to the click changes nothing here.
 // G7: #stage opens Rig's Room, whose panel is Rig's.
-for (const [view, format] of [['show', '3D'], ['stage', '3D'], ['stage', '2D']]) {
-  for (const cause of ['button', 'idle']) {
-    test(`${view} ${format}: paused by ${cause === 'idle' ? 'idleness' : 'the button'}, Resume preview stands where Pause preview stood and nothing moves`, async ({ page, request }) => {
-      const panel = `#panel-${view === 'stage' ? 'rig' : view}`;
-      await control(request, 'stop');
-      if (cause === 'idle') await page.clock.install();
-      await open(page, view);
-      await useFormat(page, format);
-      const stage = format === '3D' ? page.locator(`${panel} .stage3d-wrap`) : page.getByRole('group', { name: 'Stage layout, viewed from the audience' });
-      const toolbar = page.locator(`${panel} .stage3d-tools`);
-      await expect(pauseButton(page)).toHaveCount(1);
-      if (format === '3D') await expect(page.locator(`${panel} .stage3d-canvas`)).toBeVisible();
-      const before = { button: await rect(pauseButton(page)), stage: await rect(stage), toolbar: await rect(toolbar) };
-      if (cause === 'idle') await page.clock.fastForward('01:00:00');
-      else await pauseButton(page).click();
-      const text = cause === 'idle' ? 'Preview paused after 60 minutes without input.' : 'Preview paused.';
-      const note = page.getByRole('status').filter({ hasText: text });
-      await expect(note).toHaveCount(1);
-      await expect(resumeButton(page)).toHaveCount(1);
-      await expect(pauseButton(page)).toHaveCount(0);
-      const after = { button: await rect(resumeButton(page)), stage: await rect(stage), toolbar: await rect(toolbar) };
-      for (const key of ['x', 'y', 'w', 'h']) {
-        expect(Math.abs(after.button[key] - before.button[key]), `Resume preview in Pause preview's box: ${key}`).toBeLessThanOrEqual(1);
-        expect(Math.abs(after.toolbar[key] - before.toolbar[key]), `the toolbar: ${key}`).toBeLessThanOrEqual(0.5);
+for (const [view, format] of [['show', '3D'], ['show', '2D'], ['stage', '3D'], ['stage', '2D']]) {
+  test(`${view} ${format}: the notice lies over the stage, and neither the pause nor the click that ends it moves anything`, async ({ page, request }) => {
+    const root = page.locator(`#panel-${view === 'stage' ? 'rig' : view} .stage3d-view`);
+    await control(request, 'stop');
+    await page.clock.install();
+    await open(page, view);
+    await useFormat(page, format);
+    if (format === '3D') await expect(root.locator('.stage3d-canvas')).toBeVisible();
+    await expect(page.getByRole('status').filter({ hasText: STOPPED_NOTE })).toBeVisible();
+    const read = () => root.evaluate((view, plot) => {
+      const origin = view.getBoundingClientRect();
+      const at = (e) => { const r = e.getBoundingClientRect(); return { x: r.x - origin.x, y: r.y - origin.y, w: r.width, h: r.height }; };
+      const boxes = { toolbar: at(view.querySelector('.stage3d-tools')), stage: at(view.querySelector(plot ? '.stage-surface' : '.stage3d-wrap')) };
+      if (plot) boxes.plot = at(view.querySelector('.stage-panel'));
+      const words = view.querySelector(`${plot ? '.stage-surface' : '.stage3d-wrap'} .preview-paused span`);
+      return { boxes, words: words ? at(words) : null };
+    }, format === '2D');
+    const close = (now, was, when) => {
+      for (const [name, box] of Object.entries(was)) for (const key of ['x', 'y', 'w', 'h']) {
+        expect(Math.abs(now[name][key] - box[key]), `${when}: the ${name}, ${key}`).toBeLessThanOrEqual(0.5);
       }
-      expect(Math.abs(after.stage.y - before.stage.y), 'the stage\'s top edge').toBeLessThanOrEqual(0.5);
-      await expect(note, 'the note alone, its Resume in the toolbar').toHaveText(text);
-      const noted = await rect(note);
-      if (format === '3D') {
-        expect(noted.y, 'the note over the stage').toBeGreaterThanOrEqual(after.stage.y);
-        expect(noted.y + noted.h).toBeLessThanOrEqual(after.stage.y + after.stage.h + 0.5);
-      } else {
-        expect(noted.y, 'the note under the plot, as the Blackout note').toBeGreaterThanOrEqual(after.stage.y + after.stage.h);
-      }
-      await resumeButton(page).click();
-      await expect(pauseButton(page)).toHaveCount(1);
-      await expect(note).toHaveCount(0);
-      const back = await rect(pauseButton(page));
-      for (const key of ['x', 'y', 'w', 'h']) expect(Math.abs(back[key] - before.button[key]), `Pause preview back in its box: ${key}`).toBeLessThanOrEqual(1);
-    });
-  }
+    };
+    const before = await read();
+    expect(before.words, 'previewing: no notice').toBe(null);
+
+    await idle(page);
+    await expect(notice(page)).toHaveCount(1);
+    const paused = await read();
+    close(paused.boxes, before.boxes, 'paused');
+    const { stage } = paused.boxes;
+    expect(paused.words.y, 'the words over the stage').toBeGreaterThanOrEqual(stage.y);
+    expect(paused.words.y + paused.words.h).toBeLessThanOrEqual(stage.y + stage.h + 0.5);
+    expect(paused.words.x).toBeGreaterThanOrEqual(stage.x);
+    expect(paused.words.x + paused.words.w).toBeLessThanOrEqual(stage.x + stage.w + 0.5);
+
+    await stageOf(page, format).click();
+    await expect(notice(page)).toHaveCount(0);
+    await expect(page.getByRole('status').filter({ hasText: STOPPED_NOTE })).toBeVisible();
+    close((await read()).boxes, before.boxes, 'resumed');
+  });
 }

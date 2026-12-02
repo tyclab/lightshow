@@ -138,7 +138,7 @@ socket.on('picture-image', (message) => {
   if (performanceReport) performanceReport.count('picture.received');
 });
 
-// After the idle-stop minutes without input while disarmed, the page lets its feeds go until Resume preview (idle-pause.js).
+// After the idle-stop minutes without input while disarmed, the page lets its feeds go until it is resumed (idle-pause.js).
 export const idlePause = createIdlePause({
   now: () => Date.now(),
   setTimer: (fn, ms) => setTimeout(fn, ms),

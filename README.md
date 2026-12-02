@@ -209,14 +209,13 @@ stopped and that **Play**, in the header, starts it; choosing an effect then sta
 **Live output**. **Blackout** outranks the rest, armed or not, with a note over the 3D stage and under the
 plot that points to **Restore** in the header.
 A disarmed page nobody touches for `outputs.idleStopMin` minutes (60; Settings → Show, **Stop an
-Unattended Show**) lets its DMX and picture feeds go: every view that draws a stage says **Preview paused
-after 60 minutes without input.** over the stage, the stage draws its lights off under **Preview paused**,
-and **Resume preview**, in the toolbar where Pause preview stands, brings the feeds back and
-starts nothing; neither the toolbar nor the stage moves. Arming resumes it too; armed, a page never pauses.
-**Pause preview**, in the stage's toolbar in 3D and 2D while it draws the disarmed preview, does the
-same at once and says **Preview paused.**: only this page stops drawing; the show, Freeze, Blackout, Arm
-and other pages are as they were, and nothing is sent. It works with the idle stop at `0`, and a reload
-draws the preview again. The
+Unattended Show**) lets its DMX and picture feeds go: the stage draws its lights off under **Preview paused**,
+and every drawing the page stopped (the 3D room, the 2D plot, the Rig view's plan, the DMX monitor) carries
+**Preview paused after 60 minutes without input. Click or tap to resume.** over itself. The notice is a button
+as large as the drawing: a click or a tap on the drawing, or Enter with the notice focused, brings the feeds
+back and starts nothing, and nothing on the page moves when the pause begins or ends. Arming resumes it too;
+armed, a page never pauses. Only idleness pauses a page: no stage has a button for it, with the idle stop at
+`0` a page never pauses, and a reload draws the preview again. The
 server stops a disarmed show nobody attends after the same minutes (see
 [Home Assistant integration surface](#home-assistant-integration-surface)).
 
@@ -2457,7 +2456,7 @@ protocol 2:
   read-only and takes the same token as every other. The live page holds the DMX and picture topics only
   while its tab is visible: hidden, it unsubscribes, and shown again it
   subscribes. Disarmed, it also lets them go after `idleStopMin` minutes
-  without input, or at Pause preview, until Resume preview or an arm. It sends `activity` (no
+  without input, until a click or tap on a paused drawing or an arm. It sends `activity` (no
   payload) on deliberate input (pointer down, key, wheel, touch), at most once
   a minute; the server's idle stop counts from it.
 
