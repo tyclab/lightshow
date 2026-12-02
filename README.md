@@ -1623,11 +1623,11 @@ those effects draw from and are not offered; their ids still work through REST
 and Home Assistant. The **TycStation** palette (`tycStation`) holds the
 product mark's two colours, blue and red; violet is what the two make where
 they mix, not a colour of its own. The mark is written as screen colours
-(`#5AA2FF`, `#FF4A3D`), which are tinted for a dark page and read pale as
-light, so the palette holds each at full saturation at its own hue, as the
-light that stands for (`#0029FF`, `#FF0100`, each byte decoded with the
-IEC 61966-2-1 curve): the engine's values are linear light and an LED's byte
-is duty. As the global override (`PUT /api/palette-override` with
+(`#5AA2FF`, `#FF4A3D`), which are tinted for a dark page; the palette holds
+the pure colour of each, its strongest channel alone at full (`#0000FF`,
+`#FF0000`). A colour between two channels keeps a share of the weaker one
+however far it is saturated, and a lamp with white LEDs fills that up with
+white. As the global override (`PUT /api/palette-override` with
 `{ "paletteId": "tycStation" }`) it colours every lamp's effect. The shared editor and the active colour slot offer hue,
 saturation and brightness sliders. RGB edits retain the white, amber and UV
 emitters, available as separate numeric fields. **Generate a hue pair** controls

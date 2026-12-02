@@ -1,5 +1,4 @@
 import { BUILTIN_PALETTES } from '../shared/effects/index.ts';
-import { SRGB_DECODE } from '../shared/color.ts';
 import { parseHex, toHex } from '../shared/palette-model.ts';
 import { COLOR_PRESETS } from './presets.ts';
 import { PALETTES } from './palettes.ts';
@@ -9,15 +8,17 @@ import type { BuiltinPalette } from '../shared/effects/ldj-palettes.ts';
 // colour of its own (the operator, 2026-12-01), so an effect running round the palette goes blue, red, blue.
 const MARK = ['#5AA2FF', '#FF4A3D'];
 /**
- * A screen colour as the light it stands for, at full saturation at its own hue: a colour tinted for a dark page
- * reads pale as light. The engine's values are linear light and an output's byte is duty.
+ * A screen colour's pure colour: its strongest channel alone, at full. A colour between two channels keeps a share
+ * of the weaker one however it is saturated, and a lamp with white LEDs fills that up with white (the operator,
+ * 2026-12-02, with the page's blue at full saturation on Hue lamps: "so your blue is to bright"; with their own
+ * blue: "thats better. only use pure colours"). What lies between two pure colours is the effects' to make.
  */
-function lightOf(screen: string): string {
-  const { r, g, b } = parseHex(screen), low = Math.min(r, g, b), top = Math.max(r, g, b);
-  const full = (v: number) => SRGB_DECODE[top > low ? Math.round((v - low) * 255 / (top - low)) : v];
-  return toHex({ r: full(r), g: full(g), b: full(b), w: 0, a: 0, uv: 0 });
+function pureOf(screen: string): string {
+  const { r, g, b } = parseHex(screen), top = Math.max(r, g, b);
+  const one = (v: number) => (v === top ? 255 : 0);
+  return toHex({ r: one(r), g: one(g), b: one(b), w: 0, a: 0, uv: 0 });
 }
-const TYCSTATION: BuiltinPalette = { id: 'tycStation', name: 'TycStation', app: 'own', colours: MARK.map(lightOf) };
+const TYCSTATION: BuiltinPalette = { id: 'tycStation', name: 'TycStation', app: 'own', colours: MARK.map(pureOf) };
 
 /** Every palette an id resolves to: the effects' own tables, the looks and the mark's. */
 export const ALL_PALETTES: readonly BuiltinPalette[] = Object.freeze([
