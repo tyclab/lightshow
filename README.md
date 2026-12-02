@@ -368,7 +368,7 @@ to effects; pad banks launch effects or patterns over the look.
 | View | Shortcut | Purpose |
 |------|----------|---------|
 | Show | 1 | The room in 3D and the looks beside it |
-| Perform | 3 | Pads and Matrix, transport, strobe, tap, colours and the room picture's colour grade |
+| Perform | 3 | Pads and Matrix, transport, strobe, tap, colours and the picture's colour grade |
 | Rig | 7 | **Plan & patch** (the plan, the patch and the fixture inspector), **Room** (the rendered rig in 3D: import a room and bind its lights; **4** opens it), **Profiles**, **Outputs** (Art-Net, sACN, WLED, DDP, OpenRGB, Hue and the hardware limits) |
 | Effect settings | 2 | **Effects** (the catalogue and the editor, whose own stage draws the open draft) and **Cues** (rename, overwrite or delete a saved cue; Show recalls and saves) |
 | Sequence | 6 | Create/load sequences; timeline tools and recording; lanes, clips and patterns behind Edit |
@@ -801,7 +801,7 @@ New mapping revisions discard delayed and partially staged colours.
 | `artnet` | `enabled: true`, `host: '2.255.255.255'`, `port: 6454`, `universe: 0`, `discovery: true`, `sync: false` |
 | `sacn` | `enabled: false`, `host: ''` for multicast, `priority: 100`, `sourceName: 'TycStation Lightshow'`, `universeOffset: 1`, `interface: ''`; stable generated `cid` |
 | `hue` | `bridges: []`, `latencyMs: 0`, `strobe: 'flash'`; each paired bridge has an id, address, enabled flag, area and write-only credentials |
-| `picture` | `source: 'effects'`, `'visualizer'` or `'squid'`; `blackPoint: 0.12`, the peak under which a picture unit stays dark; `decode: false`, sRGB to linear light; `grade`: the room picture's optional colour grade, off by default, `{ enabled: false, whiteLimit: 0, saturation: 1, ceiling: 1, hueCeiling: 1 }`; see [Room picture](#room-picture) |
+| `picture` | `source: 'effects'`, `'visualizer'` or `'squid'`; `blackPoint: 0.12`, the peak under which a picture unit stays dark; `decode: false`, sRGB to linear light; `grade`: the picture's optional colour grade, for the room's lamps and a panel's pixels, off by default, `{ enabled: false, whiteLimit: 0, saturation: 1, ceiling: 1, hueCeiling: 1 }`; see [Room picture](#room-picture) |
 | `outputs` | `armed: false`; always reset to false at startup. `idleDisarmMin: 15`: minutes armed with nothing playing before the outputs disarm themselves; `0` never. `idleStopMin: 60`: minutes disarmed without a control action or page input before a show is stopped as Stop does and an idle page pauses its preview; `0` never |
 | `live` | `enabled: false`, `source: 'loopback'`, `device: ''`, `latencyMs: 0`, `pythonPath: ''` (blank detects an interpreter that can run the live input) |
 | `clock` | `tempoMode: 'auto'` or `'manual'` |
@@ -1284,7 +1284,8 @@ stream's RGB colour space (each level times 257, below a byte included); the ser
 applies no further curve. The Stage's screens show the picture as sent either way.
 
 An optional colour grade then works on the lifted colour, before the masters
-and trims; it is off by default. **White limit** takes that share of the white
+and trims, on the room picture's lamps and on a panel's pixel stream alike (the
+LED curtain's picture too); it is off by default. **White limit** takes that share of the white
 component (the smallest channel) out and gives back the lost level in
 proportion to what is still coloured, so a pastel turns to its own colour while
 white only dims; the hue and the channel spread are kept. **Saturation** scales

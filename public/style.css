@@ -2827,6 +2827,8 @@ input[type=range]::-moz-range-thumb {
 .picture-grade-slider { display: grid; grid-template-columns: minmax(7em, auto) minmax(0, 1fr) 5ch; align-items: center; gap: 4px 10px; }
 .picture-grade-slider input[type=range] { min-width: 0; min-height: 44px; accent-color: var(--accent); }
 .picture-grade-slider .setting-help { grid-column: 1 / -1; margin: 0; }
+/* A slider that is off reads as off: its row, label, value and hint with it. */
+.picture-grade-slider:has(input:disabled) { opacity: .45; }
 .picture-grade-label { font-size: 11px; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; color: var(--muted); }
 .picture-grade-value { font: 650 15px var(--mono); text-align: right; }
 .picture-grade .btn { min-height: 44px; justify-self: start; }

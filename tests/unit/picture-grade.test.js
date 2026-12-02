@@ -1,4 +1,4 @@
-// The room picture's black point, which keeps a screen's near-black pixels from lighting a lamp,
+// The picture's black point, which keeps a screen's near-black pixels from lighting a lamp,
 // and its optional colour grade, off by default: it takes white out, keeps each colour's hue,
 // caps the level, and can cap Hue lamps lower because they mix in white LEDs.
 
@@ -194,6 +194,41 @@ test('the black point lifts the picture before the grade, grade on or off, on pa
   const gain = blackPointGain(SRGB_DECODE[204], 0.2);
   assert.deepEqual(decoded.par, [204, 102, 0].map((v) => Math.round(SRGB_DECODE[v] * gain)));
   assert.ok(decoded.par[0] < 153 && decoded.par[0] > 120, `${decoded.par}`);
+});
+
+// The operator, 2026-12-02, asked whether the grade should also grade the LED curtain's picture: "yes this is the most im portant
+// one, we dont need the room , because the settings is exspecially important for visualizer on curtain". Until then a
+// panel's pixel stream took the black point and the decode only, and the grade's sliders changed nothing on it.
+const panel = { id: 'grade-panel', name: 'Panel', channelCount: 6, channelMap: {}, grid: { columns: 2, rows: 1 },
+  cells: [{ channelMap: { red: 0, green: 1, blue: 2 } }, { channelMap: { red: 3, green: 4, blue: 5 } }] };
+function drawPanel(bytes, patch = {}) {
+  const store = createUniverseStore(allocateShared());
+  const renderer = createRenderer({ profileOf: () => panel, profilesRevision: () => 0, now: 0 });
+  const fixtures = [{ ...fixture(3, 1, false), profileId: panel.id }];
+  const pixelInputs = [{ fixtureId: 3, leaseId: 'curtain', width: 2, height: 1, expiresAt: 2000, data: Uint8Array.from(bytes) }];
+  renderer.frame(frameInput({ fixtures, universes: [1], picture: null, pixelInputs, ...patch }), { beatPos: 0.2, bpm: 120, epoch: 0 }, 100, store, 0);
+  const buffer = store.getBuffer(1);
+  return [[buffer[0], buffer[1], buffer[2]], [buffer[3], buffer[4], buffer[5]]];
+}
+
+test('the grade works on a panel\'s pixel stream as on the room picture, after the black point and the decode', () => {
+  const pale = [255, 200, 200], orange = [255, 128, 0];
+  assert.deepEqual(drawPanel([...pale, ...orange]), [pale, orange], 'no grade: the stream as sent');
+  assert.deepEqual(drawPanel([...pale, ...orange], { pictureGrade: { ...TASTE, enabled: false } }), [pale, orange], 'off: as sent');
+  assert.deepEqual(drawPanel([...pale, ...orange], { pictureGrade: IDENTITY }), [pale, orange], 'the identity values: as sent');
+  for (const grade of [TASTE, { ...IDENTITY, whiteLimit: 0.14, saturation: 2 }, { ...IDENTITY, whiteLimit: 1 }, { ...IDENTITY, ceiling: 0.5 }]) {
+    const want = [pale, orange].map(([r, g, b]) => gradeColour(r, g, b, grade));
+    assert.deepEqual(drawPanel([...pale, ...orange], { pictureGrade: grade }), want, JSON.stringify(grade));
+  }
+  const limited = drawPanel([...pale, ...orange], { pictureGrade: { ...IDENTITY, whiteLimit: 1 } })[0];
+  assert.ok(spread(limited) > 0.9 && spread(pale) < 0.25, `the pale pixel turns to its colour: ${limited}`);
+  // A panel is no Hue lamp: the Hue ceiling leaves it alone.
+  assert.deepEqual(drawPanel([...pale, ...orange], { pictureGrade: { ...IDENTITY, hueCeiling: 0.5 } }), [pale, orange]);
+  // After the lift: decoded sRGB (255, 128, 0) is (255, 55.0, 0), and the ceiling scales that.
+  assert.deepEqual(drawPanel([...orange, 0, 0, 0], { pictureDecode: true, pictureGrade: { ...IDENTITY, ceiling: 0.5 } }), [[128, 28, 0], [0, 0, 0]]);
+  // Under the black point a pixel stays off through any grade.
+  assert.deepEqual(drawPanel([40, 51, 51, 0, 0, 0], { pictureBlackPoint: 0.2, pictureGrade: TASTE }), [[0, 0, 0], [0, 0, 0]]);
+  assert.deepEqual(drawPanel([...pale, ...orange], { pictureGrade: { ...IDENTITY, ceiling: 0.5 }, masterDimmer: 128 })[1], [64, 32, 0], 'the master applies after the grade');
 });
 
 test('the grade only touches the picture: an override and the effects without a picture stay as they were', () => {
