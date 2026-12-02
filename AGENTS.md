@@ -1,7 +1,11 @@
 # AGENTS.md — Lightshow
 
 Node/TypeScript lighting server, Preact client and an optional Python live input.
-README owns operator controls, protocols and setup; keep it aligned with code.
+Read [what the Lightshow is for](docs/agents/product.md) before any change: a home party
+rig nobody operates, one place per action, fix what you find, less.
+README holds setup, protocols and safety for a person. It does not describe the page control
+by control: where it still does, a change deletes the description of what it touches
+instead of rewriting it.
 
 - Keep this public repo free of private addresses, deployment identities,
   personal/employer details and source-application names. Secrets never enter
@@ -23,8 +27,9 @@ README owns operator controls, protocols and setup; keep it aligned with code.
 Keep code/config comments at or below 20% of nonblank lines; preserve licenses,
 tool directives and runtime descriptions. Only the operator may grant a documented,
 file-specific exception. See the shared [maintenance policy](https://github.com/tyclab/flakelab/blob/main/docs/agents/maintenance.md)
-for exclusions and counting rules. Remove code only with evidence that behavior and
-callers are preserved; keep README commands and diagrams aligned with code.
+for exclusions and counting rules. Before removing code, check its callers (Home
+Assistant, MIDI, saved files, the API contract test); what nothing uses goes. Keep README
+commands and diagrams true.
 
 ## Read before the task
 

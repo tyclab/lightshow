@@ -4,7 +4,11 @@ Read before changing the header, the picture source control, play/stop, Resume,
 Blackout, Arm or the master, the view strip under the header, or the Show view. The
 header was built from the 2026-11-05 brief (#108, revised in #113 and #126), the Show
 view and the strip from the 2026-11-14 draft (#204 to #210); their full text is in git
-history. The rulings below stay.
+history.
+
+[What the Lightshow is for](product.md) stands above this page. A decision below says what the operator
+wanted for one control on one day: it is no reason to keep a part, and where two controls do the same
+thing the newer word and that page decide, without a new decision.
 
 ## The operator's words
 
@@ -141,8 +145,8 @@ history. The rulings below stay.
   Blackout, and its appearing moves nothing: Play, Blackout, Arm and the master keep their positions and
   sizes ("fix all bugs", 2026-11-15). On a phone the second row has no free width, so its end stays for
   Resume. `freeze` and `resume` stay in `/api/control` with their behaviour (pads refused
-  while frozen, Stop and a programme switch keep Freeze, Home Assistant's party start leaves it). Keep
-  every current label reachable, and never name the apps the lightshow was ported from.
+  while frozen, Stop and a programme switch keep Freeze, Home Assistant's party start leaves it). Never
+  name the apps the lightshow was ported from.
 - Show (2026-11-14, 02:29): "the hole color wheel inclusive colour orcder should collapse and just leave
   the colour pallets, which then could be 2 nex to each other?, but i think would be better to move color
   pallets to the rtight top and the colour wheel below backround stays and we have effects behind preview 3d
