@@ -198,21 +198,6 @@ header {
 .site-mark { width: 1.7rem; height: 1.7rem; flex: none; }
 .svg-defs { position: absolute; width: 0; height: 0; overflow: hidden; }
 
-.header-nav { display: flex; gap: 2px; margin-left: 8px; }
-.nav-link {
-  padding: 6px 14px;
-  border-radius: var(--radius-sm);
-  font-size: 12px;
-  font-weight: 600;
-  color: var(--muted);
-  text-decoration: none;
-}
-.nav-link:hover { background: var(--card-hi); color: var(--text); }
-.nav-link.active {
-  background: var(--accent-fill);
-  color: var(--text-on-accent);
-}
-
 /* The status pills, in the status chip's details. */
 .header-stats {
   display: flex;
@@ -765,101 +750,6 @@ html:has(.show-fold-toggle[aria-expanded="true"]) { scrollbar-gutter: stable; }
 }
 
 /* =============================================================
-   TEMPO / BPM
-   ============================================================= */
-.bpm-display {
-  position: relative;
-  font-size: 64px;
-  font-weight: 800;
-  text-align: center;
-  line-height: 1;
-  letter-spacing: -0.04em;
-  margin-bottom: 2px;
-  color: var(--text);
-  font-variant-numeric: tabular-nums;
-  cursor: default;
-  user-select: none;
-}
-.bpm-display.pulse {
-  animation: bpm-pulse var(--bpm-period, 500ms) cubic-bezier(.2, .7, .2, 1) infinite;
-}
-@keyframes bpm-pulse {
-  0%   { transform: scale(1.04); }
-  60%  { transform: scale(1); }
-  100% { transform: scale(1); }
-}
-
-.bpm-label {
-  text-align: center;
-  color: var(--muted);
-  font-size: 10px;
-  font-weight: 700;
-  letter-spacing: 0.18em;
-  text-transform: uppercase;
-  margin-bottom: 14px;
-}
-
-.bpm-controls {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 8px;
-  margin-bottom: 12px;
-}
-
-.bpm-adj {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-}
-.bpm-adj label { font-size: 10px; color: var(--muted); font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase; }
-
-.bpm-input {
-  width: 70px;
-  background: var(--surface);
-  border: 1px solid var(--border);
-  color: var(--text);
-  border-radius: var(--radius-sm);
-  padding: 6px 8px;
-  font-size: 14px;
-  font-family: var(--mono);
-  text-align: center;
-  font-weight: 600;
-}
-.bpm-input:focus { outline: .125rem solid var(--accent); outline-offset: .1875rem; border-color: var(--accent); }
-
-.tap-btn {
-  width: 100%;
-  height: 56px;
-  font-size: 16px;
-  font-weight: 700;
-  letter-spacing: 0.18em;
-  background: var(--accent-fill);
-  color: var(--text-on-accent);
-  border: none;
-  border-radius: var(--radius);
-  cursor: pointer;
-  user-select: none;
-  position: relative;
-}
-.tap-btn:hover { background: var(--accent-hover); }
-.tap-btn:active { transform: scale(.98); }
-
-.beat-div-btns {
-  display: flex;
-  gap: 4px;
-  margin-top: 12px;
-  align-items: center;
-}
-.beat-div-label {
-  font-size: 10px;
-  color: var(--muted);
-  margin-right: 6px;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
-  font-weight: 700;
-}
-
-/* =============================================================
    BUTTONS
    ============================================================= */
 button { font-family: inherit; cursor: pointer; }
@@ -980,51 +870,11 @@ input[type=range]::-moz-range-thumb {
   letter-spacing: 0.08em;
   text-transform: uppercase;
 }
-.palette-btn.active .palette-name { color: var(--text); }
-
-/* =============================================================
-   ENERGY OVERRIDES
-   ============================================================= */
-.energy-grid {
-  display: grid;
-  grid-template-columns: repeat(3, 1fr);
-  gap: 8px;
-}
-
-.energy-btn {
-  background: var(--wash-amber);
-  border: 1px solid var(--border);
-  border-radius: var(--radius);
-  padding: 10px 12px;
-  text-align: left;
-  cursor: pointer;
-  position: relative;
-  overflow: hidden;
-}
-.energy-btn:hover {
-  border-color: var(--amber);
-}
-.energy-btn.active {
-  background: var(--wash-amber);
-  border-color: var(--amber);
-  box-shadow: inset 0 0 0 1px var(--amber);
-}
-.energy-btn .name { font-size: 12px; font-weight: 700; display: block; color: var(--text-amber); letter-spacing: 0.02em; }
-.energy-btn .desc { font-size: 10px; color: var(--muted); display: block; margin-top: 4px; line-height: 1.3; }
-.energy-btn.active .desc { color: var(--text-2); }
 
 /* =============================================================
    PATTERNS
    ============================================================= */
 /* The pixel effects under the lamp patterns, and how they lie over the bars. */
-.card-subtitle {
-  margin: 12px 0 6px;
-  font-size: 10px;
-  font-weight: 700;
-  letter-spacing: .08em;
-  text-transform: uppercase;
-  color: var(--muted);
-}
 .pixel-map {
   display: flex;
   flex-wrap: wrap;
@@ -1127,11 +977,8 @@ input[type=range]::-moz-range-thumb {
   border-radius: var(--radius);
   background: var(--wash-blue);
 }
-.effects-now-label { font-size: 9px; font-weight: 800; letter-spacing: .1em; text-transform: uppercase; color: var(--text-blue); }
 /* The name takes the chip's free width, so the pencil stands at its end whatever the effect is called. */
 .effects-now .now-playing { flex: 1; min-width: 0; overflow-wrap: anywhere; }
-.effects-now-app { font-size: 9px; font-weight: 700; letter-spacing: .1em; text-transform: uppercase; color: var(--muted); }
-.effects-now-layers { flex-basis: 100%; font-size: 11px; color: var(--muted); }
 /* The picture's layers under the chip: one muted line, wrapping between layers on a phone.
    Each rule sits left of its layer; the one opening a line falls outside the clip. */
 .picture-layers { display: flex; flex-wrap: wrap; row-gap: 2px; margin: 0 4px; overflow: hidden; font-size: 11px; line-height: 1.4; color: var(--muted); }
@@ -1527,8 +1374,6 @@ input[type=range]::-moz-range-thumb {
 }
 
 @media (max-width: 640px) {
-  .nav-link { padding: 4px 10px; font-size: 11px; }
-
   .pattern-grid { grid-template-columns: 1fr; }
 }
 
@@ -2098,19 +1943,10 @@ input[type=range]::-moz-range-thumb {
    keyboard in a dark room is exactly where that matters. */
 .btn:focus-visible,
 .pattern-btn:focus-visible,
-.energy-btn:focus-visible,
 .segmented-btn:focus-visible,
-.palette-btn:focus-visible,
 .mode-tab:focus-visible {
   outline: .125rem solid var(--accent);
   outline-offset: .1875rem;
-}
-
-@media (prefers-reduced-motion: reduce) {
-  /* The beat pulse is the only chrome that moves; the tempo is also a number. */
-  .bpm-display.pulse {
-    animation: none;
-  }
 }
 
 /* =============================================================
@@ -2292,7 +2128,6 @@ input[type=range]::-moz-range-thumb {
 .add-field { display: flex; flex-direction: column; gap: 4px; }
 .add-field > span { font-size: 10px; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; color: var(--muted); }
 .add-field input[type=number] { width: 110px; }
-.add-field.add-note { max-width: 240px; margin: 0; }
 .midi-map-scroll { max-height: 520px; overflow-y: auto; }
 .add-profile { flex: 1 1 240px; min-width: 0; max-width: 100%; }
 .add-profile select { width: 100%; }
@@ -2596,8 +2431,8 @@ input[type=range]::-moz-range-thumb {
    TOUCH — a finger, not a cursor: every target at least 44 px
    ============================================================= */
 @media (pointer: coarse) {
-  .btn, .btn.sm, .btn.icon, .segmented-btn, .mode-tab, .mode-setup-item, .nav-link,
-  .header-tool, .header-theme, .stat-pill.gate, .stat-pill.control, .palette-btn, .pattern-btn, .auto-select, .shortcuts-tab,
+  .btn, .btn.sm, .btn.icon, .segmented-btn, .mode-tab, .mode-setup-item,
+  .header-tool, .header-theme, .stat-pill.gate, .stat-pill.control, .pattern-btn, .auto-select, .shortcuts-tab,
   .sub-tab, .remove-btn, .file-upload-btn,
   .effects-chip, .effect-star, .effect-edit, .palette-random, .insp-check,
   select, input[type=number], input[type=text], input[type=search], input[type=password], input[type=color], textarea {
