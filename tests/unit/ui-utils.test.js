@@ -79,7 +79,7 @@ const modeOf = (patch) => {
   return { tag, lit, ...(note ? { note } : {}) };
 };
 const ROWS = [{}, { playing: true }, { layers: true }, { frozen: true }, { armed: true }, { armed: true, playing: true },
-  { blackout: true }, { paused: true }, { connected: false }];
+  { blackout: true }, { paused: 60 }, { connected: false }];
 
 test('disarmed and stopped, a stage draws the stopped show and says Play starts it; anything playing shows the feed', () => {
   assert.deepEqual(modeOf({}), { tag: 'Preview (disarmed)', lit: true, note: STOPPED_NOTE }, 'a page loaded stopped');
@@ -114,29 +114,24 @@ test('Blackout outranks the outputs and playback: the feed, dark, says why', () 
   for (const patch of [{ playing: true }, { armed: true }, { armed: true, playing: true }]) assert.equal(modeOf(patch).note, undefined, 'a lit stage has nothing to explain');
 });
 
-test('an idle page draws nothing until Resume preview; offline is as before', () => {
+// `paused` is the minutes the page paused after, as idle-pause.js holds them: the note names them and what resumes.
+test('an idle page draws nothing and says what resumes it; offline is as before', () => {
+  const note = 'Preview paused after 60 minutes without input. Click or tap to resume.';
   for (const patch of [{}, { playing: true }, { blackout: true }, { frozen: true }]) {
-    assert.deepEqual(modeOf({ paused: true, ...patch }), { tag: 'Preview paused', lit: false, note: 'Preview paused.' }, JSON.stringify(patch));
+    assert.deepEqual(modeOf({ paused: 60, ...patch }), { tag: 'Preview paused', lit: false, note }, JSON.stringify(patch));
   }
-  // PR 9 ("fix all bugs", 2026-11-15): the pause's note lies over the stage as the Blackout note does, so it is the mode's note.
-  assert.equal(modeOf({ paused: { cause: 'button' } }).note, 'Preview paused.');
-  assert.equal(modeOf({ paused: { cause: 'idle', minutes: 60 } }).note, 'Preview paused after 60 minutes without input.');
-  assert.equal(modeOf({ paused: { cause: 'idle', minutes: 1 } }).note, 'Preview paused after 1 minute without input.');
+  assert.equal(modeOf({ paused: 1 }).note, 'Preview paused after 1 minute without input. Click or tap to resume.');
   assert.deepEqual(modeOf({ connected: false }), { tag: 'Offline', lit: true });
+  assert.deepEqual(modeOf({ connected: false, paused: 60 }), { tag: 'Offline', lit: true }, 'offline outranks the pause');
 });
 
-// The operator, 2026-11-15: "explain to me why the button top stop preview is removed." (Show v3 fixes, G1)
-test('the disarmed preview offers Pause preview, stopped or playing', () => {
-  for (const patch of [{}, { playing: true }, { layers: true }, { frozen: true }]) {
-    assert.equal(utils.stageMode({ ...STOPPED, ...patch }).pausable, true, JSON.stringify(patch));
-  }
-  for (const patch of [{ armed: true }, { blackout: true }, { paused: true }, { connected: false }, { armed: true, playing: true }]) {
-    assert.ok(!utils.stageMode({ ...STOPPED, ...patch }).pausable, JSON.stringify(patch));
-  }
+// The operator, 2026-12-02, on Pause preview beside the header's Play and Stop ("doubled controlls?"): "yes remove button manual".
+test('no stage offers a pause by hand: no mode names one', () => {
+  for (const patch of ROWS) assert.ok(!('pausable' in utils.stageMode({ ...STOPPED, ...patch })), JSON.stringify(patch));
 });
 
 test('no stage note points to a Preview look button', () => {
-  const rows = [{}, { blackout: true }, { armed: true }, { playing: true }, { paused: true }, { connected: false }];
+  const rows = [{}, { blackout: true }, { armed: true }, { playing: true }, { paused: 60 }, { connected: false }];
   for (const patch of rows) assert.doesNotMatch(JSON.stringify(utils.stageMode({ ...STOPPED, ...patch })), /Preview look|Outputs off/);
 });
 
@@ -152,7 +147,7 @@ test('the stage carries the picture source\'s unmet line beside its tag while it
   for (const patch of [{}, { playing: true }, { armed: true }, { blackout: true }]) {
     assert.equal(utils.stageMode({ ...STOPPED, unmet: line, ...patch }).unmet, line, JSON.stringify(patch));
   }
-  for (const patch of [{ paused: true }, { connected: false }]) {
+  for (const patch of [{ paused: 60 }, { connected: false }]) {
     assert.equal(utils.stageMode({ ...STOPPED, unmet: line, ...patch }).unmet, undefined, JSON.stringify(patch));
   }
   assert.equal(utils.stageMode({ ...STOPPED, unmet: null }).unmet, undefined, 'met: no line');

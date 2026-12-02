@@ -134,7 +134,7 @@ test('a saved effect\'s edited palette is drawn on the editor\'s stage without u
   } finally { await request.delete(`/api/effects/${preset.id}`); }
 });
 
-test('the editor\'s stage gives way to Arm, Blackout and Pause preview, and Freeze holds the draft still', async ({ page, request }) => {
+test('the editor\'s stage gives way to Arm and Blackout, and Freeze holds the draft still', async ({ page, request }) => {
   await open(page, 'effects');
   await page.getByLabel('Search effects').fill('Chase');
   await page.getByRole('button', { name: 'Edit Chase', exact: true }).first().click();
@@ -153,11 +153,6 @@ test('the editor\'s stage gives way to Arm, Blackout and Pause preview, and Free
     await control(request, 'blackout');
     await expect(tag).toHaveText('Blackout');
     await control(request, 'restore');
-    await expect(tag).toHaveText('Draft · demo beat');
-
-    await stage.getByRole('button', { name: 'Pause preview' }).click();
-    await expect(tag).toHaveText('Preview paused');
-    await stage.getByRole('button', { name: 'Resume preview' }).click();
     await expect(tag).toHaveText('Draft · demo beat');
 
     await control(request, 'start', 'look');

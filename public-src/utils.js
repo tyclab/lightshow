@@ -194,10 +194,9 @@ export function plotColours(fixtures, rig, { preview = null, state, connected = 
   return { cells, lamps };
 }
 
-/** Why a paused page draws nothing: `paused` as idle-pause.js holds it, or true. */
-export function pauseNote(paused) {
-  const minutes = paused?.minutes;
-  return paused?.cause === 'idle' ? `Preview paused after ${minutes} ${minutes === 1 ? 'minute' : 'minutes'} without input.` : 'Preview paused.';
+/** Why a paused page draws nothing and what ends it: `minutes` as idle-pause.js holds them. The notice is the control (PreviewPaused). */
+export function pauseNote(minutes) {
+  return `Preview paused after ${minutes} ${minutes === 1 ? 'minute' : 'minutes'} without input. Click or tap to resume.`;
 }
 
 const BLACKOUT_NOTE = 'Blackout is on: every light is dark. Restore, in the header, shows the picture again.';
@@ -205,8 +204,8 @@ const STOPPED_NOTE = 'Stopped: the stage shows the show as it stands. Play, in t
 
 /** What a stage drawing shows, in order: the server's feed, which carries Blackout and what arming would send, so a stage
  * moves only while the header's Play has something playing (the operator, 2026-11-17), on every page and after a reload.
- * Disarmed with nothing playing, no layer and no Freeze, it says so. A paused page holds no feed (`paused`) and draws
- * nothing; the disarmed preview offers Pause preview (`pausable`). A stage dark for a reason carries a `note` naming it
+ * Disarmed with nothing playing, no layer and no Freeze, it says so. A page paused for want of input holds no feed
+ * (`paused`, its minutes) and draws nothing. A stage dark for a reason carries a `note` naming it
  * and what ends it, and one that draws the show carries the picture source's `unmet` line beside its tag (G5). */
 export function stageMode({ connected, armed, blackout, playing = false, layers = false, frozen = false, paused = false, unmet = null }) {
   if (!connected) return { tag: 'Offline', lit: true };
@@ -215,7 +214,7 @@ export function stageMode({ connected, armed, blackout, playing = false, layers 
   if (blackout) return { tag: 'Blackout', lit: true, note: BLACKOUT_NOTE, ...line };
   if (armed) return { tag: 'Live output', lit: true, ...line };
   const stopped = playing || layers || frozen ? {} : { note: STOPPED_NOTE };
-  return { tag: 'Preview (disarmed)', lit: true, pausable: true, ...stopped, ...line };
+  return { tag: 'Preview (disarmed)', lit: true, ...stopped, ...line };
 }
 
 export function rigLights(fixtures, state, dmxSnapshot, rig) {

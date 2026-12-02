@@ -8,7 +8,7 @@ import { frames } from '../frame-paint.js';
 import { useUnitSpace } from '../unit-space.js';
 import { auditionSig, demoBeatSig, useAuditionSampler, useDemoLookSampler } from '../audition.js';
 import { NowPlaying } from './NowPlaying.jsx';
-import { StageTag } from './PreviewPaused.jsx';
+import { PreviewPaused, StageTag } from './PreviewPaused.jsx';
 import { stagePositions } from '../../src/shared/stage.ts';
 import { buildRig, gridLabel, lineOf, rigSignature } from '../../src/shared/rig.ts';
 import { STAGE_EDGES, clamp, geometryOf, placeAt, pointIn, surfaceStyle } from '../stage-geometry.js';
@@ -42,9 +42,9 @@ function paintPlot(surface, layer, { drawn, rig, supply, positions, preview, sho
 }
 
 /**
- * The stage's 2D plot, under the toolbar of the stage it belongs to (StageView), which holds Pause preview, the unmet
- * source's line and the audition. `draftLook` ({ id, spec, name }): the effect editor's draft, drawn on the demo beat in
- * the selected look's place (G7).
+ * The stage's 2D plot, under the toolbar of the stage it belongs to (StageView), which holds the unmet source's line
+ * and the audition. `draftLook` ({ id, spec, name }): the effect editor's draft, drawn on the demo beat in the selected
+ * look's place (G7).
  */
 export function StagePreview({ draftLook = null } = {}) {
   const s = pick(KEYS);
@@ -77,8 +77,14 @@ export function StagePreview({ draftLook = null } = {}) {
   }, [drawn, s.profiles]);
   const signature = useMemo(() => rigSignature(drawn), [drawn]);
   const unplaced = drawn.filter((f) => !f.position).length;
-  const mode = stageMode({ connected, armed: s.armed, blackout: s.masterBlackout, paused: idlePause.paused.value,
-    playing: !!s.control?.playing, layers: !!s.control?.layers, frozen: !!s.control?.frozen, unmet: pictureUnmetSig.value });
+  const feed = { connected, armed: s.armed, blackout: s.masterBlackout,
+    playing: !!s.control?.playing, layers: !!s.control?.layers, frozen: !!s.control?.frozen, unmet: pictureUnmetSig.value };
+  const paused = idlePause.paused.value;
+  const mode = stageMode({ ...feed, paused });
+  // The pause's notice lies over the plot and is the control that ends it (PreviewPaused). The line under the plot keeps
+  // the box of what the feed says, unseen, so nothing under the plot moves when the pause begins or ends.
+  const halted = connected && paused !== null && !auditioning;
+  const under = halted ? stageMode(feed) : mode;
   // An idle page's lights draw as the blackout draws them: off.
   const shown = mode.lit ? s : { ...s, masterBlackout: true };
   const space = useUnitSpace(rig, [signature, s.profiles]);
@@ -155,6 +161,7 @@ export function StagePreview({ draftLook = null } = {}) {
     <div ref={surface} class={`stage-surface ${edit ? 'editing' : ''}`} role="group"
       aria-label="Stage layout, viewed from the audience"
       style={surfaceStyle}>
+      {halted && <PreviewPaused />}
       <span class="stage-back">{STAGE_EDGES.top}</span>
       {/* The light layer first (cell-layer.js), so every lamp's ring, number and label sit on top. */}
       {drawn.length > 0 && <span ref={lightHost} class="stage-light-host" aria-hidden="true" />}
@@ -222,7 +229,7 @@ export function StagePreview({ draftLook = null } = {}) {
     <p class="look-note">{edit
       ? `Drag fixtures or use arrow keys.${rig.hasPixels ? ' Drag a bar\'s end handle to turn or stretch it.' : ''} Positions are saved with the show.`
       : 'Numbers are patch order. Patterns travel across the stage as placed here, left to right. Colours approximate the output.'}</p>
-    {!auditioning && !drafting && mode.note && <p class={`look-note stage-dark${mode.tag === 'Blackout' ? ' blackout' : ''}`} role="status">{mode.note}</p>}
+    {!auditioning && !drafting && under.note && <p class={`look-note stage-dark${under.tag === 'Blackout' ? ' blackout' : ''}${halted ? ' kept' : ''}`} role="status">{under.note}</p>}
     <p class="stage-now" aria-live="polite"><strong>{drafting ? 'Draft' : auditioning ? 'Audition' : 'Now playing'}</strong> {drafting ? draftLook.name || draftLook.id : auditioning ? audition.name || audition.id : <NowPlaying />}</p>
   </section>;
 }

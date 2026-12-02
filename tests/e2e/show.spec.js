@@ -84,8 +84,8 @@ test('on Show, a stopped stage says Play starts it, and Blackout names itself an
   await expect(note, 'playing, nothing to explain').toHaveCount(0);
 });
 
-// 2026-12-01, "why does the layout jitter?": on Blackout and on Arm the tag shrank to its word and Pause preview left
-// the row, so the format, the viewpoints and Haze jumped sideways, and on a phone the row count and the stage with it.
+// 2026-12-01, "why does the layout jitter?": on Blackout and on Arm the tag shrank to its word, so the format, the
+// viewpoints and Haze jumped sideways, and on a phone the row count and the stage with it.
 for (const [width, height] of [[1280, 900], [390, 844]]) {
   test(`at ${width}px the stage tools on Show keep their place under Blackout and while armed`, async ({ page, request }) => {
     await page.setViewportSize({ width, height });
@@ -103,18 +103,15 @@ for (const [width, height] of [[1280, 900], [390, 844]]) {
       return parts;
     });
     await expect(tag).toHaveText('Preview (disarmed)');
-    await expect(tools.getByRole('button', { name: 'Pause preview', exact: true })).toHaveCount(1);
     const before = await read();
     expect(Object.keys(before)).toEqual(expect.arrayContaining(['Stage format', 'Viewpoint']));
     try {
       await control(request, 'blackout');
       await expect(tag).toHaveText('Blackout');
-      await expect(tools.getByRole('button', { name: 'Pause preview', exact: true })).toHaveCount(0);
       expect(await read(), 'under Blackout').toEqual(before);
       await control(request, 'restore');
       await control(request, 'arm');
       await expect(tag).toHaveText('Live output');
-      await expect(tools.getByRole('button', { name: 'Pause preview', exact: true })).toHaveCount(0);
       expect(await read(), 'armed').toEqual(before);
     } finally {
       await control(request, 'restore');

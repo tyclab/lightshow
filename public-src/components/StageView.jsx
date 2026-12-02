@@ -9,7 +9,7 @@ import { useUnitSpace } from '../unit-space.js';
 import { hasBeams, lightRGB, STAGE_W, STAGE_D, TRUSS_H } from '../stage3d/world.js';
 import { Audition } from './Audition.jsx';
 import { StagePreview } from './StagePreview.jsx';
-import { PreviewToggle, StageTag } from './PreviewPaused.jsx';
+import { PreviewPaused, StageTag } from './PreviewPaused.jsx';
 import { auditionSig, demoBeatSig, useAuditionSampler, useDemoLookSampler } from '../audition.js';
 import { StageRoomPanel } from './StageRoomPanel.jsx';
 import { scenePool } from '../stage3d/scene-pool.js';
@@ -55,7 +55,9 @@ export function StageView({ compact = false, draft = null } = {}) {
   const mode = stageMode({ connected, armed: s.armed, blackout: s.masterBlackout, paused: pause,
     playing: !!s.control?.playing, layers: !!s.control?.layers, frozen, unmet: pictureUnmetSig.value });
   const drafting = !!draft && connected && !paused && !s.masterBlackout && !s.armed;
-  const dark = auditioning || drafting ? null : mode.note;
+  // The pause's notice lies over the stage in the place of its note, and is the control that ends it (PreviewPaused).
+  const halted = connected && paused && !auditioning;
+  const dark = auditioning || drafting || halted ? null : mode.note;
   const tag = drafting ? (frozen ? 'Draft · held by Freeze' : 'Draft · demo beat') : auditioning ? 'Audition · browser only' : mode.tag;
   const tagClass = `panel-tag${tag === 'Blackout' ? ' blackout' : ''}`;
   const [status, setStatus] = useState('loading');   // loading | ready | nowebgl | error | lost
@@ -281,7 +283,7 @@ export function StageView({ compact = false, draft = null } = {}) {
     + `${fixtures.length} fixtures${bars ? `, ${bars} of them bars` : ''}, ${parts} lights, `
     + `${drafting ? `previewing the draft of ${draft.name || draft.id} on the demo beat in this browser${frozen ? ', held by Freeze' : ''}; nothing is transmitted`
       : auditioning ? `auditioning ${audition.name || audition.id}; browser only, outputs disarmed` : !connected ? 'offline'
-      : paused ? `preview paused${pause.cause === 'idle' ? ' for want of input' : ''}, lights drawn off` : s.masterBlackout ? 'Blackout is on, every light is dark'
+      : paused ? 'preview paused for want of input, lights drawn off' : s.masterBlackout ? 'Blackout is on, every light is dark'
       : s.armed ? 'showing the live output' : 'previewing with outputs disarmed; nothing is transmitted'}.`;
   keys.current = onKeyDown;
   useLayoutEffect(() => { if (canvas.current) canvas.current.setAttribute('aria-label', description); });
@@ -294,7 +296,6 @@ export function StageView({ compact = false, draft = null } = {}) {
         <StageTag class={tagClass} tag={tag} />
         {!auditioning && !drafting && mode.unmet && <span class="stage-unmet" role="status">{mode.unmet}</span>}
         {status === 'lost' && <span class="stage-unmet" role="alert">The 3D room lost its graphics in this browser, so the 2D plot shows the rig. Reload the page for the 3D room.</span>}
-        <PreviewToggle pausable={drafting || (mode.pausable && !auditioning)} />
         <div class="segmented" role="group" aria-label="Stage format">
           <button type="button" class="btn sm" aria-pressed={format === '3d'} disabled={status === 'lost'} onClick={() => setFormat('3d')}>3D room</button>
           <button type="button" class="btn sm" aria-pressed={format === 'plot'} onClick={() => setFormat('plot')}>2D plot</button>
@@ -314,6 +315,7 @@ export function StageView({ compact = false, draft = null } = {}) {
       </div>
       {format === 'plot' && <StagePreview draftLook={drafting ? draft : null} />}
       <div class="stage3d-wrap" style={format === 'plot' ? { display: 'none' } : undefined}>
+        {halted && <PreviewPaused />}
         <div ref={host} class="stage3d-host" />
         {status === 'loading' && <p class="stage3d-note">Setting the stage…</p>}
         {status === 'nowebgl' && (

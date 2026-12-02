@@ -2533,18 +2533,26 @@ input[type=range]::-moz-range-thumb {
   border-radius: var(--radius-sm);
 }
 
-/* An idle page holds no feed until Resume (idle-pause.js): said above every stage drawing. */
-.preview-paused {
-  display: flex; flex-wrap: wrap; align-items: center; gap: .5rem 1rem;
-  padding: .5rem .75rem; border: .0625rem solid var(--amber); border-radius: var(--radius);
+/* An idle page holds no feed (idle-pause.js). Its notice covers the drawing it stopped, so nothing moves, and is one
+   button as large as the drawing: a click or a tap on the drawing resumes. The words stand at the drawing's lower edge,
+   where a stage's notes stand; over the DMX monitor's card they stand at its top, under the title. */
+.preview-paused { position: absolute; inset: 0; z-index: 3; display: flex; }
+.preview-paused button {
+  flex: 1; display: flex; align-items: flex-end; min-width: 0; padding: .75rem;
+  border: 0; background: none; color: inherit; font: inherit; text-align: start; cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+.preview-paused span {
+  flex: 1; min-width: 0; padding: .5rem .75rem; border: .0625rem solid var(--amber); border-radius: var(--radius);
   background: var(--card); color: var(--text-amber); font-size: .857rem; line-height: 1.5;
 }
-.preview-paused .btn { margin-inline-start: auto; }
-.preview-paused.over { position: absolute; inset: auto .75rem .75rem; z-index: 3; cursor: default; }
-/* Pause preview and Resume preview share one box, as wide as the longer label; it stays, empty, while neither is offered. */
-.preview-toggle { flex-direction: column; gap: 0; }
-.preview-toggle::after { content: attr(data-other); height: 0; overflow: hidden; visibility: hidden; }
-.preview-toggle.kept { visibility: hidden; }
+.card > .preview-paused button { align-items: flex-start; padding-top: 2.25rem; }
+/* The 3D stage keeps its dark ground in every theme, so its notice keeps the lit amber. */
+.stage3d-wrap .preview-paused span { background: color-mix(in srgb, var(--ground) 85%, transparent); color: var(--amber); }
+.preview-paused button:focus-visible { outline: none; }
+.preview-paused button:focus-visible span { outline: .125rem solid var(--accent); outline-offset: .1875rem; }
+/* Paused, the line under the 2D plot keeps its box, unseen: the notice over the plot is what is read. */
+.stage-dark.kept { visibility: hidden; }
 /* The feed's tags share one box, as wide as the longest: data-alt lists them, one to a line. */
 .stage-tag { display: inline-flex; flex-direction: column; align-items: center; }
 .stage-tag::before { content: attr(data-alt); height: 0; overflow: hidden; visibility: hidden; white-space: pre; }
