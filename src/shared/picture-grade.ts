@@ -1,13 +1,13 @@
 import { z } from 'zod';
-import { ACHROMATIC, SRGB_DECODE, fromLch, toLch } from './color.ts';
+import { ACHROMATIC, SRGB_DECODE, fromLch, srgbLight, toLch } from './color.ts';
 
-// Below what peak, of full, a picture unit stays dark: a screen's near-black pixels still light a lamp in colour.
+// Below what peak, of the screen's full level, a picture unit stays dark: a screen's near-black pixels still light a lamp in colour.
 export const PICTURE_BLACK_POINT_DEFAULT = 0.12;
 export const pictureBlackPointSchema = z.number().min(0).max(0.5);
 
 /**
- * The gain one unit takes from its peak channel (0..255, decoded or not): 0 at and below the black point, 1 at
- * full, the ramp between. All three channels take it, so the hue holds. Exact at both ends: 255 stays 255.
+ * The gain one unit takes from its peak channel (0..255): 0 at and below the black point, 1 at full, the ramp
+ * between. All three channels take it, so the hue holds. Exact at both ends: 255 stays 255.
  */
 export function blackPointGain(peak: number, blackPoint: number): number {
   const m = peak / 255;
@@ -23,15 +23,23 @@ export interface PictureLift {
   blackPoint: number;
   /** Byte to level: the byte itself, or its linear light with the decode on. */
   levels: Readonly<Float64Array>;
-  /** Peak byte to the unit's gain: `blackPointGain` of its level (the decode is monotonic, so the peak byte is the peak). */
+  /** Peak byte to the gain every channel's level takes. */
   gains: Readonly<Float64Array>;
 }
 
+/**
+ * The black point is a level of the screen picture, with the decode or without: the same byte is the last dark one.
+ * Measured on the decoded light instead, the default kept every unit under sRGB 97 dark, most of a picture.
+ * With the decode on, the peak ramps on the screen's scale and is then decoded; the gain is what that leaves of the
+ * peak's own light, so the three channels keep their shares of light and the colour does not turn.
+ */
 export function pictureLift(decode: boolean, blackPoint: number): PictureLift {
-  const levels = decode ? SRGB_DECODE : BYTES;
   const gains = new Float64Array(256);
-  for (let v = 0; v < 256; v++) gains[v] = blackPointGain(levels[v], blackPoint);
-  return { decode, blackPoint, levels, gains };
+  for (let v = 0; v < 256; v++) {
+    const ramp = blackPointGain(v, blackPoint);
+    gains[v] = decode && ramp > 0 ? srgbLight(v * ramp) / SRGB_DECODE[v] : ramp;
+  }
+  return { decode, blackPoint, levels: decode ? SRGB_DECODE : BYTES, gains };
 }
 
 // An optional taste grade on the picture, its room units and a panel's pixels alike, after the lift and before the masters; off by default.

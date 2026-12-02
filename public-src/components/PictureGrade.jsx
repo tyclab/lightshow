@@ -43,12 +43,12 @@ export function PictureGrade() {
         <legend>Picture levels</legend>
         <LevelSlider id="blackPoint" label="Black point" min={0} max={50} value={blackPoint} marks={[BLACK_POINT_PCT]}
           onSave={(v) => savePicture({ blackPoint: v })}
-          hint={`The level under which a lamp stays dark, so the screen's near-black pixels do not light the room; above it a colour ramps up to its own level. ${BLACK_POINT_PCT} % is the default.`} />
+          hint={`The level of the screen picture under which a lamp stays dark, so the screen's near-black pixels do not light the room; above it a colour ramps up to its own level. ${BLACK_POINT_PCT} % is the default.`} />
         <label class="picture-grade-toggle">
           <input type="checkbox" checked={decode} onChange={(e) => savePicture({ decode: e.target.checked })} />
-          {decode ? 'sRGB decode (on): a byte drives the linear light it stands for' : 'sRGB decode (off): a byte drives the lamp as sent'}
+          {decode ? 'sRGB decode (on): a byte drives the light it stands for' : 'sRGB decode (off): a byte drives the lamp as sent'}
         </label>
-        <small class="setting-help">Only for outputs with no gamma of their own. A WLED board applies its gamma to realtime input while its “Disable realtime gamma correction” is off, and a decode on top then makes the room far too dim; with that setting on, its light is linear in the byte.</small>
+        <small class="setting-help">A screen’s bytes are not light, and a lamp’s light follows the byte it is sent, so the picture is decoded once on the way. Switch it off only for an output that decodes by itself: a WLED board does so only while its “Disable realtime gamma correction” is off, and that setting is on unless someone changed it.</small>
       </fieldset>
       <fieldset>
         <legend>Picture colour grade</legend>

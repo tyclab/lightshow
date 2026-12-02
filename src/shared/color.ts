@@ -27,11 +27,12 @@ function fromOklab(L: number, a: number, b: number): Triple {
   ];
 }
 
-// Screen pictures arrive sRGB-encoded (IEC 61966-2-1): byte to linear light, unrounded, on the same 0..255 scale.
-const SRGB_DECODE: Readonly<Float64Array> = Float64Array.from({ length: 256 }, (_, i) => {
-  const v = i / 255;
+// Screen pictures arrive sRGB-encoded (IEC 61966-2-1): level to linear light, unrounded, both on the 0..255 scale.
+function srgbLight(level: number): number {
+  const v = level / 255;
   return 255 * (v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4);
-});
+}
+const SRGB_DECODE: Readonly<Float64Array> = Float64Array.from({ length: 256 }, (_, i) => srgbLight(i));
 
 // Borrow hue from the chromatic endpoint so fades to white do not swing through rounding noise.
 const ACHROMATIC = 0.02;
@@ -280,6 +281,7 @@ export {
   isPale,
   meetsPale,
   mixColours,
+  srgbLight,
   toLch,
   unlessPale,
 };
