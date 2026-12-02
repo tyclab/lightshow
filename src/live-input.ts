@@ -64,7 +64,6 @@ export interface LiveEvent {
   confidence: number;
   intensity: number;
   duration: number;
-  effect: string;
   data?: Record<string, unknown>;
 }
 

@@ -54,7 +54,7 @@ function liveInput() {
     onStatus() {}, onReading(fn) { handlers.reading = fn; }, onEvent(fn) { handlers.event = fn; },
     onSamples() {}, wantSamples() {}, useBands() {}, refreshBands() {},
     streamNowMs: () => null, recentEnvelope: () => [], getBeatReading: () => null, getReading: () => null,
-    event: (type, data) => handlers.event({ t: 0, type, confidence: 0.5, intensity: 0.8, duration: 0, effect: 'x', data }),
+    event: (type, data) => handlers.event({ t: 0, type, confidence: 0.5, intensity: 0.8, duration: 0, data }),
     hear: (seconds = 1) => {
       for (let i = 0; i < seconds * 86; i++) {
         handlers.reading({ bpm: 128, locked: true, energy: 0.3, bands: { sub: 0.3, bass: 0.3, mid: 0.05, high: 0.05, air: 0.02 } });

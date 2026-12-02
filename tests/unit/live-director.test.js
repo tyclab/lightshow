@@ -46,7 +46,7 @@ function director({ refuse = () => null, patterns = PATTERNS, changes = null } =
       d.onReading({ bpm: 128, locked, energy, bands: { sub: energy, bass: energy, mid: 0.05, high: 0.05, air: 0.02 } });
     }
   };
-  const event = (type, data) => d.onEvent({ t: 0, type, confidence: 0.5, intensity: 0.8, duration: 0, effect: 'x', data });
+  const event = (type, data) => d.onEvent({ t: 0, type, confidence: 0.5, intensity: 0.8, duration: 0, data });
   return { d, patches, run, hear, event, last: () => patches[patches.length - 1] };
 }
 
@@ -372,7 +372,7 @@ function rig({ listening = true } = {}) {
   return { integrations, handlers };
 }
 
-const TRANSITION = { t: 0, type: 'TRANSITION', confidence: 0.4, intensity: 0.5, duration: 0, effect: 'scene-change', data: { to: 'high' } };
+const TRANSITION = { t: 0, type: 'TRANSITION', confidence: 0.4, intensity: 0.5, duration: 0, data: { to: 'high' } };
 
 test('Auto plays what the live input hears, and lets go with the show', () => {
   state.pattern = 'none-yet';
