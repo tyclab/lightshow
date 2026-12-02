@@ -517,7 +517,7 @@ echoing loopback.
 
 `GET /api/control` returns `{ ok, control }`. Send a deliberate action with the
 last displayed `version: 1`, `session` and `revision` to `POST /api/control`, plus
-`action` and optional `programme` (`look`, `auto`, `sequence`). Actions are
+`action` and optional `programme` (`look`, `auto`). Actions are
 `select`, `start`, `stop`, `freeze`, `resume`, `arm`, `disarm`, `blackout`, `restore`.
 `select` or `start` naming another programme while one plays switches to it in one
 step. `select` naming another programme while nothing plays starts nothing.
