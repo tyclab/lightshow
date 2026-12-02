@@ -24,11 +24,12 @@ export function fmtTime(ms) {
   return `${m}:${(s % 60).toString().padStart(2, '0')}`;
 }
 
-export function formatBpm(bpm) {
+/** A tempo to the tenth. `fixed` keeps the tenth on a whole tempo, for a read-out that must keep its width. */
+export function formatBpm(bpm, fixed = false) {
   const n = Number(bpm);
   if (bpm == null || !Number.isFinite(n)) return '—';
   const tenth = Math.round(n * 10) / 10;
-  return Number.isInteger(tenth) ? String(tenth) : tenth.toFixed(1);
+  return Number.isInteger(tenth) && !fixed ? String(tenth) : tenth.toFixed(1);
 }
 
 const CLOCK_SOURCES = {
