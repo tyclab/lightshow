@@ -33,7 +33,6 @@ const BROWSER_GLOBALS = {
   requestAnimationFrame: 'readonly', cancelAnimationFrame: 'readonly',
   ResizeObserver: 'readonly',
   Toast: 'readonly',         // public/toast.js, loaded via <script> before the bundle
-  browser: 'readonly',       // WebExtension API
 };
 
 const COMMON_RULES = {
@@ -58,10 +57,8 @@ export default [
       '.render-reference/**',
       'public/app.bundle.js',      // generated
       'public/chunks/**',          // generated
-      'cache/**',
       'tests/fixtures/**',
       '.venv/**',
-      '.superpowers/**',           // untracked agent workspace, not project source
     ],
   },
 
@@ -159,17 +156,6 @@ export default [
   {
     files: ['public/*.js'],
     ignores: ['public/sw.js'],
-    languageOptions: {
-      ecmaVersion: 2023,
-      sourceType: 'script',
-      globals: BROWSER_GLOBALS,
-    },
-    rules: { ...js.configs.recommended.rules, ...COMMON_RULES },
-  },
-
-  // ── Browser extension ─────────────────────────────────────────────────────
-  {
-    files: ['browser-extension/**/*.js'],
     languageOptions: {
       ecmaVersion: 2023,
       sourceType: 'script',

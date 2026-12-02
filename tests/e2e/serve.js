@@ -1,4 +1,4 @@
-// Isolate config/cache and disable physical outputs; never touch the live rig or show data.
+// Isolate config and logs and disable physical outputs; never touch the live rig or show data.
 // Name a stand-in Python for the live input (fake-live-python.js): turned on, it listens without a sound card.
 
 import fs from 'node:fs';

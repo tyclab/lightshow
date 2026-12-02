@@ -636,10 +636,6 @@ based on (for example `git merge-base origin/main HEAD`) in a separate clean
 directory, install its locked dependencies with `npm ci`, and set
 `LIGHTSHOW_RENDER_REFERENCE` to that directory. CI prepares it automatically.
 
-For a longer trace, run `node scripts/bench-effects-runtime.js --seconds=32`
-(`--all` includes every spatial preset; `--switches` changes effects in one persistent renderer;
-`--only=v2.scatterFade` isolates one preset).
-
 For browser timings, open the app with `?performance=1` (for example
 `/?performance=1#stage`); `window.__lightshowPerformance.snapshot()` returns the
 capture and `reset()` starts a new one. Without the parameter nothing is recorded or observed.
