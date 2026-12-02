@@ -41,7 +41,8 @@ const plotUnits = ({ lamps, cells }) => lamps.filter((lamp) => lamp.plot).length
 const SURFACES = { floor: 'floor', ceiling: 'ceiling', 'room box': 'The room box\'s walls and ceiling', ground: 'The floor outside every room' };
 const surfaceName = ({ part, id, label }) => (part === 'floor' || part === 'ceiling' ? `${label || id} ${SURFACES[part]}` : SURFACES[part] ?? `${label || id} (${part})`);
 
-export function StageRoomPanel({ snapshot, coverage, fixtures, rig, onChange }) {
+/** `snapshot`: the room as stored, which this panel edits and downloads whole; `drawn`: what the stage draws of it (kept-rig.js). */
+export function StageRoomPanel({ snapshot, drawn = snapshot.room, coverage, fixtures, rig, onChange }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [pending, setPending] = useState(null);
@@ -51,6 +52,7 @@ export function StageRoomPanel({ snapshot, coverage, fixtures, rig, onChange }) 
   const originalDraft = useRef(null);
   const request = useRef(0);
   const { room, revision } = snapshot;
+  const leftOut = room && drawn ? room.rooms.length - drawn.rooms.length : 0;
   const hasChanges = draft && JSON.stringify(draft) !== originalDraft.current;
   const hasDraft = draft !== null;
   useEffect(() => { if (hasDraft) editor.current?.scrollIntoView({ block: 'nearest' }); }, [editingId, hasDraft]);
@@ -146,6 +148,8 @@ export function StageRoomPanel({ snapshot, coverage, fixtures, rig, onChange }) 
       {' · '}{room.source?.name || 'Imported room'}{room.source?.revision ? ` · revision ${room.source.revision}` : ''}
       {room.source?.confidence !== 'measured' ? ' · estimated geometry' : ' · measured geometry'}
     </p>}
+    {leftOut > 0 && <p class="stage-room-status">The stage draws where the rig stands: {drawn.rooms.map((area) => area.label).join(', ')}.
+      {' '}{leftOut} {leftOut === 1 ? 'room' : 'rooms'} without a light {leftOut === 1 ? 'is' : 'are'} not drawn.</p>}
     {coverage && <>
       <p class="stage-room-status">{coverage.lamps.length + coverage.cells.length} light positions
         {plotUnits(coverage) > 0 && ` (${plotUnits(coverage)} at Rig plot positions)`}

@@ -363,8 +363,8 @@ export function createStageScene(canvas, { haze = 0.6, room, lightRGB }) {
   // The orbit centre stays inside the room, so a pan cannot lose it.
   controls.addEventListener('change', () => {
     if (!roomBounds) return;
-    const { width, depth, height } = roomBounds, t = controls.target;
-    t.set(Math.max(-width / 2, Math.min(width / 2, t.x)), Math.max(0, Math.min(height, t.y)), Math.max(-depth / 2, Math.min(depth / 2, t.z)));
+    const { x = 0, z = 0, width, depth, height } = roomBounds, t = controls.target;
+    t.set(Math.max(x - width / 2, Math.min(x + width / 2, t.x)), Math.max(0, Math.min(height, t.y)), Math.max(z - depth / 2, Math.min(z + depth / 2, t.z)));
   });
 
   // ── The room ──
@@ -417,12 +417,12 @@ export function createStageScene(canvas, { haze = 0.6, room, lightRGB }) {
     }
   }
 
-  /** The floor's picture over `bounds`, texel rows running with z: each room's pattern or colour, the ground's elsewhere. */
-  function floorTexture({ bounds, rooms }) {
+  /** The floor's picture over the room box `bounds`, texel rows running with z: each room's pattern or colour, the ground's elsewhere. */
+  function floorTexture(bounds, rooms) {
     const most = Math.min(software ? FLOOR_TEXELS / 2 : FLOOR_TEXELS, renderer.capabilities?.maxTextureSize ?? FLOOR_TEXELS);
     const perMetre = Math.min(FLOOR_DENSITY, most / Math.max(bounds.width, bounds.depth));
     const width = Math.max(1, Math.round(bounds.width * perMetre)), height = Math.max(1, Math.round(bounds.depth * perMetre));
-    const texels = paintFloors({ width, height, x0: -bounds.width / 2, y0: -bounds.depth / 2, dx: bounds.width / width, dy: bounds.depth / height,
+    const texels = paintFloors({ width, height, x0: (bounds.x ?? 0) - bounds.width / 2, y0: (bounds.z ?? 0) - bounds.depth / 2, dx: bounds.width / width, dy: bounds.depth / height,
       ground: GROUND_COLOUR, rooms: rooms.map((area) => ({ polygon: area.polygon, color: area.color || FLOOR_COLOUR, pattern: area.floorPattern })) });
     const texture = new THREE.DataTexture(texels, width, height, THREE.RGBAFormat);
     Object.assign(texture, { colorSpace: THREE.SRGBColorSpace, magFilter: THREE.LinearFilter, minFilter: THREE.LinearMipmapLinearFilter,
@@ -430,12 +430,12 @@ export function createStageScene(canvas, { haze = 0.6, room, lightRGB }) {
     return texture;
   }
 
-  /** The floor plane over the room box, mapped as the pools read the floor's picture: u along x, v along z. */
-  function floorGeometry({ width, depth }) {
+  /** The floor plane over the room box, where the box lies, mapped as the pools read the floor's picture: u along x, v along z. */
+  function floorGeometry({ x = 0, z = 0, width, depth }) {
     const geometry = new THREE.PlaneGeometry(width, depth).rotateX(-Math.PI / 2);
     const { position, uv } = geometry.attributes;
     for (let i = 0; i < position.count; i++) uv.setXY(i, position.getX(i) / width + 0.5, position.getZ(i) / depth + 0.5);
-    return geometry;
+    return geometry.translate(x, 0, z);
   }
 
   /** Pools on the floor read its picture, or carry the colour of what they land on where there is none. */
@@ -444,7 +444,7 @@ export function createStageScene(canvas, { haze = 0.6, room, lightRGB }) {
       const { uFloor, uFloorBox, uFloorOn } = material.uniforms;
       uFloor.value = map;
       uFloorOn.value = !!map;
-      if (bounds) uFloorBox.value.set(-bounds.width / 2, -bounds.depth / 2, bounds.width, bounds.depth);
+      if (bounds) uFloorBox.value.set((bounds.x ?? 0) - bounds.width / 2, (bounds.z ?? 0) - bounds.depth / 2, bounds.width, bounds.depth);
     }
   }
 
@@ -465,17 +465,18 @@ export function createStageScene(canvas, { haze = 0.6, room, lightRGB }) {
     roomGroup = null;
     showFloor(null);
     floor.visible = deck.visible = wall.visible = !model;
-    roomBounds = model?.bounds || null;
+    // The room box: around the rooms drawn where the model was cut to them (rig-rooms.ts), else the model's bounds.
+    roomBounds = model?.box ?? model?.bounds ?? null;
     views = genericViews;
     if (model) {
       roomGroup = new THREE.Group();
       const keepRoom = (resource) => { roomDisposables.push(resource); return resource; };
       // The floor: one picture over the room box, each room's boards or tiles in it, the ground between them.
-      const floorMap = keepRoom(floorTexture(model));
-      const ground = new THREE.Mesh(keepRoom(floorGeometry(model.bounds)),
+      const floorMap = keepRoom(floorTexture(roomBounds, model.rooms));
+      const ground = new THREE.Mesh(keepRoom(floorGeometry(roomBounds)),
         keepRoom(new THREE.MeshStandardMaterial({ map: floorMap, roughness: 0.9, side: THREE.DoubleSide })));
       roomGroup.add(ground);
-      showFloor(floorMap, model.bounds);
+      showFloor(floorMap, roomBounds);
       // A dim fill, so the room reads whatever the outputs do: E_FILL lux on a level surface (world.js).
       roomGroup.add(keepRoom(new THREE.HemisphereLight(SKY, 0x30323a, 0.75 * FILL)));
       const key = keepRoom(new THREE.DirectionalLight(0xffffff, 0.45 * FILL));

@@ -2,6 +2,7 @@ import { emissionOf, hueEmission, hueLumen, lampLumen, beamDirection, BULB_LUMEN
 import { isPlaced, stagePositions } from '../../src/shared/stage.ts';
 import { lineOf } from '../../src/shared/rig.ts';
 import { bindingSources, pathPoints, plotPosition, resolveBindings, runLength } from '../../src/shared/space.ts';
+import { insidePolygon, objectAxes } from '../../src/shared/rig-rooms.ts';
 import { lightRGB } from '../unit-light.js';
 
 export { lightRGB };
@@ -56,12 +57,6 @@ const dot = (a, b) => a.x * b.x + a.y * b.y + a.z * b.z;
 const cross = (a, b) => ({ x: a.y * b.z - a.z * b.y, y: a.z * b.x - a.x * b.z, z: a.x * b.y - a.y * b.x });
 const scaled = (v, k) => ({ x: v.x * k, y: v.y * k, z: v.z * k });
 const unit = (v) => scaled(v, 1 / Math.hypot(v.x, v.y, v.z));
-const turn = (v, axis, angle) => {
-  const c = Math.cos(angle), s = Math.sin(angle);
-  if (axis === 'x') return { x: v.x, y: c * v.y - s * v.z, z: s * v.y + c * v.z };
-  if (axis === 'y') return { x: c * v.x + s * v.z, y: v.y, z: c * v.z - s * v.x };
-  return { x: c * v.x - s * v.y, y: s * v.x + c * v.y, z: v.z };
-};
 
 const sub = (a, b) => ({ x: a.x - b.x, y: a.y - b.y, z: a.z - b.z });
 const AXES = [{ x: 1, y: 0, z: 0 }, { x: 0, y: 1, z: 0 }, { x: 0, y: 0, z: 1 }];
@@ -72,15 +67,6 @@ const WINDOW_EDGE = 0.001;
 // room-geometry.js draws a cylinder with this many sides.
 const CYLINDER_SIDES = 16;
 
-export function insidePolygon(polygon, x, z) {
-  let crossings = false;
-  for (let i = 0, j = polygon.length - 1; i < polygon.length; j = i++) {
-    const [xi, zi] = polygon[i], [xj, zj] = polygon[j];
-    if ((zi > z) !== (zj > z) && x < (xj - xi) * (z - zi) / (zj - zi) + xi) crossings = !crossings;
-  }
-  return crossings;
-}
-
 /**
  * What stops a beam: every wall, hidden or not, and opaque furniture, each in its own frame (three.js Euler
  * XYZ): a box by its sides, a prism or cylinder by its outline as drawn, a mesh by its triangles.
@@ -88,9 +74,9 @@ export function insidePolygon(polygon, x, z) {
 export function blockersOf(objects = []) {
   return objects.filter((object) => object.role === 'wall'
     || object.role === 'furniture' && !object.lightBindingId && (object.opacity ?? 1) >= 0.9).map((object) => {
-    const r = object.rotation || { x: 0, y: 0, z: 0 }, { size } = object;
+    const { size } = object;
     const blocker = { id: object.id, label: object.label ?? null, color: object.color ?? null, wall: object.role === 'wall', kind: object.kind, centre: object.position,
-      axes: AXES.map((v) => turn(turn(turn(v, 'z', r.z), 'y', r.y), 'x', r.x)), half: [size.x / 2, size.y / 2, size.z / 2] };
+      axes: objectAxes(object.rotation || undefined), half: [size.x / 2, size.y / 2, size.z / 2] };
     if (object.kind === 'prism' || object.kind === 'cylinder') {
       blocker.outline = object.kind === 'prism' ? object.polygon : Array.from({ length: CYLINDER_SIDES }, (_, i) =>
         [Math.sin(2 * Math.PI * i / CYLINDER_SIDES) * size.x / 2, Math.cos(2 * Math.PI * i / CYLINDER_SIDES) * size.z / 2]);
@@ -194,22 +180,29 @@ export function blockerHit(from, aim, blocker) {
 
 const roomFace = (centre, half) => ({ centre, axes: AXES, half });
 
-/** The first surface a beam meets within its range: the room box (generic venue: floor, and a roof with no `normal`) or a blocker. */
+/** The middle of a room box's floor: the origin for a model's bounds, its own for the box of the rooms the stage draws (rig-rooms.ts). */
+const middle = (bounds) => ({ x: bounds.x ?? 0, z: bounds.z ?? 0 });
+
+/**
+ * The first surface a beam meets within its range: the room box (generic venue: floor, and a roof with no `normal`)
+ * or a blocker. `bounds` is a model's own, or the box of the rooms the stage draws: its floor and ceiling end at its
+ * sides, and a side cut from the model (`open`) stops nothing, so light that leaves there lands on nothing drawn.
+ */
 export function surfaceHit(from, aim, bounds = null, blockers = []) {
   let best = null;
   const meet = (length, normal, surface = null, id = null) => {
     if (length <= MAX_BEAM && (!best || length < best.length)) best = { length, normal, surface, id };
   };
-  const top = bounds?.height ?? ROOF;
-  const level = (y) => (bounds ? roomFace({ x: 0, y, z: 0 }, [bounds.width / 2, FACE, bounds.depth / 2]) : null);
+  const top = bounds?.height ?? ROOF, at = bounds && middle(bounds);
+  const level = (y) => (bounds ? roomFace({ x: at.x, y, z: at.z }, [bounds.width / 2, FACE, bounds.depth / 2]) : null);
   // Down to the floor, or from above the ceiling to its top; up to the ceiling, or from below the floor to its underside.
   if (aim.y < -EPS) { const y = bounds && from.y > top ? top : 0; meet(Math.max(0, (from.y - y) / -aim.y), { x: 0, y: 1, z: 0 }, level(y)); }
   if (aim.y > EPS) { const y = bounds && from.y < 0 ? 0 : top; meet(Math.max(0, (y - from.y) / aim.y), bounds ? { x: 0, y: -1, z: 0 } : null, level(y)); }
   if (bounds) for (const [axis, size] of [['x', bounds.width], ['z', bounds.depth]]) {
     const side = Math.sign(aim[axis]);
-    if (Math.abs(aim[axis]) <= EPS) continue;
-    const centre = { x: 0, y: bounds.height / 2, z: 0, [axis]: side * size / 2 };
-    meet(Math.max(0, (side * size / 2 - from[axis]) / aim[axis]), { x: 0, y: 0, z: 0, [axis]: -side },
+    if (Math.abs(aim[axis]) <= EPS || bounds.open?.[axis][side > 0 ? 1 : 0]) continue;
+    const wall = at[axis] + side * size / 2, centre = { x: at.x, y: bounds.height / 2, z: at.z, [axis]: wall };
+    meet(Math.max(0, (wall - from[axis]) / aim[axis]), { x: 0, y: 0, z: 0, [axis]: -side },
       roomFace(centre, axis === 'x' ? [FACE, bounds.height / 2, bounds.depth / 2] : [bounds.width / 2, bounds.height / 2, FACE]));
   }
   for (const blocker of blockers) { const hit = blockerHit(from, aim, blocker); if (hit) meet(hit.length, hit.normal, hit.surface, hit.id); }
@@ -433,9 +426,9 @@ function holds(polygon, x0, x1, z0, z1) {
  * as far as the room box lets it reach, lies in one of them: that room's outline cuts nothing of it.
  */
 function coneClip({ position: from, aim, length, radius, pool }, room) {
-  const { width, depth, height } = room.bounds;
-  const lo = { x: -width / 2, y: from.y > height ? height : from.y < 0 ? -OUT : 0, z: -depth / 2 };
-  const hi = { x: width / 2, y: from.y > height ? OUT : from.y < 0 ? 0 : height, z: depth / 2 };
+  const { width, depth, height } = room.bounds, at = middle(room.bounds);
+  const lo = { x: at.x - width / 2, y: from.y > height ? height : from.y < 0 ? -OUT : 0, z: at.z - depth / 2 };
+  const hi = { x: at.x + width / 2, y: from.y > height ? OUT : from.y < 0 ? 0 : height, z: at.z + depth / 2 };
   const own = roomOf(room.rooms, from)?.polygon ?? null, landing = pool?.clip?.room ?? null;
   const within = !own ? [] : landing && landing !== own ? [own, landing] : [own];
   // The box around the cone, the room box and the rooms' outlines, each taken with the lamp.
@@ -610,7 +603,8 @@ export function roomRig(fixtures, rig, model, profiles = {}) {
     lightObjects.get(object.lightBindingId).push(object);
   }
   const indices = new Map(fixtures.map((fixture, index) => [fixture.id, index]));
-  const room = { bounds: model.bounds, blockers: blockersOf(model.objects), rooms: model.rooms || [] };
+  // The box that light is worked out in: around the rooms the stage draws, where it leaves some out (rig-rooms.ts), else the model's bounds.
+  const room = { bounds: model.box ?? model.bounds, blockers: blockersOf(model.objects), rooms: model.rooms || [] };
   const { resolved, mapped, outputs } = resolveBindings(fixtures, rig, model.bindings);
   const round = (light, aim = null, points = null) => {
     const pool = poolRound({ lumen: BULB_LUMEN, ...light }, room, aim, points);
@@ -745,8 +739,10 @@ export function landingRGB(light, frame, out, scratch, gains = null) {
 }
 
 export const STAGE_FOV = 48;
-export function roomViews({ width, depth, height }, aspect = 1, listener = null) {
-  const target = [0, height / 2, 0];
+/** The cameras on a room box, a model's bounds or the box of the rooms the stage draws: each view holds every corner of it. */
+export function roomViews(bounds, aspect = 1, listener = null) {
+  const { width, depth, height } = bounds, at = middle(bounds);
+  const target = [at.x, height / 2, at.z];
   const vertical = Math.tan(STAGE_FOV * Math.PI / 360);
   const horizontal = vertical * Math.max(0.1, aspect);
   const dot = (a, b) => a.reduce((sum, value, index) => sum + value * b[index], 0);
@@ -763,18 +759,19 @@ export function roomViews({ width, depth, height }, aspect = 1, listener = null)
     }
     return { target, position: target.map((value, index) => value + forward[index] * distance * 1.08) };
   };
-  return { audience: fitted([0.55, 1.3, 1]), above: fitted([0, 1, 0.001]), side: fitted([1, 0.7, 0.2]), eye: eyeView({ width, depth, height }, listener) };
+  return { audience: fitted([0.55, 1.3, 1]), above: fitted([0, 1, 0.001]), side: fitted([1, 0.7, 0.2]), eye: eyeView(bounds, listener) };
 }
 
-/** Standing in the room: behind the first listener, looking where it faces, else at the front edge looking across. */
-export function eyeView({ width, depth, height }, listener = null) {
-  const eye = Math.min(1.6, height - 0.2), inside = (value, size) => Math.max(-size / 2 + 0.2, Math.min(size / 2 - 0.2, value));
+/** Standing in the room box: behind the listener, looking where it faces, else at the front edge looking across. */
+export function eyeView(bounds, listener = null) {
+  const { width, depth, height } = bounds, mid = middle(bounds);
+  const eye = Math.min(1.6, height - 0.2), inside = (value, centre, size) => Math.max(centre - size / 2 + 0.2, Math.min(centre + size / 2 - 0.2, value));
   if (listener) {
     const facing = (listener.facingDeg * Math.PI) / 180, at = listener.position, dx = Math.sin(facing), dz = -Math.cos(facing);
-    return { position: [inside(at.x - dx * 1.5, width), eye, inside(at.z - dz * 1.5, depth)],
-      target: [inside(at.x + dx * 1.5, width), Math.min(1, eye), inside(at.z + dz * 1.5, depth)] };
+    return { position: [inside(at.x - dx * 1.5, mid.x, width), eye, inside(at.z - dz * 1.5, mid.z, depth)],
+      target: [inside(at.x + dx * 1.5, mid.x, width), Math.min(1, eye), inside(at.z + dz * 1.5, mid.z, depth)] };
   }
-  return { position: [0, eye, depth / 2 - 0.2], target: [0, Math.min(1, eye), -depth / 4] };
+  return { position: [mid.x, eye, mid.z + depth / 2 - 0.2], target: [mid.x, Math.min(1, eye), mid.z - depth / 4] };
 }
 
 export function trussesFor(points) {

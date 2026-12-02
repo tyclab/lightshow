@@ -19,7 +19,7 @@ const built = await esbuild.build({
   plugins: [{ name: 'stub-renderer', setup(build) {
     build.onResolve({ filter: /^three$/ }, () => ({ path: 'three', namespace: 'stub' }));
     build.onResolve({ filter: /^scene-counts$/ }, () => ({ path: 'counts', namespace: 'stub' }));
-    build.onLoad({ filter: /^counts$/, namespace: 'stub' }, () => ({ contents: 'export const built = { instanced: 0, groups: 0, lights: [], fill: [], meshes: [], renderers: [], room: {} };' }));
+    build.onLoad({ filter: /^counts$/, namespace: 'stub' }, () => ({ contents: 'export const built = { instanced: 0, groups: 0, lights: [], fill: [], meshes: [], renderers: [], room: {}, floor: null, camera: null };' }));
     // Real three.js, but no WebGL: InstancedMesh is built per rig, a Group per rig and per room.
     build.onLoad({ filter: /^three$/, namespace: 'stub' }, () => ({ resolveDir: root, contents: `
       import * as THREE from ${three};
@@ -28,14 +28,18 @@ const built = await esbuild.build({
       export class WebGLRenderer {
         constructor(options) { built.renderers.push({ options, renderer: this }); }
         setPixelRatio() {} setClearColor() {} setSize() {} dispose() {} forceContextLoss() {}
-        // Keeps the lights the frame is drawn under, as three collects them: the visible ones.
-        render(scene) {
+        // Keeps the lights the frame is drawn under, as three collects them: the visible ones; the room's objects, its
+        // floor (the one mesh that carries a picture and is no object of the model) and the camera it is seen from.
+        render(scene, camera) {
           built.lights = [];
           built.fill = [];
           built.room = {};
+          built.floor = null;
+          built.camera = camera;
           scene.traverseVisible((object) => {
             if (object.isLight) { built.lights.push(object.type); built.fill.push(object); }
             if (object.userData.roomObject) built.room[object.userData.roomObject] = object;
+            else if (object.isMesh && object.material.map?.isDataTexture) built.floor = object;
           });
         }
       }
@@ -93,6 +97,47 @@ test('a room the scene shows already is not built again; another room is', () =>
   stage.setRoom(null);
   stage.setRoom(first);
   assert.equal(groups() - start, 3, 'after the generic venue, the room is built again');
+});
+
+test('of a home the scene draws the rooms the rig stands in: their objects, their floor and the cameras on them', () => {
+  const stage = scene();
+  const LAMP = { id: 'scene-lamp', name: 'Lamp', channelMap: { red: 0, green: 1, blue: 2 } };
+  const lamps = [{ id: 1, label: 'Lamp', universe: 1, address: 1, profileId: LAMP.id }];
+  const piece = (id, role, x, size) => ({ id, kind: 'box', role, position: { x, y: size.y / 2, z: 0 }, size });
+  const home = { version: 1, name: 'Home', bounds: { width: 8, depth: 4, height: 2.5 },
+    rooms: [{ id: 'left', label: 'Left', color: '#804020', polygon: [[-3.9, -1.9], [-0.1, -1.9], [-0.1, 1.9], [-3.9, 1.9]] },
+      { id: 'right', label: 'Right', color: '#204080', polygon: [[0.1, -1.9], [3.9, -1.9], [3.9, 1.9], [0.1, 1.9]] }],
+    objects: [piece('between', 'wall', 0, { x: 0.2, y: 2.5, z: 3.8 }), piece('table', 'furniture', -2, { x: 1, y: 0.7, z: 1 }), piece('chair', 'furniture', 2, { x: 0.5, y: 1, z: 0.5 })],
+    bindings: [{ id: 'lamp', fixtureId: 1, position: { x: -2, y: 2, z: 0.5 } }] };
+  const floorOf = () => {
+    stage.render();
+    ui.built.floor.updateWorldMatrix(true, false);
+    const plane = ui.built.floor.geometry.clone().applyMatrix4(ui.built.floor.matrixWorld);
+    plane.computeBoundingBox();
+    const { min, max } = plane.boundingBox;
+    return [min.x, max.x, min.z, max.z].map((value) => Math.round(value * 1000) / 1000);
+  };
+  const shown = ui.keptRig(lamps, { [LAMP.id]: LAMP }, home);
+  stage.setRoom(shown.drawn);
+  stage.setRig(shown.placed, shown.rig.units.length);
+  assert.deepEqual(floorOf(), [-3.9, -0.1, -1.9, 1.9], 'the floor ends where the rig\'s room does');
+  assert.deepEqual(Object.keys(ui.built.room).sort(), ['between', 'table'], 'the other room\'s chair is not drawn; the wall between them is');
+  const pools = ui.built.meshes.findLast((mesh) => mesh.material.uniforms?.uFloorBox), { uFloor, uFloorBox } = pools.material.uniforms;
+  assert.deepEqual(uFloorBox.value.toArray().map((value) => Math.round(value * 1000) / 1000), [-3.9, -1.9, 3.8, 3.8], 'the floor\'s picture lies over that floor');
+  assert.deepEqual(texelAt(uFloor.value, uFloorBox.value, { x: -2, z: 0.5 }), [0x80, 0x40, 0x20, 255], 'the room\'s own colour under its lamp');
+  stage.view('above');
+  stage.render();
+  const { position } = ui.built.camera;
+  assert.ok(Math.abs(position.x + 2) < 1e-6 && Math.abs(position.z) < 0.1, `above the middle of the room, not of the home: ${position.x}, ${position.z}`);
+  // The same home with the lamp in neither room is drawn whole, on the floor of its bounds.
+  const loose = { ...home, bindings: [{ id: 'lamp', fixtureId: 1, position: { x: 0, y: 2, z: 0.5 } }] };
+  const whole = ui.keptRig(lamps, { [LAMP.id]: LAMP }, loose);
+  assert.equal(whole.drawn, loose);
+  stage.setRoom(whole.drawn);
+  stage.setRig(whole.placed, whole.rig.units.length);
+  assert.deepEqual(floorOf(), [-4, 4, -2, 2]);
+  assert.deepEqual(Object.keys(ui.built.room).sort(), ['between', 'chair', 'table']);
+  stage.dispose();
 });
 
 test('the picture plays on a room\'s screens, except one that says it does not: that one stays a dark screen', () => {
@@ -187,7 +232,7 @@ test('a beam\'s cone is as strong as its pool, and each pool is drawn by its win
     { id: 'faint', fixtureId: 1, position: { x: -1, y: 2, z: -1 } }, { id: 'unknown', fixtureId: 2, position: { x: 1, y: 2, z: -1 } },
     { id: 'strip', fixtureId: 3, position: path[0], path }] };
   const shown = ui.keptRig([beam(1, 20), beam(2), strip], { [LAMP.id]: LAMP }, model);
-  stage.setRoom(model);
+  stage.setRoom(shown.drawn);
   stage.setRig(shown.placed, shown.rig.units.length);
   assert.deepEqual(stage.info(), { units: 3, pars: 2, bulbs: 0, cells: 1, pools: 3 });
   const [, , cones, pools] = ui.built.meshes.slice(-6);
@@ -283,13 +328,14 @@ test('each beam hands the beam shader its clip: the box its haze stays in, its r
   const LAMP = { id: 'scene-lamp', name: 'Lamp', channelMap: { red: 0, green: 1, blue: 2 } };
   const lamps = [1, 2].map((id) => ({ id, label: `Lamp ${id}`, universe: 1, address: id * 3, profileId: LAMP.id, emission: { kind: 'beam', beamAngle: 100 } }));
   // Lamps with a beam of 100 degrees. One 8 cm from the wall's face and aimed at the floor, its cone through the wall and inside the room's
-  // outline; one across the room, whose wide cone passes the outline and reaches the wall too.
-  const model = { ...room('Haze'), rooms: [{ id: 'all', label: 'All', polygon: [[-1.9, -1.9], [1.9, -1.9], [1.9, 1.9], [-1.9, 1.9]] }], bindings: [
+  // outline; one across the room, whose wide cone passes the outline and reaches the wall too. The room has a corner cut off, so its outline
+  // is not the box the stage draws around it: the box alone would cut that cone to the room.
+  const model = { ...room('Haze'), rooms: [{ id: 'all', label: 'All', polygon: [[-1.9, -1.9], [1.9, -1.9], [1.9, 1.9], [-1, 1.9], [-1.9, 0]] }], bindings: [
     { id: 'near', fixtureId: 1, position: { x: 0.3, y: 0.7, z: 0.13 }, lightTarget: { x: 0.3, y: 0, z: 0.13 } },
     { id: 'far', fixtureId: 2, position: { x: -1.5, y: 2, z: -1.5 }, lightTarget: { x: -1.5, y: 0, z: -1.4 } }] };
   const shown = ui.keptRig(lamps, { [LAMP.id]: LAMP }, model);
   let from = ui.built.meshes.length;
-  stage.setRoom(model);
+  stage.setRoom(shown.drawn);
   stage.setRig(shown.placed, shown.rig.units.length);
   // The clips of the rig's beams: per beam its box and its places in the texels, and the texels.
   const clipsOf = () => {
@@ -317,14 +363,16 @@ test('each beam hands the beam shader its clip: the box its haze stays in, its r
     });
     return [first, own, landing, walls];
   };
-  assert.deepEqual(beams.map((beam, k) => carried(clips, beam, k, `beam ${k}`)), [[0, 0, 0, 1], [4, 4, 0, 1]], 'the second beam\'s texels follow the first\'s');
+  assert.deepEqual(beams.map((beam, k) => carried(clips, beam, k, `beam ${k}`)), [[0, 0, 0, 1], [4, 5, 0, 1]], 'the second beam\'s texels follow the first\'s');
   // A beam that lands in the next room carries both rooms: its lamp's four edges, the other's five, then the wall.
+  // The next room holds a lamp of its own, so the stage draws it too (rig-rooms.ts).
   const pair = { ...room('Pair'), rooms: [{ id: 'west', label: 'West', polygon: [[-1.9, -1.9], [0.6, -1.9], [0.6, 1.9], [-1.9, 1.9]] },
     { id: 'east', label: 'East', polygon: [[0.6, -1.9], [1.9, -1.9], [1.9, 0], [1.9, 1.9], [0.6, 1.9]] }],
-  bindings: [{ id: 'through', fixtureId: 1, position: { x: 0.2, y: 2, z: 1 }, lightTarget: { x: 1.2, y: 0, z: 1 } }] };
-  const through = ui.keptRig(lamps.slice(0, 1), { [LAMP.id]: LAMP }, pair);
+  bindings: [{ id: 'through', fixtureId: 1, position: { x: 0.2, y: 2, z: 1 }, lightTarget: { x: 1.2, y: 0, z: 1 } },
+    { id: 'beyond', fixtureId: 2, position: { x: 1.2, y: 2, z: -1 }, lightTarget: { x: 1.2, y: 0, z: -1 } }] };
+  const through = ui.keptRig(lamps, { [LAMP.id]: LAMP }, pair);
   from = ui.built.meshes.length;
-  stage.setRoom(pair);
+  stage.setRoom(through.drawn);
   stage.setRig(through.placed, through.rig.units.length);
   assert.deepEqual(through.placed.lamps[0].clip.rooms, pair.rooms.map((area) => area.polygon), 'the lamp\'s room first, then the one its pool lies in');
   assert.deepEqual(carried(clipsOf(), through.placed.lamps[0], 0, 'the beam into the next room'), [0, 4, 5, 1]);

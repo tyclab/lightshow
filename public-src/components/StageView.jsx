@@ -83,8 +83,10 @@ export function StageView({ compact = false, draft = null } = {}) {
   useEffect(() => { void loadSupply(!compact); }, [compact]);
   const { models, gaps } = supplySig.value;
 
-  const { rig, placed } = keptRig(fixtures, profiles, room);
+  // `room` is the model as stored; `drawn` what the stage draws of it, the rooms the rig stands in (kept-rig.js).
+  const { rig, placed, drawn } = keptRig(fixtures, profiles, room);
   const supply = supplyOf(rig, models);
+  // The effects sample the stored room, as the engine does, whatever the stage draws of it.
   const space = useUnitSpace(rig, [rig], room);
   const auditionSample = useAuditionSampler(space, auditioning && format === '3d');
   const demoSample = useDemoLookSampler(space, drafting && format === '3d', drafting ? draft : null);
@@ -149,7 +151,7 @@ export function StageView({ compact = false, draft = null } = {}) {
     if (status === 'ready') scene.current.setRig(placed, rig.units.length);
   }, [status, placed]);
 
-  useEffect(() => { if (status === 'ready') scene.current.setRoom(room); }, [status, room]);
+  useEffect(() => { if (status === 'ready') scene.current.setRoom(drawn); }, [status, drawn]);
   // The room picture on the screens while a sender paints: its own topic, held only while the
   // scene is up, and its own signal subscription, so 24 pictures a second wake the scene and not the view.
   useEffect(() => {
@@ -290,7 +292,7 @@ export function StageView({ compact = false, draft = null } = {}) {
 
   return (
     <div class={`stage3d-view${compact ? ' compact' : ''}`}>
-      {!compact && <StageRoomPanel snapshot={roomState} coverage={room ? placed : null} fixtures={fixtures} rig={rig} onChange={setRoomState} />}
+      {!compact && <StageRoomPanel snapshot={roomState} drawn={drawn} coverage={room ? placed : null} fixtures={fixtures} rig={rig} onChange={setRoomState} />}
       {!compact && <Audition />}
       <div class="stage3d-tools" role="toolbar" aria-label="Stage view">
         <StageTag class={tagClass} tag={tag} />
