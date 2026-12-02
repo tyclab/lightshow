@@ -12,13 +12,10 @@ import { renderInput, stopEngine } from '../../src/server/engine.ts';
 import { parseHex } from '../../src/shared/palette-model.ts';
 
 // Blue and red: the mark's two colours. Its violet is what the two make where they mix, not a colour of its own
-// (the operator, 2026-12-01). A screen colour is tinted for a dark page and reads pale as light, so the palette
-// holds each at full saturation at its own hue, as the light that stands for: an LED's byte is duty.
-const LIGHT = ['#0029FF', '#FF0100'];
-// A screen colour's hue at full saturation: its lowest channel taken out, the rest stretched to full.
-const saturated = (c) => { const low = Math.min(c.r, c.g, c.b), top = Math.max(c.r, c.g, c.b); return { r: (c.r - low) * 255 / (top - low), g: (c.g - low) * 255 / (top - low), b: (c.b - low) * 255 / (top - low) }; };
-// IEC 61966-2-1, written out here so the test does not borrow the code's table.
-const decoded = (byte) => { const v = byte / 255; return v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4; };
+// (the operator, 2026-12-01). Each is a pure colour, one LED alone: the page's blue at full saturation still held
+// a share of green, and lamps with white LEDs filled it up with white (the operator, 2026-12-02, with that blue on
+// the lamps: "so your blue is to bright"; on their own blue: "thats better. only use pure colours").
+const LIGHT = ['#0000FF', '#FF0000'];
 test.after(() => stopEngine());
 
 test('TycStation is an offered built-in palette in the light of the mark colours', () => {
@@ -28,13 +25,13 @@ test('TycStation is an offered built-in palette in the light of the mark colours
   assert.equal(ALL_PALETTES.at(-1), entry, 'appended, so every older palette keeps its place in the list');
 });
 
-test('TycStation is the blue and the red of the page at full saturation, as light, and no violet', () => {
+test('TycStation is the pure colour of the page blue and of the page red: one channel at full, the others dark, no violet', () => {
   const css = fs.readFileSync(new URL('../../public/style.css', import.meta.url), 'utf8');
   const page = ['blue', 'red'].map((name) => parseHex(css.match(new RegExp(`--${name}:\\s*(#[0-9a-f]{6})`, 'i'))[1]));
   page.forEach((screen, i) => {
-    const light = parseHex(LIGHT[i]), full = saturated(screen);
-    for (const die of ['r', 'g', 'b']) assert.equal(light[die], Math.round(255 * decoded(Math.round(full[die]))), `slot ${i} ${die}`);
-    assert.equal(Math.min(light.r, light.g, light.b), 0, `slot ${i} carries no white`);
+    const light = parseHex(LIGHT[i]), top = Math.max(screen.r, screen.g, screen.b);
+    for (const die of ['r', 'g', 'b']) assert.equal(light[die], screen[die] === top ? 255 : 0, `slot ${i} ${die}: the strongest channel alone`);
+    for (const die of ['w', 'a', 'uv']) assert.equal(light[die] ?? 0, 0, `slot ${i} ${die}`);
   });
 });
 
