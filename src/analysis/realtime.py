@@ -262,7 +262,7 @@ class StreamingAnalyzer:
         if baseline > 1e-9 and low > baseline * 1.6:
             events.append(Event(t=self.time, type=BASS_HIT, confidence=0.6,
                                 intensity=dsp.clamp01(low / (baseline * 3.0)),
-                                effect='pulse', data={'live': True}))
+                                data={'live': True}))
         return events
 
 
@@ -379,12 +379,11 @@ class StreamingAnalyzer:
             events.append(Event(
                 t=self.time, type=BEAT, confidence=confidence,
                 intensity=intensity,
-                effect='pulse' if in_bar == 0 else 'accent',
                 data={'inBar': in_bar, 'live': True}))
             if in_bar == 0:
                 events.append(Event(
                     t=self.time, type=BAR, confidence=confidence * 0.7,
-                    intensity=0.5, effect='pulse',
+                    intensity=0.5,
                     data={'index': self._beat_count // 4, 'live': True}))
             self._beat_count += 1
             self._next_beat_frame += self._period_frames
@@ -414,7 +413,7 @@ class StreamingAnalyzer:
         if deviation > 3.0 and self._cooldown('spike', 1.2):
             events.append(Event(t=self.time, type=ENERGY_SPIKE, confidence=0.5,
                                 intensity=dsp.clamp01(deviation / 6.0),
-                                effect='flash', data={'live': True}))
+                                data={'live': True}))
 
         if recent.size >= half * 2:
             before = float(np.mean(recent[-half * 2:-half]))
@@ -424,7 +423,7 @@ class StreamingAnalyzer:
                 events.append(Event(
                     t=self.time, type=BUILDUP, confidence=0.4,
                     intensity=dsp.clamp01((after - before) / 2.5),
-                    duration=self.config.tempo_refresh_sec, effect='ramp',
+                    duration=self.config.tempo_refresh_sec,
                     data={'live': True}))
 
         events.extend(self._section_events(window, median))
@@ -481,7 +480,7 @@ class StreamingAnalyzer:
             events.append(Event(
                 t=self.time, type=DROP, confidence=0.45,
                 intensity=dsp.clamp01(landing / max(1e-9, self._loud)),
-                effect='flash', data={'live': True, 'unconfirmed': True}))
+                data={'live': True, 'unconfirmed': True}))
         elif rising and landed and self._cooldown('transition', 10.0):
             self._rose = self._loud is None
             events.append(self._transition(recent, median, 'high'))
@@ -492,7 +491,7 @@ class StreamingAnalyzer:
     def _transition(self, level, median, to):
         return Event(t=self.time, type=TRANSITION, confidence=0.4,
                      intensity=dsp.clamp01(level / max(1e-9, median * 3.0)),
-                     effect='scene-change', data={'live': True, 'to': to})
+                     data={'live': True, 'to': to})
 
     def _silence_events(self, energy):
         window = np.fromiter(self._energy_history, dtype=float)
@@ -507,7 +506,7 @@ class StreamingAnalyzer:
                 events.append(Event(t=self._silence_since, type=SILENCE,
                                     confidence=0.8, intensity=0.0,
                                     duration=self.time - self._silence_since,
-                                    effect='blackout', data={'live': True}))
+                                    data={'live': True}))
         elif not quiet:
             self._silence_since = None
             self._in_silence = False
