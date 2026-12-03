@@ -108,8 +108,6 @@ const midiClock = new MidiClock({ open: openMidiOutput, beatPos: () => conductor
 conductor.onTempo((bpm) => { state.bpm = bpm; });
 
 const patchRestored = showStore.restore();
-// Recovery checks the saved patch, so it opens after the patch is restored.
-integrations.sequence.workspace?.open();
 
 const applier = createApplier({
   midi, live: liveInput, midiClock, applyPatch,
@@ -163,7 +161,7 @@ artnetDiscovery.start();
 const idleDisarm = createIdleDisarm({
   now: () => performance.now(),
   armed: isArmed,
-  playing: idlePlaying({ state, voices, sequencer: integrations.sequence.sequencer, pixelInputs }),
+  playing: idlePlaying({ state, voices, pixelInputs }),
   minutes: () => settings.get('outputs.idleDisarmMin'),
   disarm: (minutes) => {
     void control.execute({ action: 'disarm' }).catch((err) => console.warn(`[outputs] idle disarm after ${minutes} min: ${messageOf(err)}`));
@@ -238,7 +236,6 @@ function shutdown(signal: string, exitCode = 0): void {
     ['midi clock', () => midiClock.stop()],
     ['midi', () => midi.close()],
     ['show', () => showStore.save()],
-    ['sequence workspace', () => integrations.sequence.workspace?.close()],
     ['integration timers', () => integrations.stopTimers()],
   ] as [string, () => unknown][]) {
     try { fn(); } catch (err) { console.warn(`[shutdown] ${what}: ${messageOf(err)}`); }

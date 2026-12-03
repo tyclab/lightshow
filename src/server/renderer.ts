@@ -31,7 +31,6 @@ import { identifyLights } from './identify.ts';
 import { HD_MASTER_DEFAULTS } from '../shared/effects/types.ts';
 import { canonical, effectContentKey, handOverStrobes, relaunchEffect, renderEffectLayer, renderVoices, voiceAnchor, voiceLaunchKey, voiceLayout } from '../shared/effects/layer.ts';
 import { energyEffectSpec } from '../shared/effects/catalogue.ts';
-import { endSequence, newSequenceRun, renderSequenceLayer, retable } from '../shared/effects/sequence.ts';
 import { kindOf, ridesLevel } from '../shared/effects/registry.ts';
 import { EffectStepper } from '../shared/effects/stepper.ts';
 import { seedFrom } from '../shared/effects/hash.ts';
@@ -44,7 +43,6 @@ import type { UniverseStore } from './universes.ts';
 import type { AudioFrame } from '../shared/effects/audio-frame.ts';
 import type { VoiceFrame, VoiceRecord } from '../shared/effects/layer.ts';
 import type { EffectInstance } from '../shared/effects/stepper.ts';
-import type { SequenceTable, SequenceTransport } from '../shared/effects/sequence.ts';
 import type { AudioMode, EffectCommand, EffectSlot, EffectSpec, FrameBase, HdMaster, Seed } from '../shared/effects/types.ts';
 import type { ChannelDefault, ChannelMap, Colour, Expression, Override, PixelMap, Profile, ShowDynamics, StageFixture } from '../types/rig.ts';
 import type { PixelInputFrame } from '../types/pixel-input.ts';
@@ -139,8 +137,6 @@ export interface RenderInput {
   overridePalette?: PaletteBody | null;
   safety?: RenderSafety;
   hueStrobe?: 'flash' | 'pulse';
-  sequenceRevision?: number | null;
-  sequenceTransport?: SequenceTransport | null;
 }
 
 export interface RenderSafety {
@@ -151,7 +147,7 @@ export interface RenderSafety {
 export const RENDER_SAFETY_DEFAULTS: Readonly<RenderSafety> = Object.freeze({ hdFlashIntervalMs: 350, acknowledged: false });
 
 export type FrameInput = RenderInput & Required<Pick<RenderInput,
-  'audio' | 'audioMode' | 'master' | 'effect' | 'voices' | 'paletteOverride' | 'safety' | 'hueStrobe' | 'sequenceRevision' | 'sequenceTransport'>>;
+  'audio' | 'audioMode' | 'master' | 'effect' | 'voices' | 'paletteOverride' | 'safety' | 'hueStrobe'>>;
 
 export function withInputDefaults(input: RenderInput): FrameInput {
   return {
@@ -164,8 +160,6 @@ export function withInputDefaults(input: RenderInput): FrameInput {
     paletteOverride: input.paletteOverride ?? null,
     safety: input.safety ?? { ...RENDER_SAFETY_DEFAULTS },
     hueStrobe: input.hueStrobe ?? 'pulse',
-    sequenceRevision: input.sequenceRevision ?? null,
-    sequenceTransport: input.sequenceTransport ?? null,
   };
 }
 
@@ -226,7 +220,6 @@ export interface Renderer {
   commandStatus(): { processed: number; applied: number };
   /** The most changes of the room's light in any one second since the flash limit was switched on, on the frames' own time; 0 while it is off. */
   roomChanges(): number;
-  setSequence(table: SequenceTable | null): void;
   // Room metres per unit for this rig, built on the main thread; null is plan-only.
   setSpace(space: UnitSpace | null): void;
 }
@@ -361,17 +354,10 @@ function createRenderer({ profileOf, profilesRevision = () => 0, now = performan
   let voiceCells: { key: string; layout: Layout; ids: number[] } | null = null;
   let identityKey = '';
 
-  let sequence: SequenceTable | null = null;
-  const seqRun = newSequenceRun();
-  const seqLight: (UnitLight | null)[] = [];
   const baseBackground: (BackgroundField | undefined)[] = [];
-  const seqBackground: (BackgroundField | undefined)[] = [];
   const lastBackground: (BackgroundField | undefined)[] = [];
   const shownBackground: (BackgroundField | undefined)[] = [];
   let fadeBackground: (BackgroundField | undefined)[] = [];
-  const seqKind: (string | null)[] = [];
-  const seqOwner: (string | undefined)[] = [];
-  let seqUnits = false;
 
   const commandQueue: { seq: number; cmd: string; arg?: unknown; intent: BaseIntent | null }[] = [];
   let commandResults: CommandResult[] = [];
@@ -386,7 +372,6 @@ function createRenderer({ profileOf, profilesRevision = () => 0, now = performan
     if (!clock) return;
     voiceRecords.clear();
     strobeTrail.clear();
-    endSequence(seqRun, stepper);
     lastEffectNow = null;
   }
 
@@ -609,11 +594,7 @@ function createRenderer({ profileOf, profilesRevision = () => 0, now = performan
     panelTwinkle.length = count;
     while (baseKind.length < count) baseKind.push(null);
     baseKind.length = count;
-    while (seqLight.length < count) seqLight.push(null);
-    seqLight.length = count;
-    while (seqKind.length < count) seqKind.push(null);
-    seqKind.length = count;
-    baseBackground.length = seqBackground.length = lastBackground.length = shownBackground.length = count;
+    baseBackground.length = lastBackground.length = shownBackground.length = count;
   }
 
   function setUnitColor(u: number, color: Colour, dim: number, strobe: number, background?: BackgroundField): void {
@@ -790,27 +771,6 @@ function createRenderer({ profileOf, profilesRevision = () => 0, now = performan
     }
   }
 
-  function sequencePlays(input: FrameInput): boolean {
-    return !!sequence && !!input.sequenceTransport && input.sequenceRevision === sequence.revision;
-  }
-
-  // Compose sequence clips separately so uncovered fixtures retain the base look.
-  function renderSequence(input: FrameInput, rigNow: Rig<RenderFixture>, fb: FrameBase | null): void {
-    if (seqUnits) { seqLight.fill(null); seqKind.fill(null); seqOwner.fill(undefined); seqUnits = false; }
-    if (!fb || !sequencePlays(input)) {
-      if (seqRun.activations.size || seqRun.last || seqRun.shown) endSequence(seqRun, stepper);
-      return;
-    }
-    const cells = voiceCells!;
-    seqUnits = renderSequenceLayer(rigNow, cells.layout, { ...fb, fixtureIds: cells.ids, hardware: cellHardware(cells.layout, rigNow) }, sequence!, input.sequenceTransport!, seqRun, stepper,
-      (u, colour, dim, strobe, kind, owner, background) => {
-        seqLight[u] = { r: colour.r, g: colour.g, b: colour.b, w: colour.w || 0, a: colour.a || 0, uv: colour.uv || 0, dim, strobe };
-        seqBackground[u] = background;
-        seqKind[u] = kind;
-        seqOwner[u] = owner;
-      });
-  }
-
   function syncTestEnergy(now: number): EnergyLook | null {
     if (!syncTest) return null;
     if (now >= syncTest.until) { syncTest = null; return null; }
@@ -835,20 +795,18 @@ function createRenderer({ profileOf, profilesRevision = () => 0, now = performan
     // Keep the shown base under bursts so later fades do not capture the burst.
     const raw = unitColors[u];
     const unchanged = !background || background.mode === 'follow' && background.level === 1;
-    // The main effect's gaps take its colour under Follow; clips, voices and pictures keep their own black.
+    // The main effect's gaps take its colour under Follow; voices and pictures keep their own black.
     const resolved = unchanged && (!main || !followFills(baseBackground[u], main)) ? null : composeBackground(raw, raw.dim / 255, baseBackground[u], main ?? background);
     const current = resolved ? { ...resolved.colour, dim: 255 * resolved.level, strobe: raw.strobe } : raw;
     const layer = fade && fade.from[u] ? blendFixture(fade.from[u], current, fadeT) : current;
     shown[u] = layer;
     shownBackground[u] = fade ? blendBackground(fadeBackground[u], baseBackground[u], fadeT) : baseBackground[u];
-    const clip = seqUnits ? seqLight[u] : null;
-    const selected = clip && !unchanged ? composeBackground(clip, clip.dim / 255, seqBackground[u], background) : null;
-    if (!stopped || !lastBackground[u]) lastBackground[u] = clip ? seqBackground[u] : shownBackground[u];
-    const resting = stopped ? composeBackground(raw, 0, lastBackground[u], clip ? background : main ?? background, true) : null;
+    if (!stopped || !lastBackground[u]) lastBackground[u] = shownBackground[u];
+    const resting = stopped ? composeBackground(raw, 0, lastBackground[u], main ?? background, true) : null;
     // An owned unit without its picture is dark, a layer the Background does not fill as it fills a black picture.
     const picture = pixel && !resting ? dark ? NO_PICTURE : underPicture(pixel, background) : null;
     const below = resting ? { ...resting.colour, dim: resting.level * 255, strobe: 0 }
-      : picture ? { ...picture.colour, dim: picture.level * 255, strobe: 0 } : selected ? { ...selected.colour, dim: selected.level * 255, strobe: clip!.strobe } : clip ?? layer;
+      : picture ? { ...picture.colour, dim: picture.level * 255, strobe: 0 } : layer;
 
     let col: Colour; let dim: number; let strobe: number;
     if (energy) {
@@ -868,7 +826,7 @@ function createRenderer({ profileOf, profilesRevision = () => 0, now = performan
     }
 
     const pinned = fix.override && fix.override.enabled;
-    if (!stopped && !pixel && !energy && !pinned && !ridesLevel(clip ? seqKind[u] : baseKind[u])) dim *= expression.level;
+    if (!stopped && !pixel && !energy && !pinned && !ridesLevel(baseKind[u])) dim *= expression.level;
     if (!stopped && !pixel && target?.level === 0 && !energy && !pinned) dim = 0;
     return { col, dim, strobe };
   }
@@ -878,10 +836,10 @@ function createRenderer({ profileOf, profilesRevision = () => 0, now = performan
     return (input.masterDimmer / 255) * (fix.maxBrightness / 255);
   }
 
-  function strobeRequest(input: RenderInput, energy: EnergyLook | null, strobe: number, clip = false): StrobeRequest | null {
+  function strobeRequest(input: RenderInput, energy: EnergyLook | null, strobe: number, pictured = false): StrobeRequest | null {
     if (input.frozen) return null;
-    // Force standard strobe for energies and clips so they cannot inherit a prior ramp or break function.
-    const own = !!energy || clip;
+    // Force standard strobe for energies and pictures so they cannot inherit a prior ramp or break function.
+    const own = !!energy || pictured;
     let raw = own ? strobe : (input.programmePlaying === false ? 0 : input.pattern === 'strobe' ? input.strobeSpeed : strobe);
     if (!(raw > 0)) return null;
     if (input.flashLimit && !capabilities.length) raw = Math.min(raw, FLASH_LIMIT_STROBE);
@@ -919,13 +877,13 @@ function createRenderer({ profileOf, profilesRevision = () => 0, now = performan
 
   // Shape the winning layer before capability guards; no output may brighten afterwards.
   function drawStrobes(input: FrameInput, rigNow: Rig<RenderFixture>, all: LightValue[][],
-    owned: (EnergyLook | null)[], clipped: boolean[], reading: MusicalTime): void {
+    owned: (EnergyLook | null)[], pictured: boolean[], reading: MusicalTime): void {
     if (!drawnByTheShow(input.strobeFunction)) return;
     for (let i = 0; i < all.length; i++) {
       const caps = capabilities[i] ?? hardwareOf(input.fixtures[i], profileOf(input.fixtures[i]));
       const maxHz = Math.min(caps?.maxFlashHz ?? Infinity, input.flashLimit ? FLASHES_PER_SECOND : Infinity);
       for (let c = 0; c < all[i].length; c++) {
-        const light = all[i][c], request = strobeRequest(input, owned[i], light.strobe, clipped[i]);
+        const light = all[i][c], request = strobeRequest(input, owned[i], light.strobe, pictured[i]);
         if (!request || !drawnByTheShow(request.fnId)) continue;
         light.dim *= strobeLevel(request.fnId, request.raw, reading.beatPos, reading.bpm,
           rigNow.ranges[i].start + c, maxHz > 0 ? 1000 / maxHz : Infinity);
@@ -934,7 +892,7 @@ function createRenderer({ profileOf, profilesRevision = () => 0, now = performan
   }
 
   function writePar(input: RenderInput, store: FrameStore, fix: RenderFixture, { col, dim, strobe: flash }: LightValue,
-    energy: EnergyLook | null, now: number, clip = false, identified = false): void {
+    energy: EnergyLook | null, now: number, pictured = false, identified = false): void {
     const dmx = store.getBuffer(fix.universe);
     const base = fix.address - 1;
     const profile = profileOf(fix);
@@ -943,7 +901,7 @@ function createRenderer({ profileOf, profilesRevision = () => 0, now = performan
 
     writeDefaults(dmx, base, profile.defaults);
     if (input.frozen && ch.strobe !== undefined) dmx[base + ch.strobe] = 0;
-    const gate = strobe(dmx, base, fix, ch, strobeRequest(input, energy, flash, clip), now);
+    const gate = strobe(dmx, base, fix, ch, strobeRequest(input, energy, flash, pictured), now);
     const unit = emittedFixtures.get(fix.id)?.[0];
     if (unit) {
       const light = outputGuard.measuredLight(unit.id, col, gate ? dim : 0, emittedNow, capabilities[unit.fixture],
@@ -956,7 +914,7 @@ function createRenderer({ profileOf, profilesRevision = () => 0, now = performan
   }
 
   function writeBar(input: RenderInput, store: FrameStore, fix: RenderFixture, cells: ChannelMap[], lights: LightValue[],
-    energy: EnergyLook | null, now: number, clip = false, identified = false): void {
+    energy: EnergyLook | null, now: number, pictured = false, identified = false): void {
     const dmx = store.getBuffer(fix.universe);
     const base = fix.address - 1;
     const profile = profileOf(fix);
@@ -973,7 +931,7 @@ function createRenderer({ profileOf, profilesRevision = () => 0, now = performan
       if (light.dim > top) top = light.dim;
       if (light.strobe > flash) flash = light.strobe;
     }
-    const gate = strobe(dmx, base, fix, ch, strobeRequest(input, energy, flash, clip), now);
+    const gate = strobe(dmx, base, fix, ch, strobeRequest(input, energy, flash, pictured), now);
     const measured = emittedFixtures.get(fix.id);
     if (measured) {
       top = 0;
@@ -1041,7 +999,7 @@ function createRenderer({ profileOf, profilesRevision = () => 0, now = performan
     outputGuard.setInterval(Number.isFinite(interval) && interval >= 0 ? interval : RENDER_SAFETY_DEFAULTS.hdFlashIntervalMs);
 
     const { voices, admitted } = playingVoices(given, input, reading, now, gridPhase!);
-    const effects = !!input.effect || voices.length > 0 || sequencePlays(input);
+    const effects = !!input.effect || voices.length > 0;
     let fb: FrameBase | null = null;
     if (effects) {
       cellsFor(input, rigNow);
@@ -1057,7 +1015,6 @@ function createRenderer({ profileOf, profilesRevision = () => 0, now = performan
     const owns = input.programmePlaying !== false ? input.pictureOwns ?? null : null;
     const ownsRoom = owns === 'room', ownsFixtures = Array.isArray(owns) && owns.length ? owns : null;
     // A picture, or its dark, on every unit hides the base layer, so it is not drawn unless a command must reach its state.
-    // Sequences still play: a one-shot activation missed under the picture would never fire.
     const hidden = (!!art || ownsRoom) && !commands.due.length;
 
     if (input.effect) renderBaseEffect(input, rigNow, reading, fb!, commands, hidden);
@@ -1065,7 +1022,6 @@ function createRenderer({ profileOf, profilesRevision = () => 0, now = performan
       commands.decide(false);
       renderPattern(input, rigNow, reading, hidden);
     }
-    renderSequence(input, rigNow, fb);
 
     let voiceTop: (EffectSlot | null)[] | null = null;
     if (voices.length && fb) {
@@ -1094,7 +1050,7 @@ function createRenderer({ profileOf, profilesRevision = () => 0, now = performan
 
     const all: LightValue[][] = [];
     const owned: (EnergyLook | null)[] = [];
-    const clipped: boolean[] = [];
+    const pictured: boolean[] = [];
     // Deadlines use the render thread's monotonic clock, even if control snapshots stop arriving.
     const pixels = new Map((input.safety.acknowledged ? input.pixelInputs ?? [] : [])
       .filter((p) => now < p.expiresAt && p.data instanceof Uint8Array && p.data.length === p.width * p.height * 3)
@@ -1102,7 +1058,7 @@ function createRenderer({ profileOf, profilesRevision = () => 0, now = performan
     const pixelOwners: (string | null)[] = new Array(rigNow.units.length).fill(null);
     // Picture and pixel streams both come from a screen: their bytes are lifted off the screen's black point and, when asked, decoded to light.
     const { levels, gains } = liftFor(input);
-    const watch = !!voiceTop || baseKinds || seqUnits;
+    const watch = !!voiceTop || baseKinds;
     const scope = backgroundScope(input.background, rigNow.cellMaps, (i) => fixtures[i].id);
     // With its fill on, Follow fills the main effect's gaps with its colour; outside the scope the effect plays as authored.
     const scoped = followFilling(input.background) ? withFollow(input.background, followColourOf(input.effect, input.paletteOverride,
@@ -1125,9 +1081,7 @@ function createRenderer({ profileOf, profilesRevision = () => 0, now = performan
       const hueGraded = !!painted && !!input.pictureGrade?.enabled && hueLamp(fix);
       const pixelGraded = !!pixel && !!input.pictureGrade?.enabled;
       let first: EnergyLook | null = sync;
-      let clip = !!pixel || !!painted || dark;
       for (let u = start; u < start + count; u++) {
-        if (seqUnits && seqLight[u] && !overridden && !pixel) clip = true;
         const voice = sync || !voiceTop ? null : voiceTop[u];
         const resolvedVoice = voice && composeBackground(voice.colour, voice.level, voice.background, background);
         const top = sync ?? (voice && resolvedVoice ? { col: resolvedVoice.colour, dim: 255 * resolvedVoice.level, strobe: voice.strobe ?? 0 } : null);
@@ -1152,14 +1106,12 @@ function createRenderer({ profileOf, profilesRevision = () => 0, now = performan
         }
         if (colour && !dark) pictureLast[u] = pixelOwners[u]!;
         lights.push(lightOf(u, fix, top, fadeT, target, colour, background, input.programmePlaying === false, main, dark));
-        const kind = top ? (voice ? voice.kind ?? null : null) : overridden || pixelOwners[u] ? null : seqUnits && seqLight[u] ? seqKind[u] : baseKind[u];
+        const kind = top ? (voice ? voice.kind ?? null : null) : overridden || pixelOwners[u] ? null : baseKind[u];
         topKind[u] = watch ? kind : null;
-        const sequenceCell = input.programmePlaying !== false && seqUnits && seqLight[u];
-        const override = overridden;
-        const owner = sync ? 'sync' : voice?.owner ?? (override ? 'override' : pixelOwners[u] ?? (sequenceCell ? seqOwner[u] ?? 'sequence:black'
-          : input.programmePlaying === false ? 'background' : input.effect ? baseOwner[u] ?? 'base:excluded' : `legacy:${input.pattern}`));
+        const owner = sync ? 'sync' : voice?.owner ?? (overridden ? 'override' : pixelOwners[u]
+          ?? (input.programmePlaying === false ? 'background' : input.effect ? baseOwner[u] ?? 'base:excluded' : `legacy:${input.pattern}`));
         const cut = kind === 'energy.kill' || !voice && !sync && (!!fix.override?.blackout
-          || input.programmePlaying !== false && !pixelOwners[u] && (target?.level === 0 && !fix.override?.enabled || !!sequenceCell && input.sequenceTransport?.stop?.mode === 'black'));
+          || input.programmePlaying !== false && !pixelOwners[u] && target?.level === 0 && !fix.override?.enabled);
         ownership[u] = { owner, kind: input.programmePlaying === false && !voice ? null : topKind[u], cut };
         if (identifiedLights) {
           const identified = identifiedLights[u - start];
@@ -1169,10 +1121,10 @@ function createRenderer({ profileOf, profilesRevision = () => 0, now = performan
         logical[u] = lights[lights.length - 1];
       }
       owned.push(first);
-      clipped.push(clip);
+      pictured.push(!!pixel || !!painted || dark);
       all.push(lights);
     }
-    drawStrobes(input, rigNow, all, owned, clipped, reading);
+    drawStrobes(input, rigNow, all, owned, pictured, reading);
     pictureHold.apply(!!input.frozen, !!input.heldUnavailable, holdKeys, logical, ownership);
     if (input.masterBlackout) {
       outputGuard.blackout();
@@ -1211,8 +1163,8 @@ function createRenderer({ profileOf, profilesRevision = () => 0, now = performan
     }
     for (let i = 0; i < fixtures.length; i++) {
       const cells = rigNow.cellMaps[i];
-      if (cells) writeBar(input, store, fixtures[i], cells, all[i], owned[i], now, clipped[i]);
-      else writePar(input, store, fixtures[i], all[i][0], owned[i], now, clipped[i]);
+      if (cells) writeBar(input, store, fixtures[i], cells, all[i], owned[i], now, pictured[i]);
+      else writePar(input, store, fixtures[i], all[i][0], owned[i], now, pictured[i]);
     }
     return rigNow;
   }
@@ -1254,11 +1206,6 @@ function createRenderer({ profileOf, profilesRevision = () => 0, now = performan
     commandStatus() { return { processed: processedSeq, applied: appliedSeq }; },
     roomChanges() { return outputGuard.roomChanges; },
     setSpace(next) { space = next ?? null; },
-    setSequence(table) {
-      const ok = !!table && typeof table === 'object' && Number.isFinite(table.revision) && Array.isArray(table.lanes) && Array.isArray(table.clips);
-      sequence = ok ? table : null;
-      retable(seqRun, sequence, stepper);
-    },
   };
 }
 

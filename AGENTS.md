@@ -31,7 +31,7 @@ This outranks the README, `docs/` and what the code happens to hold.
 - Sizes follow the font and the window, never fixed pixels, in whatever a change writes or moves;
   nothing moves when a value changes.
 - The page is Show (what plays, its colours, the stage), Auto (guiding the Auto show) and Setup.
-  Perform and the Sequence view are being removed: add nothing to them. MIDI and sACN stay.
+  Perform is being removed: add nothing to it. MIDI and sACN stay.
 - README holds setup, protocols and safety for a person, not the page control by control: where
   it still does, a change deletes the description of what it touches instead of rewriting it.
 

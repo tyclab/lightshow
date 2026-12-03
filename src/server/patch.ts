@@ -25,9 +25,9 @@ export interface PatchHooks {
   palette(id: string): PaletteBody | null;
   broadcast(): void;
   showChanged(): void;
-  /** A hand on the master or the tempo (not the sequence's own change): the sequencer ends that automation. */
-  handEdit(edit: { masterDimmer: boolean; bpm: boolean; paletteOverride?: boolean }): void;
-  /** A look picked by hand (not the sequence's own change): whatever picks looks by itself holds it. */
+  /** A hand on the master or the tempo (not an automation's own change): that automation ends. */
+  handEdit(edit: { masterDimmer: boolean; bpm: boolean }): void;
+  /** A look picked by hand: whatever picks looks by itself holds it. */
   handLook(): void;
 }
 
@@ -56,8 +56,8 @@ function setPersist(fn: (partial: SettingsPatch) => void): void { persist = fn; 
 export interface PatchOptions {
   /** Runs after validation and admission, before any change; a throw refuses the whole patch. */
   beforeCommit?: () => void;
-  /** 'sequence' is no hand edit, so it ends no automation, and the sequencer broadcasts itself. */
-  origin?: 'hand' | 'sequence';
+  /** 'automation' is no hand edit, so it ends no automation, and the live automation broadcasts itself. */
+  origin?: 'hand' | 'automation';
   paletteOverrideId?: string | null;
 }
 
@@ -203,13 +203,11 @@ function applyPatch(rawData: unknown, { beforeCommit, origin = 'hand', paletteOv
   // An id that is no energy effect takes the latched one off.
   if (data.energyOverride !== undefined) latchEnergy(data.energyOverride);
 
-  if (origin === 'sequence') return data;
+  if (origin === 'automation') return data;
   if (data.pattern !== undefined) hooks.handLook();
   const masterDimmer = data.masterDimmer !== undefined;
   const bpm = data.bpm !== undefined;
-  if (masterDimmer || bpm || data.paletteOverride !== undefined || data.overridePalette !== undefined) {
-    hooks.handEdit({ masterDimmer, bpm, ...(data.paletteOverride !== undefined || data.overridePalette !== undefined ? { paletteOverride: true } : {}) });
-  }
+  if (masterDimmer || bpm) hooks.handEdit({ masterDimmer, bpm });
   hooks.broadcast();
   return data;
 }

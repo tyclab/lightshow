@@ -17,7 +17,6 @@ import { CONSOLE_METHODS } from './engine-messages.ts';
 import type { EngineHeap, EngineWorkerData, FromWorker, RenderedFrames, ToWorker } from './engine-messages.ts';
 import type { Ticker } from './frame-clock.ts';
 import type { RenderInput } from './renderer.ts';
-import type { SequenceTable } from '../shared/effects/sequence.ts';
 import type { TransmitConfig } from './transmit.ts';
 import type { Point, Profile } from '../types/rig.ts';
 
@@ -104,13 +103,6 @@ function withPoints(input: RenderInput): RenderInput {
   return input;
 }
 let fresh = false;                                 // a snapshot or command arrived since the last render
-let pendingSequence: { table: SequenceTable | null } | null = null;
-
-function takeSequence(): void {
-  if (!pendingSequence) return;
-  renderer.setSequence(pendingSequence.table);
-  pendingSequence = null;
-}
 
 let lastStatsAt = -Infinity;
 
@@ -202,19 +194,13 @@ port.on('message', guarded('engine-worker', (msg: ToWorker | null) => {
       points = msg.points;
       break;
     case 'snapshot':
-      takeSequence();
       snapshot = { input: withPoints(msg.input), outputs: msg.outputs, barrierRevision: msg.barrierRevision ?? 0, outputSeq: msg.outputSeq ?? 0,
         idle: msg.idle === true };
       follow.push(msg.reading, msg.at);
       fresh = true;
       if (ticker) ticker.stats.idle = snapshot.idle;
       break;
-    case 'sequence':
-      pendingSequence = { table: msg.table ?? null };
-      break;
     case 'render': {
-      takeSequence();
-      if (msg.table !== undefined) renderer.setSequence(msg.table);
       const frames = renderOnce({ ...msg, input: withPoints(msg.input) });
       const commands = renderer.takeCommandResults();
       post({ type: 'rendered', id: msg.id, frames, ...(commands.length ? { commands } : {}) });

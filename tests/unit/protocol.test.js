@@ -39,7 +39,7 @@ test('deltas version changed keys independently by domain', () => {
     { d: 'rig', v: 2, set: { fixtures: [{ id: 0, label: 'Left' }] } },
     { d: 'sources', v: 2, set: {}, del: ['live'] },
   ], 'an edited fixture and a key that went away');
-  assert.deepStrictEqual(differ.versions(), { look: 2, rig: 2, show: 0, sources: 2, audio: 0, sequence: 0, catalogs: 0, library: 0, voices: 0, pads: 0, system: 1 });
+  assert.deepStrictEqual(differ.versions(), { look: 2, rig: 2, show: 0, sources: 2, audio: 0, catalogs: 0, library: 0, voices: 0, pads: 0, system: 1 });
   assert.strictEqual(domainOf('cues'), 'show');
   assert.strictEqual(domainOf('hueBridges'), 'rig', 'the patch table reads the bridges with the fixtures');
   assert.strictEqual(domainOf('toString'), 'system', 'only the keys it names');
@@ -555,11 +555,9 @@ test('every live-state key is in DOMAIN_OF', () => {
   assert.equal(domainOf('tempoMode'), 'look');
   assert.equal(domainOf('control'), 'system');
   // The integrations' keys and the deck's, which need a running server to appear.
-  const named = ['strobe', 'pads', 'sequence', 'sequences', 'sequencePatterns', 'voices', 'matrix', 'audio', 'paletteOverride', 'safety', 'effects', 'userPalettes',
+  const named = ['strobe', 'pads', 'voices', 'matrix', 'audio', 'paletteOverride', 'safety', 'effects', 'userPalettes',
     'live', 'cues', 'midi'];
   assert.deepStrictEqual(named.filter((key) => !hasDomain(key)), []);
   assert.equal(domainOf('matrix'), 'look');
   assert.equal(domainOf('strobe'), 'look');
-  assert.equal(domainOf('sequences'), 'sequence');
-  assert.equal(domainOf('sequencePatterns'), 'sequence');
 });

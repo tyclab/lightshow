@@ -1,7 +1,7 @@
-// Pads (src/server/pads.ts): two banks of eight, each a preset, a pattern,
-// the strobe or a sequence pattern, launched held, once or as a loop, on a
-// grid of its own and on the rig or some fixtures. The layout in
-// config/pads.json, the routes, and the socket's voice hold with a pad.
+// Pads (src/server/pads.ts): two banks of eight, each a preset or the
+// strobe, launched held, once or as a loop, on a grid of its own and on the
+// rig or some fixtures. The layout in config/pads.json, the routes, and the
+// socket's voice hold with a pad.
 
 import test from 'node:test';
 import { installControlRuntime, sendControl } from './control-runtime-helpers.js';
@@ -15,8 +15,7 @@ import express from 'express';
 import { Server } from 'socket.io';
 import { io as connect } from 'socket.io-client';
 
-import { Pads, PadStore, PAD_COUNT, patternPlayer } from '../../src/server/pads.ts';
-import { SequenceStore } from '../../src/server/sequence-store.ts';
+import { Pads, PadStore, PAD_COUNT } from '../../src/server/pads.ts';
 import { VoiceManager, HOLD_TIMEOUT_MS, builtinPresets, launchOf } from '../../src/server/voices.ts';
 import { presetById } from '../../src/shared/effects/index.ts';
 import { requiresAcknowledgement } from '../../src/shared/effects/registry.ts';
@@ -26,9 +25,7 @@ import { attachSockets } from '../../src/server/sockets.ts';
 import { createApplier } from '../../src/server/apply.ts';
 import { EffectLibrary } from '../../src/server/effect-library.ts';
 import { PaletteStore } from '../../src/server/palette-store.ts';
-import { stopEngine, renderFrame, renderInput } from '../../src/server/engine.ts';
-import * as universes from '../../src/server/universes.ts';
-import { getProfile } from '../../src/server/profiles.ts';
+import { stopEngine } from '../../src/server/engine.ts';
 import { applyPatch } from '../../src/server/patch.ts';
 import { state, voices } from '../../src/server/state.ts';
 import { captureLook } from '../../src/server/cues.ts';
@@ -73,23 +70,18 @@ function place(t) {
 /**
  * Pads over a manager on a clock of the test's own (`now` in ms, the beat
  * moving at `bpm` with it, setTimeout mocked to match), a layout in a
- * throwaway file, a rig of fixtures 0..3 and a shelf of patterns (`c.patterns`).
+ * throwaway file and a rig of fixtures 0..3.
  */
 function rig(t, { now = 1000, beat = 0, bpm = 120, running = false, acknowledged = false } = {}) {
   t.mock.timers.enable({ apis: ['setTimeout'] });
-  const c = { now, beat, bpm, running, acknowledged, fixtures: [0, 1, 2, 3], patterns: {} };
+  const c = { now, beat, bpm, running, acknowledged, fixtures: [0, 1, 2, 3] };
   const manager = new VoiceManager({
     now: () => c.now, beatPos: () => c.beat, bpm: () => c.bpm,
     acknowledged: () => c.acknowledged, anyRunning: () => c.running, onChange: () => {},
   });
   const { file, dir } = place(t);
   const store = new PadStore(file).load();
-  const patternVoice = patternPlayer({
-    voices: manager, pattern: (id) => c.patterns[id] ?? null, fixtureIds: () => c.fixtures, resolve: (id) => presetById(id)?.spec ?? null,
-  });
-  const pads = new Pads({
-    voices: manager, store, lookup: () => builtinPresets, pattern: (id) => c.patterns[id] ?? null, fixtureIds: () => c.fixtures, beat: () => c.beat, patternVoice,
-  });
+  const pads = new Pads({ voices: manager, store, lookup: () => builtinPresets, fixtureIds: () => c.fixtures });
   const advance = (ms) => {
     c.now += ms;
     c.beat += (ms / 60000) * c.bpm;
@@ -351,153 +343,7 @@ test('toggle on a loop pad starts, toggle again stops', (t) => {
   assert.deepEqual(pads.lit(), Array(16).fill(null));
 });
 
-// ── Content a later task plays ──────────────────────────────────────────────
-
-const GLOW = { kind: 'energy.glow', params: {} };
-/** Six beats: a shared lane over the pad's fixtures and track slot 1 on the second of them. */
-const GROOVE = {
-  id: 'groove', name: 'Groove', lengthBeats: 6,
-  lanes: [
-    { kind: 'shared', slot: 0, clips: [{ startBeat: 0, lengthBeats: 4, presetId: 'ldj.FadeCycle', targets: 'lane', mute: false }] },
-    { kind: 'track', slot: 1, clips: [{ startBeat: 2, lengthBeats: 4, effect: GLOW, targets: 'lane', mute: false }] },
-  ],
-};
-
-test('a sequencePattern pad is 409 while no `insertPattern` hook is installed', (t) => {
-  const { c, voices: m, pads, put } = rig(t, { beat: 10.1, running: true });
-  c.patterns.drop = { ...GROOVE, id: 'drop' };
-  put(1, 4, pad({ kind: 'sequencePattern', id: 'drop' }, { quantise: 1 }));
-  assert.throws(() => pads.press(1, 4, 'tablet', 't'), refusedWith(409));
-  assert.throws(() => pads.once(1, 4), refusedWith(409));
-  assert.throws(() => pads.toggle(1, 4), refusedWith(409));
-  assert.equal(m.size, 0);
-  // Installed (the sequencer's), a press inserts at the pad's next grid line and launches no voice.
-  const inserted = [];
-  pads.insertPattern = (id, atBeat) => inserted.push([id, atBeat]);
-  assert.equal(pads.press(1, 4, 'tablet', 't'), null);
-  c.beat = 12;
-  pads.once(1, 4);
-  assert.deepEqual(inserted, [['drop', 11], ['drop', 12]]);
-  assert.equal(m.size, 0);
-});
-
-test("pattern pad validation requires a saved pattern", (t) => {
-  const { c, store, put } = rig(t);
-  const before = store.layout();
-  for (const kind of ['pattern', 'sequencePattern']) {
-    assert.throws(() => put(1, 5, pad({ kind, id: 'groove' })), refusedWith(400), kind);
-    assert.throws(() => store.replace(before.map((p, i) => (i === 13 ? { ...p, content: { kind, id: 'groove' } } : p))),
-      refusedWith(400), kind);
-  }
-  assert.deepEqual(store.layout(), before, 'nothing saved');
-  c.patterns.groove = GROOVE;
-  put(1, 4, pad({ kind: 'sequencePattern', id: 'groove' }));
-  put(1, 5, pad({ kind: 'pattern', id: 'groove' }));
-  assert.deepEqual([store.get(1, 4).content, store.get(1, 5).content], [{ kind: 'sequencePattern', id: 'groove' }, { kind: 'pattern', id: 'groove' }]);
-  // Taken off the shelf since, it stays on its pads, and the pad's other fields still save.
-  delete c.patterns.groove;
-  put(1, 5, pad({ kind: 'pattern', id: 'groove' }, { label: 'Kept' }));
-  assert.equal(store.get(1, 5).label, 'Kept');
-});
-
-test("pattern pads require a pattern player and shelf", (t) => {
-  const { c, voices: m, pads, store } = rig(t);
-  assert.throws(() => new Pads({ voices: m, store, lookup: () => builtinPresets, pattern: () => null, fixtureIds: () => c.fixtures }), Error);
-  assert.throws(() => new Pads({ voices: m, store, lookup: () => builtinPresets, fixtureIds: () => c.fixtures, patternVoice: pads.patternVoice }), Error);
-});
-
-test("pattern pad launches reject missing patterns", (t) => {
-  const { c, voices: m, pads, put } = rig(t);
-  c.patterns.groove = GROOVE;
-  put(1, 5, pad({ kind: 'pattern', id: 'groove' }, { launch: 'once', quantise: 0.5, targets: [1] }));
-  delete c.patterns.groove;
-  assert.throws(() => pads.press(1, 5, 'tablet', 't'), refusedWith(404));
-  assert.throws(() => pads.toggle(1, 5), refusedWith(404));
-  assert.equal(m.size, 0);
-});
-
-test("pattern pads pass their launch settings to the player", (t) => {
-  const { c, voices: m, pads, put } = rig(t);
-  c.patterns.groove = GROOVE;
-  put(1, 5, pad({ kind: 'pattern', id: 'groove' }, { launch: 'once', quantise: 0.5, targets: [1] }));
-  delete c.patterns.groove;
-  const asked = [];
-  pads.patternVoice = (id, launch) => {
-    asked.push([id, launch]);
-    return m.start({ spec: { kind: 'ldj.FadeCycle' }, tier: 'voice', ...launch });
-  };
-  const v = pads.press(1, 5, 'tablet', 't');
-  assert.deepEqual(asked, [['groove', { targets: [1], mode: 'once', quantise: 0.5, key: 'pad:1:5', source: 'pad', label: 'Pad' }]]);
-  assert.equal(pads.lit()[13], v.id);
-  pads.once(1, 5, 200);
-  assert.equal(asked[1][1].lengthMs, 200);
-  put(1, 5, pad({ kind: 'pattern', id: 'groove' }));
-  pads.press(1, 5, 'tablet', 'h');
-  assert.deepEqual([asked[2][1].mode, asked[2][1].owner, asked[2][1].token], ['hold', 'tablet', 'h']);
-  pads.release(1, 5, 'tablet', 'h');
-  assert.equal(pads.lit()[13], null, 'its release is the hold\'s, as any pad\'s');
-});
-
-test("once pattern pads use the bundle lifetime", (t) => {
-  const { c, voices: m, pads, put, advance } = rig(t, { bpm: 120 });
-  c.patterns.groove = GROOVE;
-  put(1, 5, pad({ kind: 'pattern', id: 'groove' }, { launch: 'once', quantise: 0, targets: [1, 2] }));
-  const v = pads.press(1, 5, 'tablet', 't');
-  assert.deepEqual([v.spec.kind, v.spec.params.patternId, v.spec.params.once], ['pattern.bundle', 'groove', true]);
-  assert.deepEqual(v.spec.params.table.clips.map((x) => [x.laneId, x.fixtureIds]), [['shared:0', [1, 2]], ['track:1', [2]]]);
-  assert.deepEqual(v.targets, [1, 2]);
-  assert.equal(v.untilMs - v.startedAtMs, 3000, 'six beats at 120 BPM');
-  advance(2999);
-  assert.equal(pads.lit()[13], v.id);
-  advance(1);
-  assert.equal(m.get(v.id), null);
-  assert.equal(pads.lit()[13], null);
-});
-
-test("explicit pattern pad lifetimes override the bundle", (t) => {
-  const { c, pads, put } = rig(t, { bpm: 120 });
-  c.patterns.groove = GROOVE;
-  put(1, 5, pad({ kind: 'pattern', id: 'groove' }, { launch: 'once', quantise: 0, targets: [1, 2] }));
-  const short = pads.once(1, 5, 300);
-  assert.equal(short.untilMs - short.startedAtMs, 300, 'a length given wins');
-});
-
-test("held pattern pads loop until released", (t) => {
-  const { c, pads, put } = rig(t, { bpm: 120 });
-  c.patterns.groove = GROOVE;
-  put(1, 5, pad({ kind: 'pattern', id: 'groove' }, { quantise: 0 }));
-  const held = pads.press(1, 5, 'tablet', 'h');
-  assert.deepEqual([held.mode, held.untilMs, held.spec.params.once], ['hold', null, false]);
-  pads.release(1, 5, 'tablet', 'h');
-  assert.equal(pads.lit()[13], null);
-});
-
-test("loop pattern pads toggle a latched bundle", (t) => {
-  const { c, voices: m, pads, put } = rig(t, { bpm: 120 });
-  c.patterns.groove = GROOVE;
-  put(1, 5, pad({ kind: 'pattern', id: 'groove' }, { launch: 'loop', quantise: 0 }));
-  const looped = pads.toggle(1, 5);
-  assert.deepEqual([looped.mode, looped.spec.params.once], ['latched', false]);
-  pads.toggle(1, 5);
-  assert.equal(m.get(looped.id), null);
-});
-
-test("rapid pattern pads require acknowledgement", (t) => {
-  const { c, pads, put } = rig(t, { bpm: 120 });
-  c.patterns.rapid = { ...GROOVE, id: 'rapid', lanes: [{ kind: 'shared', slot: 0, clips: [{ startBeat: 0, lengthBeats: 4, effect: { kind: 'energy.whiteStrobe', params: {} }, targets: 'lane', mute: false }] }] };
-  put(1, 6, pad({ kind: 'pattern', id: 'rapid' }, { quantise: 0 }));
-  assert.throws(() => pads.press(1, 6, 'tablet', 'r'), refusedWith(409));
-  assert.equal(pads.lit()[14], null);
-  c.acknowledged = true;
-  assert.equal(pads.press(1, 6, 'tablet', 'r').spec.kind, 'pattern.bundle');
-});
-
-test("pattern pads reject strobe clips", (t) => {
-  const { c, pads, put } = rig(t, { bpm: 120, acknowledged: true });
-  c.patterns.strobe = { ...GROOVE, id: 'strobe', lanes: [{ kind: 'shared', slot: 0, clips: [{ startBeat: 0, lengthBeats: 4, effect: { kind: 'strobe', params: {} }, targets: 'lane', mute: false }] }] };
-  put(1, 7, pad({ kind: 'pattern', id: 'strobe' }, { quantise: 0 }));
-  assert.throws(() => pads.press(1, 7, 'tablet', 's'), refusedWith(409));
-});
+// ── The strobe pad ──────────────────────────────────────────────────────────
 
 test("strobe pads reject launch without their hook", async (t) => {
   const { voices: m, pads, store } = rig(t, { acknowledged: true });
@@ -631,7 +477,6 @@ async function serve(t) {
   const effectLibrary = new EffectLibrary(path.join(dir, 'effects.json')).load();
   const paletteStore = new PaletteStore(path.join(dir, 'palettes.json')).load();
   const padStore = new PadStore(padFile).load();
-  const sequenceStore = new SequenceStore(path.join(dir, 'sequences.json')).load();
   const midi = { enabled: false, sendFeedback() {}, listPorts: () => [], onLearn() {}, close() {}, connect() { return true; }, setControlFeedback() {} };
   const values = settings._values;
   const ownSave = Object.hasOwn(settings, 'save') ? settings.save : null;
@@ -642,7 +487,7 @@ async function serve(t) {
   const server = http.createServer(app);
   const io = new Server(server);
   const integrations = setupIntegrations({
-    io, midi, effectLibrary, paletteStore, padStore, sequenceStore,
+    io, midi, effectLibrary, paletteStore, padStore,
   });
   const applier = createApplier({
     midi, applyPatch, broadcast: () => integrations.broadcast(),
@@ -654,7 +499,6 @@ async function serve(t) {
   const url = `http://127.0.0.1:${server.address().port}`;
   const look = { pattern: state.pattern, running: state.running };
   t.after(async () => {
-    integrations.sequence.workspace?.close();
     voices.stopAll();
     applyPatch({ ...look, energyOverride: null, masterBlackout: false });
     output.setArmed(false);
@@ -691,52 +535,7 @@ const ids = () => voices.list().map((v) => v.id);
 /** The last `pads` the page was told, or undefined. */
 const toldPads = (heard) => heard.patches.filter((p) => p.d === 'pads' && p.set.pads).at(-1)?.set.pads;
 
-/** A fixture's colour channels and dimmer on the rig (null for one it lacks). */
-const lamp = (fixture) => {
-  const dmx = universes.getBuffer(fixture.universe ?? state.artnet.universe);
-  const { channelMap: ch } = getProfile(fixture);
-  return [ch.red, ch.green, ch.blue, ch.dimmer].map((k) => (k === undefined ? null : dmx[fixture.address - 1 + k]));
-};
-const onlyClip = (id, play) => ({ ...GROOVE, id, lanes: [{ kind: 'shared', slot: 0, clips: [{ startBeat: 0, lengthBeats: 6, ...play, targets: 'lane', mute: false }] }] });
-
-test("pattern pads render only their targeted fixtures", async (t) => {
-  const s = await serve(t);
-  const [a, b] = state.fixtures;
-  applyPatch({ pattern: 'solid', colorA: 0, running: true, masterDimmer: 255, masterBlackout: false, paletteOverride: null });
-  renderFrame();
-  const look = [lamp(a), lamp(b)];
-  const saved = await s.call('POST', '/api/sequence/patterns', onlyClip('fade', { presetId: 'ldj.FadeCycle' }));
-  assert.ok(saved.status < 300, JSON.stringify(saved.body));
-  assert.equal((await s.call('PUT', '/api/pads/1/5', pad({ kind: 'pattern', id: 'fade' }, { quantise: 0, targets: [a.id] }))).status, 200);
-  assert.equal((await s.call('PUT', '/api/pads/1/4', pad({ kind: 'sequencePattern', id: 'fade' }))).status, 200);
-  assert.equal((await s.call('POST', '/api/pads/1/5/toggle')).status, 200);
-  const id = s.integrations.pads.lit()[13];
-  assert.deepEqual(renderInput().voices.filter((v) => v.id === id).map((v) => v.spec.kind), ['pattern.bundle'], 'one bundle voice');
-  renderFrame();
-  assert.notDeepEqual(lamp(a), look[0], 'its fixture lights');
-  assert.deepEqual(lamp(b), look[1], 'the other keeps the look');
-  assert.equal((await s.call('POST', '/api/pads/1/5/toggle')).status, 200);
-  assert.equal(s.integrations.pads.lit()[13], null);
-  assert.ok(!ids().includes(id));
-  await s.call('DELETE', '/api/sequence/patterns/fade');
-  const gone = await s.call('POST', '/api/pads/1/5/toggle');
-  assert.deepEqual([gone.status, gone.body.ok], [404, false]);
-});
-
-test("rapid pattern pads require acknowledgement over REST", async (t) => {
-  const s = await serve(t);
-  armOutputs(t);
-  await s.call('POST', '/api/sequence/patterns', onlyClip('rapid', { effect: { kind: 'energy.whiteStrobe', params: {} } }));
-  await s.call('PUT', '/api/pads/1/6', pad({ kind: 'pattern', id: 'rapid' }, { quantise: 0 }));
-  assert.equal((await s.call('POST', '/api/pads/1/6/toggle')).status, 409);
-  assert.equal(s.integrations.pads.lit()[14], null);
-  await s.call('POST', '/api/safety/acknowledge');
-  assert.equal((await s.call('POST', '/api/pads/1/6/toggle')).status, 200);
-  assert.ok(s.integrations.pads.lit()[14]);
-  await s.call('POST', '/api/pads/1/6/toggle');
-});
-
-test('PUT a pad entry persists and validates (unknown preset or pattern → 400)', async (t) => {
+test('PUT a pad entry persists and validates (an unknown preset or a pattern → 400)', async (t) => {
   const s = await serve(t);
   const [a, b] = state.fixtures.map((f) => f.id);
   const entry = pad(preset('hd.auroraDrift'), { label: 'Drift', accent: '#06b6d4', launch: 'loop', quantise: 0.5, targets: [b, a, b] });
@@ -758,7 +557,7 @@ test('PUT a pad entry persists and validates (unknown preset or pattern → 400)
   };
   await refused('/api/pads/1/3', { ...entry, content: preset('no.such') });
   await refused('/api/pads/1/3', { ...entry, content: preset('strobe') });
-  // A legacy pattern is no preset, and no pattern on the shelf either.
+  // A legacy pattern is no preset, and a pad plays no pattern.
   await refused('/api/pads/1/3', { ...entry, content: preset('chase') });
   await refused('/api/pads/1/3', { ...entry, content: preset('confetti') });
   await refused('/api/pads/1/3', { ...entry, content: { kind: 'pattern', id: 'chase' } });
@@ -940,140 +739,4 @@ test('disarm stops a pad voice and the pads key shows it unlit', async (t) => {
   res = await s.call('POST', '/api/pads/1/2/toggle');
   assert.deepEqual(res.body, { ok: true, id: null });
   assert.deepEqual(ids(), []);
-});
-
-test('Show setup recalls audio and pads without changing global defaults', async (t) => {
-  const { call, integrations, padFile } = await serve(t);
-  const globalAudio = settings.get('audio.master');
-  const globalPads = integrations.pads.store.layout();
-  const setup = (await call('GET', '/api/show-setup')).body.performance;
-  const show = { id: 'scoped-a', name: 'Scoped A', mode: 'arrangement', performance: {
-    ...setup, master: { ...setup.master, brightness: 0.17 },
-    pads: setup.pads.map((pad, i) => i === 0 ? { ...pad, label: 'Show A' } : pad),
-  } };
-  assert.equal((await call('PUT', '/api/sequence', show)).status, 200);
-  assert.equal(renderInput().master.brightness, 0.17);
-  assert.equal((await call('GET', '/api/audio')).body.master.brightness, 0.17);
-  assert.equal(integrations.pads.entry(0, 0).label, 'Show A');
-  assert.equal((await call('PUT', '/api/audio', { master: { attackMs: 188 }, ldjTrigger: 0.51 })).status, 200);
-  assert.equal(integrations.sequence.sequencer.current().performance.master.attackMs, 188);
-  assert.deepEqual(settings.get('audio.master'), globalAudio);
-  assert.equal(fs.existsSync(padFile), false);
-  await call('DELETE', '/api/sequence');
-  assert.deepEqual(integrations.pads.store.layout(), globalPads);
-  assert.deepEqual(renderInput().master, globalAudio);
-});
-
-test('Sequence setup captures and removes the show setup only at the revision the editor saw', async (t) => {
-  const { call, integrations } = await serve(t);
-  assert.equal((await call('PUT', '/api/sequence', { id: 'setup-route', name: 'Setup', mode: 'arrangement' })).status, 200);
-  const stale = (await call('GET', '/api/show-setup')).body.expected;
-  await call('PUT', '/api/pads/0/0', { ...integrations.pads.entry(0, 0), label: 'Edited meanwhile' });
-  assert.equal((await call('POST', '/api/sequence/setup', { expected: stale, action: 'capture' })).status, 409);
-  assert.equal(integrations.sequence.sequencer.current().performance, undefined);
-  const expected = (await call('GET', '/api/show-setup')).body.expected;
-  const captured = await call('POST', '/api/sequence/setup', { expected, action: 'capture' });
-  assert.equal(captured.status, 200);
-  assert.equal(captured.body.sequence.performance.pads[0].label, 'Edited meanwhile');
-  assert.equal(captured.body.status.revision, integrations.sequence.sequencer.status().revision);
-  const removed = await call('POST', '/api/sequence/setup', { expected: captured.body.expected, action: 'global' });
-  assert.equal(removed.status, 200);
-  assert.equal(removed.body.sequence.performance, undefined);
-});
-
-test('A show whose pad names a since-deleted preset still loads, replays and refuses only that pad', async (t) => {
-  const { call, integrations } = await serve(t);
-  const mine = (await call('POST', '/api/effects', { name: 'Mine', spec: { kind: 'ldj.FadeCycle' } })).body.preset;
-  const setup = (await call('GET', '/api/show-setup')).body.performance;
-  const pads = setup.pads.map((pad, i) => i === 0 ? { ...pad, content: { kind: 'preset', id: mine.id }, label: 'Mine' } : pad);
-  const show = { id: 'stale-pad', name: 'Stale', mode: 'arrangement', performance: { ...setup, pads } };
-  assert.equal((await call('PUT', '/api/sequence', show)).status, 200);
-  assert.equal((await call('PUT', '/api/sequence', { ...show, name: 'Renamed' })).status, 200);
-  await call('DELETE', `/api/effects/${mine.id}`);
-  const revision = integrations.sequence.sequencer.status().revision;
-  assert.equal((await call('POST', '/api/sequence/undo', { revision })).status, 200, 'undo keeps the pad assigned');
-  await call('DELETE', '/api/sequence');
-  assert.equal((await call('PUT', '/api/sequence', show)).status, 200, 'the show loads again');
-  assert.equal(integrations.pads.entry(0, 0).content.id, mine.id);
-  assert.notEqual((await call('POST', '/api/pads/0/0/toggle', {})).status, 200, 'the pad itself is refused at launch');
-});
-
-test('Editing one pad of a show deck leaves the other pad voices playing; another deck stops them', async (t) => {
-  const { call, integrations } = await serve(t);
-  const setup = (await call('GET', '/api/show-setup')).body.performance;
-  const pads = setup.pads.map((pad, i) => i === 3 ? { ...pad, launch: 'loop' } : pad);
-  assert.equal((await call('PUT', '/api/sequence', { id: 'deck', name: 'Deck', mode: 'arrangement', performance: { ...setup, pads } })).status, 200);
-  const loop = (await call('POST', '/api/pads/0/3/toggle')).body;
-  const playing = () => voices.list().some((voice) => voice.source === 'pad');
-  assert.ok(playing(), JSON.stringify(loop));
-  assert.equal((await call('PUT', '/api/pads/0/0', { ...integrations.pads.entry(0, 0), label: 'Relabelled' })).status, 200);
-  assert.ok(playing(), 'a relabelled pad elsewhere stops nothing');
-  await call('DELETE', '/api/sequence');
-  assert.ok(!playing(), 'the global deck took over');
-});
-
-test('A refused scoped audio update preserves global trigger and show', async (t) => {
-  const { call, integrations } = await serve(t);
-  const setup = (await call('GET', '/api/show-setup')).body.performance;
-  assert.equal((await call('PUT', '/api/sequence', { id: 'audio-refusal', name: 'Refused', mode: 'arrangement', performance: setup })).status, 200);
-  const before = integrations.sequence.sequencer.current();
-  const trigger = settings.get('audio.ldjTrigger');
-  const response = await call('PUT', '/api/audio', { master: { brightness: 2 }, ldjTrigger: 0.77 });
-  assert.equal(response.status, 400);
-  assert.equal(settings.get('audio.ldjTrigger'), trigger);
-  assert.deepEqual(integrations.sequence.sequencer.current(), before);
-});
-
-test('Layout apply rejects a changed global deck before replacing pads', async (t) => {
-  const { call, integrations } = await serve(t);
-  const setup = (await call('GET', '/api/show-setup')).body;
-  const created = await call('POST', '/api/pad-layouts', { expected: setup.expected, name: 'Deck' });
-  const id = created.body.layout.id;
-  const entry = integrations.pads.entry(0, 0);
-  await call('PUT', '/api/pads/0/0', { ...entry, label: 'A newer edit' });
-  const result = await call('POST', `/api/pad-layouts/${id}/apply`, { expected: setup.expected });
-  assert.equal(result.status, 409);
-  assert.equal(integrations.pads.entry(0, 0).label, 'A newer edit');
-});
-
-test('A failed global audio write leaves prepared show edits unapplied', async (t) => {
-  const { call, integrations } = await serve(t);
-  const setup = (await call('GET', '/api/show-setup')).body.performance;
-  assert.equal((await call('PUT', '/api/sequence', { id: 'audio-write-failure', name: 'Write failure', mode: 'arrangement', performance: setup })).status, 200);
-  const before = integrations.sequence.sequencer.current();
-  const global = settings.group('audio');
-  const save = settings.save;
-  settings.save = () => { throw new Error('disk full'); };
-  try {
-    const result = await call('PUT', '/api/audio', { master: { brightness: 0.41 }, ldjTrigger: 0.76 });
-    assert.equal(result.status, 500);
-    assert.deepEqual(settings.group('audio'), global);
-    assert.deepEqual(integrations.sequence.sequencer.current(), before);
-  } finally { settings.save = save; }
-});
-
-test('Changing show pad setup stops old pad voices but keeps API voices', async (t) => {
-  const { call, integrations } = await serve(t);
-  const setup = (await call('GET', '/api/show-setup')).body.performance;
-  assert.equal((await call('PUT', '/api/sequence', { id: 'deck-a', name: 'Deck A', mode: 'arrangement', performance: setup })).status, 200);
-  const pad = await call('POST', '/api/pads/0/5/toggle');
-  const api = await call('POST', '/api/voices', { preset: 'energy.glow', mode: 'latched' });
-  assert.equal(pad.status, 200);
-  assert.equal(api.status, 200);
-  assert.equal((await call('PUT', '/api/sequence', { id: 'deck-b', name: 'Deck B', mode: 'arrangement', performance: setup })).status, 200);
-  assert.equal(voices.get(pad.body.id), null);
-  assert.ok(voices.get(api.body.id));
-  assert.equal(integrations.pads.lit().every((value) => value === null), true);
-});
-
-test('Audio edits for another show are rejected before any mutation', async (t) => {
-  const { call, integrations } = await serve(t);
-  const setup = (await call('GET', '/api/show-setup')).body.performance;
-  assert.equal((await call('PUT', '/api/sequence', { id: 'scope-b', name: 'Scope B', performance: setup })).status, 200);
-  const before = integrations.sequence.sequencer.current();
-  const global = settings.group('audio');
-  const response = await call('PUT', '/api/audio', { scopeId: 'scope-a', master: { brightness: 0.19 }, ldjTrigger: 0.11 });
-  assert.equal(response.status, 409);
-  assert.deepEqual(integrations.sequence.sequencer.current(), before);
-  assert.deepEqual(settings.group('audio'), global);
 });

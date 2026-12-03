@@ -149,7 +149,7 @@ const voices = new VoiceManager({
   // The beat the engine reads next, the grid line and the tempo from one reading.
   reading: () => conductor.peek(),
   acknowledged: () => safety.acknowledged(),
-  anyRunning: () => state.running || sequenceRuns(),
+  anyRunning: () => state.running,
   onChange: voicesChanged,
   // No route latches a strobe past the configured cap, whichever launches it.
   strobeLatchMs: () => settings.get('safety.strobeMaxLatchSec') * 1000,
@@ -194,23 +194,13 @@ function onVoicesChange(fn: () => void): () => void {
 // What the free clock was last told. It starts running, as the patterns do.
 let freeClockRunning = false;
 
-// Whether the sequencer's transport moves (sequencer.ts runs()); false while none is registered.
-let sequenceRuns: () => boolean = () => false;
-
 /**
- * Whether the free tap clock runs: while the patterns run, while any voice
- * is launched (one waiting for its grid line too), and while a sequence
- * plays or is paused, so a pad pressed or a sequence played with the
+ * Whether the free tap clock runs: while the patterns run and while any voice
+ * is launched (one waiting for its grid line too), so a pad pressed with the
  * patterns stopped still counts its beats — and starts nothing else.
  */
 function freeClockRuns(): boolean {
-  return state.running || voices.size > 0 || sequenceRuns();
-}
-
-/** Register what says whether the sequence moves; the free clock follows it from now. */
-function setSequenceRuns(fn: (() => boolean) | null | undefined): void {
-  sequenceRuns = typeof fn === 'function' ? fn : () => false;
-  reconcileFreeClock();
+  return state.running || voices.size > 0;
 }
 
 /** `force` tells the clock even when nothing changed. */
@@ -310,20 +300,10 @@ function clockState(): { source: ClockSource; bpm: number; byHand: boolean; beat
   return { ...conductor.status(), byHand: conductor.byHand(), beatPos, epoch, at };
 }
 
-// The heavyweight fields (the live input, pads, sequences, cues), from the integrations.
+// The heavyweight fields (the live input, pads, cues), from the integrations.
 let extrasProvider: () => Record<string, unknown> = () => ({});
 
 function setExtrasProvider(fn: () => Record<string, unknown>): void { extrasProvider = fn; }
-
-let sequenceProvider: () => unknown = () => null;
-
-function getSequenceStatus(): unknown {
-  return sequenceProvider();
-}
-
-function setSequenceProvider(fn: (() => unknown) | null | undefined): void {
-  sequenceProvider = typeof fn === 'function' ? fn : () => null;
-}
 
 // One id space: `pattern` may name a legacy pattern or a built-in effect preset.
 const PATTERN_CATALOG = [...PATTERNS, ...PRESET_ROWS];
@@ -467,7 +447,6 @@ function getLiveState() {
     // HA's sensor.lightshow polls this state, so a board ignoring the show is said where HA reads.
     wled: wledStatus(),
     hue: hueStatus(),
-    sequence: sequenceProvider(),
     ...extrasProvider(),
   };
 }
@@ -526,7 +505,4 @@ export {
   getDmxSnapshot,
   getDmxUniverses,
   setExtrasProvider,
-  setSequenceProvider,
-  setSequenceRuns,
-  getSequenceStatus,
 };

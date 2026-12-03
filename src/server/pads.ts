@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import { PAD_BANKS, PAD_SLOTS, PAD_COUNT, STROBE_ID, padFieldsSchema as fieldsSchema, padLayoutSchema as layoutSchema } from '../shared/party-setup.ts';
-import type { PadContent, PadContentKind, PadEntry, PadLaunchMode, ShowPerformance } from '../shared/party-setup.ts';
+import type { PadContent, PadContentKind, PadEntry, PadLaunchMode } from '../shared/party-setup.ts';
 export { PAD_BANKS, PAD_SLOTS, PAD_COUNT, STROBE_ID };
 export type { PadContent, PadContentKind, PadEntry, PadLaunchMode };
 
@@ -11,17 +11,13 @@ import { JsonStore } from './json-store.ts';
 import { snapshot } from './effect-library.ts';
 import { validate, ValidationError } from './validation.ts';
 import { launchOf, targetsOf } from './voices.ts';
-import { resolveBundle } from './sequencer.ts';
-import { bundleSpec } from '../shared/effects/bundle.ts';
-import type { EffectResolver, SequencePattern } from './sequencer.ts';
 import type { PresetLookup, Voice, VoiceManager, VoiceMode, VoiceTargets } from './voices.ts';
 
 /**
- * Pads: two banks of eight. Each pad plays a preset, a pattern
- * (one voice of lanes and clips), the strobe, or drops a pattern into the
- * sequence; held, once or as a loop that a second press stops; on a grid of
- * its own (0 is now) and on the whole rig or some fixtures. The layout lives
- * in config/pads.json; what a pad plays is a voice (voices.ts), one per pad.
+ * Pads: two banks of eight. Each pad plays a preset or the strobe; held,
+ * once or as a loop that a second press stops; on a grid of its own (0 is
+ * now) and on the whole rig or some fixtures. The layout lives in
+ * config/pads.json; what a pad plays is a voice (voices.ts), one per pad.
  *
  *   hold   plays while its owner renews the lease: a page over the socket
  *   once   plays its length: `?ms=`, else the preset's, else its loop's
@@ -31,51 +27,6 @@ import type { PresetLookup, Voice, VoiceManager, VoiceMode, VoiceTargets } from 
 // The party default: 240 of the 960 ticks to the beat.
 export const DEFAULT_QUANTISE = 0.25;
 
-/** What a pattern pad hands the pattern player: the pad's launch, under the pad's key. No length: the pattern's own plays, unless `lengthMs`. */
-export interface PadVoiceLaunch {
-  targets: VoiceTargets;
-  mode: VoiceMode;
-  quantise: number;
-  /** Start it under this key: a pad plays one voice at a time. */
-  key: string;
-  source: 'pad';
-  label: string;
-  owner?: string;
-  token?: string;
-  lengthMs?: number;
-}
-/** Plays a pattern as one voice; the sequencer's patterns install it. */
-export type PatternVoiceHook = (id: string, launch: PadVoiceLaunch) => Voice;
-
-export interface PatternPlayerOptions {
-  voices: VoiceManager;
-  /** A saved pattern by id, or null. */
-  pattern: (id: string) => SequencePattern | null;
-  fixtureIds: () => readonly number[];
-  resolve: EffectResolver;
-}
-
-/**
- * The pattern player: the pattern resolved over the pad's fixtures, started
- * as one bundle voice with the pad's launch. A once lasts the bundle's own
- * length unless the launch gives one.
- */
-export function patternPlayer({ voices, pattern, fixtureIds, resolve }: PatternPlayerOptions): PatternVoiceHook {
-  return (id, launch) => {
-    const found = pattern(id);
-    if (!found) throw new HttpError(404, `No such pattern: ${id}`);
-    const bundle = resolveBundle(found, launch.targets, fixtureIds(), resolve);
-    const once = launch.mode === 'once';
-    return voices.start({
-      ...launch, spec: bundleSpec(bundle, once), tier: 'voice',
-      ...(once && launch.lengthMs === undefined ? { lengthBeats: bundle.lengthBeats } : {}),
-    });
-  };
-}
-/** Drops a pattern into the loaded sequence at a beat; the sequencer installs it. */
-export type InsertPatternHook = (id: string, atBeat: number) => void;
-/** A pad launched (its grid beat) or a held one released (with its end), for the sequencer's punch recording. */
-export type PadHitHook = (hit: { bank: number; slot: number; startBeat: number; endBeat?: number; lengthMs?: number; once?: boolean }) => void;
 /** The manual strobe's hold, which the strobe installs: the strobe pad and voice-hold's `{ preset: 'strobe' }` both go through it. */
 export interface StrobeHook {
   hold(owner: string, token: string, launch: { targets: VoiceTargets; quantise: number }): Voice;
@@ -100,7 +51,7 @@ const padKey = (index: number) => `pad:${Math.floor(index / PAD_SLOTS)}:${index 
 
 // ── The layout file ─────────────────────────────────────────────────────────
 
-const fileSchema = z.object({ pads: layoutSchema, activeLayoutId: z.string().min(1).max(64).nullable().optional() }).strict();
+const fileSchema = z.object({ pads: layoutSchema }).strict();
 
 const ordered = (pads: readonly PadEntry[]): PadEntry[] =>
   [...pads].sort((a, b) => (a.bank * PAD_SLOTS + a.slot) - (b.bank * PAD_SLOTS + b.slot));
@@ -142,11 +93,6 @@ const isRecord = (value: unknown): value is Record<string, unknown> => !!value &
 
 export class PadStore extends JsonStore {
   declare _layout: readonly PadEntry[];
-  _activeLayoutId: string | null = null;
-  revision = 0;
-  _scope: (() => Readonly<ShowPerformance> | null) | null = null;
-  _writeScope: ((pads: PadEntry[], activeLayoutId: string | null) => void) | null = null;
-  layoutExists: ((id: string) => boolean) | null = null;
   declare _listeners: (() => void)[];
   declare _admit: PadAdmission | null;
 
@@ -158,20 +104,16 @@ export class PadStore extends JsonStore {
     this._admit = null;
   }
 
-  // Shapes only: a preset or pattern deleted since, or a fixture gone, leaves
-  // the pad assigned (refused at launch), rather than costing the whole layout.
+  // Shapes only: a preset deleted since, or a fixture gone, leaves the pad
+  // assigned (refused at launch), rather than costing the whole layout.
   load(): this {
     const saved = this.readValid(fileSchema);
-    if (saved) {
-      this._layout = deepFreeze(ordered(saved.pads));
-      this._activeLayoutId = saved.activeLayoutId ?? null;
-    }
+    if (saved) this._layout = deepFreeze(ordered(saved.pads));
     return this;
   }
 
   useDefaults(): void {
     this._layout = DEFAULT_PADS;
-    this._activeLayoutId = null;
   }
 
   /** Every pad, bank 0 then bank 1, as copies. */
@@ -181,23 +123,12 @@ export class PadStore extends JsonStore {
 
   /** The layout itself, frozen, for the live state (it rides every broadcast). */
   view(): readonly PadEntry[] {
-    return this._scope?.()?.pads ?? this._layout;
+    return this._layout;
   }
 
   /** One pad, as a copy. */
   get(bank: number, slot: number): PadEntry {
     return snapshot(this.view()[padIndex(bank, slot)]);
-  }
-
-  activeLayoutId(): string | null {
-    const scope = this._scope?.();
-    const id = scope ? scope.activePadLayoutId : this._activeLayoutId;
-    return id && this.layoutExists && !this.layoutExists(id) ? null : id;
-  }
-
-  setScope(read: () => Readonly<ShowPerformance> | null, write: (pads: PadEntry[], activeLayoutId: string | null) => void): void {
-    this._scope = read;
-    this._writeScope = write;
   }
 
   /** What decides whether an entry names what is there; asked only of what changed. */
@@ -236,37 +167,28 @@ export class PadStore extends JsonStore {
     return ordered(entries);
   }
 
-  replace(input: unknown, activeLayoutId: string | null = this.activeLayoutId()): PadEntry[] {
-    this._commit(this.validate(input), activeLayoutId);
+  replace(input: unknown): PadEntry[] {
+    this._commit(this.validate(input));
     return this.layout();
   }
 
   /** Back to the default layout. */
   reset(): PadEntry[] {
-    this._commit(DEFAULT_PADS, null);
+    this._commit(DEFAULT_PADS);
     return this.layout();
   }
 
   // Written first, then published, as the effect library does; a change that
   // changes nothing is neither written nor told.
-  _commit(next: readonly PadEntry[], activeLayoutId: string | null = this.activeLayoutId()): void {
-    if (canonical(next) === canonical(this.view()) && activeLayoutId === this.activeLayoutId()) return;
-    if (this._scope?.() && this._writeScope) {
-      this._writeScope(next.map(snapshot), activeLayoutId);
-      for (const fn of this._listeners) {
-        try { fn(); } catch (err) { console.warn(`[pads] listener: ${messageOf(err)}`); }
-      }
-      return;
-    }
+  _commit(next: readonly PadEntry[]): void {
+    if (canonical(next) === canonical(this.view())) return;
     try {
-      this.writeJson({ pads: next, ...(activeLayoutId ? { activeLayoutId } : {}) });
+      this.writeJson({ pads: next });
     } catch (err) {
       console.warn(`[pads] could not save ${this.file}: ${messageOf(err)}`);
       throw new HttpError(500, `Could not save the pads: ${messageOf(err)}`);
     }
     this._layout = deepFreeze([...next]);
-    this._activeLayoutId = activeLayoutId;
-    this.revision++;
     for (const fn of this._listeners) {
       try { fn(); } catch (err) { console.warn(`[pads] listener: ${messageOf(err)}`); }
     }
@@ -281,15 +203,8 @@ export interface PadsOptions {
   store: PadStore;
   /** Presets by id or alias, as a launch reads them now (the library's, saved ones included). */
   lookup: () => PresetLookup;
-  /** A pattern on the sequence shelf by id, or null: what a pattern or sequencePattern pad must name when saved. */
-  pattern: (id: string) => SequencePattern | null;
   /** The patch's fixture ids now. */
   fixtureIds: () => readonly number[];
-  /** The beat a sequence pattern is dropped in from. */
-  beat?: () => number;
-  insertPattern?: InsertPatternHook;
-  /** Required: a pattern pad always has a player (patternPlayer). */
-  patternVoice: PatternVoiceHook;
   strobe?: StrobeHook;
 }
 
@@ -309,37 +224,20 @@ const HELD_ONLY = 'The strobe pad plays while it is held: press and release it';
 export class Pads {
   private beforePress: (() => void) | undefined;
   declare store: PadStore;
-  // Installed by the sequencer; until then a sequencePattern pad answers 409.
-  declare insertPattern: InsertPatternHook | undefined;
-  declare onHit: PadHitHook | undefined;
-  declare _holds: Map<string, number>;
-  // A latched loop's start, for the end its toggle-off records.
-  declare _latched: Map<number, number>;
-  declare patternVoice: PatternVoiceHook;
   declare strobe: StrobeHook | undefined;
   declare _voices: VoiceManager;
   declare _lookup: () => PresetLookup;
-  declare _pattern: (id: string) => SequencePattern | null;
   declare _fixtureIds: () => readonly number[];
-  declare _beat: () => number;
   declare _records: PadRecord[];
 
-  constructor({ voices, store, lookup, pattern, fixtureIds, beat, insertPattern, patternVoice, strobe, beforePress }: PadsOptions) {
+  constructor({ voices, store, lookup, fixtureIds, strobe, beforePress }: PadsOptions) {
     this.beforePress = beforePress;
     this.store = store;
-    if (typeof patternVoice !== 'function') throw new TypeError('Pads needs a pattern player');
-    if (typeof pattern !== 'function') throw new TypeError('Pads needs the pattern shelf');
-    this.insertPattern = insertPattern;
-    this.patternVoice = patternVoice;
     this.strobe = strobe;
     this._voices = voices;
     this._lookup = lookup;
-    this._pattern = pattern;
     this._fixtureIds = fixtureIds;
-    this._beat = beat ?? (() => 0);
     this._records = [];
-    this._holds = new Map();
-    this._latched = new Map();
     store.setAdmission((entry, before) => this._admit(entry, before));
   }
 
@@ -348,20 +246,17 @@ export class Pads {
     return this.store.get(bank, slot);
   }
 
-  /** A press, as the pad's launch says; null when nothing plays (an empty pad, a loop stopped, a pattern dropped in). */
+  /** A press, as the pad's launch says; null when nothing plays (an empty pad, a loop stopped). */
   press(bank: number, slot: number, owner: string, token: string): Voice | null {
     this.beforePress?.();
     const index = padIndex(bank, slot);
     const entry = this.store.get(bank, slot);
     const content = entry.content;
     if (!content) return null;
-    if (content.kind === 'sequencePattern') return this._insert(entry);
     if (content.kind === 'strobe') return this._holdStrobe(index, owner, token, this._targets(entry), entry.quantise);
-    if (entry.launch === 'loop') return this._hit(bank, slot, entry, this._toggle(index, entry));
-    if (entry.launch === 'once') return this._hit(bank, slot, entry, this._launch(index, entry, 'once'));
-    const voice = this._hit(bank, slot, entry, this._launch(index, entry, 'hold', { owner, token }));
-    if (voice && this.onHit) this._holds.set(`${index}|${owner}|${token}`, this._gridBeat(entry));
-    return voice;
+    if (entry.launch === 'loop') return this._toggle(index, entry);
+    if (entry.launch === 'once') return this._launch(index, entry, 'once');
+    return this._launch(index, entry, 'hold', { owner, token });
   }
 
   /** Let go of the hold this pad launched for `owner` and `token`, whatever the pad holds now; whether one went. */
@@ -369,48 +264,18 @@ export class Pads {
     const index = padIndex(bank, slot);
     const record = this._alive().find((r) => r.index === index && r.owner === owner && r.token === token);
     if (record) this._stop(record);
-    // An ended voice's hold is closed too: the key never outlives its voice.
-    const key = `${index}|${owner}|${token}`;
-    const startBeat = this._holds.get(key);
-    this._holds.delete(key);
-    if (startBeat !== undefined) this.onHit?.({ bank, slot, startBeat, endBeat: this._beat() });
     return record !== undefined;
   }
 
-  /**
-   * Close the holds and loops whose voice ended by itself (its owner gone,
-   * stop-all, a cap, a lease): the recording hears the end now. Once a frame.
-   */
-  sweep(): void {
-    if (this._holds.size === 0 && this._latched.size === 0) return;
-    const alive = this._alive();
-    const held = new Set(alive.filter((r) => r.owner !== null).map((r) => `${r.index}|${r.owner}|${r.token}`));
-    const lit = new Set(alive.filter((r) => r.owner === null).map((r) => r.index));
-    const ended: [number, number][] = [];
-    for (const [key, startBeat] of this._holds) {
-      if (held.has(key)) continue;
-      this._holds.delete(key);
-      ended.push([Number(key.slice(0, key.indexOf('|'))), startBeat]);
-    }
-    for (const [index, startBeat] of this._latched) {
-      if (lit.has(index)) continue;
-      this._latched.delete(index);
-      ended.push([index, startBeat]);
-    }
-    const endBeat = this._beat();
-    for (const [index, startBeat] of ended) this.onHit?.({ bank: Math.floor(index / PAD_SLOTS), slot: index % PAD_SLOTS, startBeat, endBeat });
-  }
-
-  /** Play the pad once, whatever its launch: `ms` long, else its preset's or its pattern's length. */
+  /** Play the pad once, whatever its launch: `ms` long, else its preset's length. */
   once(bank: number, slot: number, ms?: number): Voice | null {
     this.beforePress?.();
     const index = padIndex(bank, slot);
     const entry = this.store.get(bank, slot);
     const content = entry.content;
     if (!content) return null;
-    if (content.kind === 'sequencePattern') return this._insert(entry);
     if (content.kind === 'strobe') throw new HttpError(409, HELD_ONLY);
-    return this._hit(bank, slot, entry, this._launch(index, entry, 'once', null, ms), ms);
+    return this._launch(index, entry, 'once', null, ms);
   }
 
   /** Stop what the pad plays, or start it as a loop, whatever its launch. Null when it stopped. */
@@ -419,7 +284,7 @@ export class Pads {
     const index = padIndex(bank, slot);
     const entry = this.store.get(bank, slot);
     if (entry.content?.kind === 'strobe') throw new HttpError(409, HELD_ONLY);
-    return this._hit(bank, slot, entry, this._toggle(index, entry));
+    return this._toggle(index, entry);
   }
 
   /** Stop every voice a pad launched, the strobe pad's hold included; the others play on. How many. */
@@ -456,8 +321,8 @@ export class Pads {
   }
 
   /** The live state's `pads`: the layout, and which pads are lit. */
-  view(): { layout: readonly PadEntry[]; lit: (string | null)[]; activeLayoutId: string | null } {
-    return { layout: this.store.view(), lit: this.lit(), activeLayoutId: this.store.activeLayoutId() };
+  view(): { layout: readonly PadEntry[]; lit: (string | null)[] } {
+    return { layout: this.store.view(), lit: this.lit() };
   }
 
   _toggle(index: number, entry: PadEntry): Voice | null {
@@ -465,36 +330,22 @@ export class Pads {
     const current = this._alive().filter((r) => r.index === index).at(-1);
     if (current) {
       this._stop(current);
-      const startBeat = this._latched.get(index);
-      this._latched.delete(index);
-      if (startBeat !== undefined) this.onHit?.({ bank: Math.floor(index / PAD_SLOTS), slot: index % PAD_SLOTS, startBeat, endBeat: this._beat() });
       return null;
     }
-    if (!entry.content) return null;
-    if (entry.content.kind === 'sequencePattern') return this._insert(entry);
-    const voice = this._launch(index, entry, 'latched');
-    if (this.onHit) this._latched.set(index, this._gridBeat(entry));
-    return voice;
+    return entry.content ? this._launch(index, entry, 'latched') : null;
   }
 
   _launch(index: number, entry: PadEntry, mode: VoiceMode, lease: { owner: string; token: string } | null = null, ms?: number): Voice {
-    const content = entry.content!;
-    const launch: PadVoiceLaunch = {
-      targets: this._targets(entry), mode, quantise: entry.quantise, key: padKey(index), source: 'pad', label: entry.label || content.id,
+    // A copy of the preset as it is now: a later edit leaves this launch as it was.
+    const found = launchOf({ preset: entry.content!.id }, this._lookup());
+    // Under the pad's key: a pad plays one voice at a time.
+    const voice = this._voices.start({
+      targets: this._targets(entry), mode, quantise: entry.quantise, key: padKey(index), source: 'pad',
       ...(lease ?? {}), ...(ms !== undefined ? { lengthMs: ms } : {}),
-    };
-    let voice: Voice;
-    if (content.kind === 'pattern') {
-      voice = this.patternVoice(content.id, launch);
-    } else {
-      // A copy of the preset as it is now: a later edit leaves this launch as it was.
-      const found = launchOf({ preset: content.id }, this._lookup());
-      voice = this._voices.start({
-        ...launch, spec: found.spec, tier: 'voice', label: entry.label || found.label,
-        // A once with no length plays its preset's, then its kind's (voices.ts lengthBeatsOf).
-        ...(mode === 'once' && ms === undefined ? { lengthBeats: found.lengthBeats } : {}),
-      });
-    }
+      spec: found.spec, tier: 'voice', label: entry.label || found.label,
+      // A once with no length plays its preset's, then its kind's (voices.ts lengthBeatsOf).
+      ...(mode === 'once' && ms === undefined ? { lengthBeats: found.lengthBeats } : {}),
+    });
     this._remember(index, voice, 'voice', lease);
     return voice;
   }
@@ -511,26 +362,6 @@ export class Pads {
       spec: found.spec, targets: targetsOf(targets, this._fixtureIds()), mode: 'hold', tier: 'voice', source: 'api', label: found.label, owner, token,
     });
     this._remember(index, voice, 'voice', { owner, token });
-    return voice;
-  }
-
-  /** Drop the pad's pattern into the sequence at its next grid line (now, for a grid of 0). */
-  _insert(entry: PadEntry): null {
-    if (!this.insertPattern) throw new HttpError(409, 'No sequence to drop a pattern into on this server yet');
-    this.insertPattern(entry.content!.id, this._gridBeat(entry));
-    return null;
-  }
-
-  /** The pad's next grid line from now (now, for a grid of 0). */
-  _gridBeat(entry: PadEntry): number {
-    const beat = this._beat();
-    const q = entry.quantise;
-    return q > 0 && Number.isFinite(beat) ? Math.ceil(beat / q - 1e-9) * q : beat;
-  }
-
-  /** Tell the recording of a launch; a loop toggled off launched nothing. */
-  _hit(bank: number, slot: number, entry: PadEntry, voice: Voice | null, ms?: number): Voice | null {
-    if (voice && this.onHit) this.onHit({ bank, slot, startBeat: this._gridBeat(entry), ...(ms !== undefined ? { lengthMs: ms } : {}), ...(voice.mode === 'once' ? { once: true } : {}) });
     return voice;
   }
 
@@ -564,16 +395,13 @@ export class Pads {
     return this._records;
   }
 
-  /** What a new assignment names must be there now: its preset or shelf pattern, its fixtures. Only what changed is asked. */
+  /** What a new assignment names must be there now: its preset, its fixtures. Only what changed is asked. */
   _admit(entry: PadEntry, before: PadEntry): PadIssue[] {
     const issues: PadIssue[] = [];
     const { content, targets } = entry;
     if (content && canonical(content) !== canonical(before.content)) {
       if (content.kind === 'preset' && !this._lookup()(content.id)) {
         issues.push({ path: ['content', 'id'], message: `No such preset: ${content.id}` });
-      }
-      if ((content.kind === 'pattern' || content.kind === 'sequencePattern') && !this._pattern(content.id)) {
-        issues.push({ path: ['content', 'id'], message: `No such pattern: ${content.id}` });
       }
     }
     if (Array.isArray(targets) && canonical(targets) !== canonical(before.targets)) {

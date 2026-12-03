@@ -25,12 +25,6 @@ const state = (more = {}) => ({
   fixtures: [1, 2].map((id) => ({ id, label: `Lamp ${id}`, hardware: { maxFlashHz: 2, minTransitionMs: 0 } })),
   ...more,
 });
-const table = (spec = FAST) => ({ revision: 1,
-  lanes: [{ id: 'lane', kind: 'shared', name: 'Main', mute: false, solo: false }],
-  clips: [{ id: 'clip', laneId: 'lane', fixtureIds: null, startBeat: 0, lengthBeats: 16, loopBeats: 8, spec, seed: [1, 2, 3, 4], mute: false }],
-});
-const sequence = (beat = 1) => ({ loaded: { id: 'sequence' }, playing: true, paused: false, beat,
-  activeClips: [{ id: 'clip', name: 'Current effect' }] });
 
 test('shared voices report adaptation for every fixture', () => {
   const fit = hardwareFitRows(state({ voices: [{ id: 'v', spec: FAST, targets: 'shared' }] }));
@@ -54,41 +48,9 @@ test('hidden voices contribute no hardware adaptation rows', () => {
   assert.deepEqual(fit.rows, []);
 });
 
-test('active sequence clips contribute their fixture adaptation rows', () => {
-  const fit = hardwareFitRows(state({ sequence: sequence() }), { table: table() });
-  assert.deepEqual(fit.rows.map((row) => [row.key, row.mode]), [['sequence:clip:1', 'slower'], ['sequence:clip:2', 'slower']]);
-});
-
-test('sequence lane targeting limits its hardware checks', () => {
-  const compiled = table();
-  compiled.lanes[0] = { ...compiled.lanes[0], kind: 'track', fixtureId: 2 };
-  const fit = hardwareFitRows(state({ sequence: sequence() }), { table: compiled });
-  assert.deepEqual(fit.rows.map((row) => row.key), ['sequence:clip:2']);
-});
-
-test('a sequence awaiting its table cannot report complete hardware fit', () => {
-  assert.equal(hardwareFitRows(state({ sequence: sequence() })).incomplete, true);
-});
-
-test('sequence macro admission follows the current clip lap and step', () => {
-  const modes = (beat) => hardwareFitRows(state({ sequence: sequence(beat) }), { table: table(MACRO) }).rows.map((row) => row.mode);
-  assert.deepEqual(modes(2), ['play', 'play']);
-  assert.deepEqual(modes(6), ['slower', 'slower']);
-  assert.deepEqual(modes(10), ['play', 'play']);
-});
-
 test('a macro without its live launch phase stays explicitly unknown', () => {
   const fit = hardwareFitRows(state({ clock: { beatPos: 6 }, voices: [{ id: 'v', spec: MACRO, targets: 'shared' }] }));
   assert.deepEqual(fit.rows.map((row) => row.mode), ['unknown', 'unknown']);
   assert.equal(fit.incomplete, true);
 });
 
-test('paused macro clips do not reuse frozen sequence position as live phase', () => {
-  const fit = hardwareFitRows(state({ sequence: { ...sequence(2), playing: false, paused: true } }), { table: table(MACRO) });
-  assert.deepEqual(fit.rows.map((row) => row.mode), ['unknown', 'unknown']);
-});
-
-test('stopped sequences contribute no active hardware adaptation rows', () => {
-  const fit = hardwareFitRows(state({ sequence: { ...sequence(), playing: false, stopped: 'hold' } }), { table: table() });
-  assert.deepEqual(fit.rows, []);
-});

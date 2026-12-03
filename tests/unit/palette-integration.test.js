@@ -10,7 +10,6 @@ import { applyPatch, setHooks } from '../../src/server/patch.ts';
 import { state, getLiveState } from '../../src/server/state.ts';
 import { captureLook, recallLook, CueStore } from '../../src/server/cues.ts';
 import { renderInput, stopEngine } from '../../src/server/engine.ts';
-import { Sequencer } from '../../src/server/sequencer.ts';
 import { parseHex } from '../../src/shared/palette-model.ts';
 
 const BODY = { colours: ['#102030405060', '#0000000000FF'], gradients: [
@@ -92,24 +91,6 @@ test('cue recall restores authored palettes after their library entry is deleted
   new CueStore(file).load().recall(cue.id);
   assert.deepEqual(state.basePalette, BODY);
   assert.deepEqual(state.overridePalette, BODY);
-});
-
-test('sequence stop restores the exact gradient snapshot beneath its palette', (t) => {
-  const before = captureLook();
-  t.after(() => recallLook(before));
-  applyPatch({ overridePalette: BODY });
-  const live = () => ({ masterDimmer: state.masterDimmer, bpm: state.bpm, paletteOverride: getLiveState().paletteOverride,
-    paletteOverrideId: state.paletteOverrideId, overridePalette: state.overridePalette });
-  const sequence = new Sequencer({ resolve: () => null, current: live, palette: () => ['#FF0000', '#0000FF'],
-    paletteSettings: () => ({ gradients: BODY.gradients }),
-    apply: ({ paletteOverrideId, ...patch }) => applyPatch(patch, { origin: 'sequence', paletteOverrideId }) });
-  sequence.load({ id: 'test', name: 'Test', lanes: [], clips: [], options: { initialPalette: 'night' } });
-  sequence.play();
-  assert.equal(state.paletteOverrideId, 'night');
-  assert.deepEqual(state.overridePalette.gradients, BODY.gradients);
-  sequence.stop();
-  assert.deepEqual(state.overridePalette, BODY);
-  assert.deepEqual(getLiveState().paletteOverride, BODY.colours);
 });
 
 test('a named user palette works as a base without changing its saved random slots', (t) => {

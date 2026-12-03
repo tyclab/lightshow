@@ -14,8 +14,8 @@ import { stricterPolicy } from '../hardware.ts';
 import type { EffectFrame, EffectSlot, FrameBase } from './types.ts';
 
 const BLACK: Colour = { r: 0, g: 0, b: 0, w: 0, a: 0, uv: 0 };
-// Kinds that play other specs: each child decides its own gaps, so the container adds none.
-const CONTAINERS = new Set(['macro', 'pattern.bundle']);
+// The kind that plays other specs: each child decides its own gaps, so the container adds none.
+const CONTAINER = 'macro';
 
 // Prepare runs only after admission and initialization so queued commands see valid state.
 function renderCore(inst: EffectInstance, frame: FrameBase & { roll?: number }, room: Room, stepper: EffectStepper, out: EffectSlot[],
@@ -27,7 +27,7 @@ function renderCore(inst: EffectInstance, frame: FrameBase & { roll?: number }, 
   const prepared = stepper.palette(inst.id, inst.spec, frame.nowMs);
   const initialRoll = frame.roll ?? 0;
   const gaps = inst.spec.background?.gaps ?? frame.gaps;
-  const brightness = inst.spec.brightness ?? 1, container = CONTAINERS.has(inst.spec.kind);
+  const brightness = inst.spec.brightness ?? 1, container = inst.spec.kind === CONTAINER;
   const f: EffectFrame = { ...frame, spec: inst.spec, seed: inst.seed, anchorBeat: inst.anchorBeat, startedAtMs: inst.startedAtMs, instanceId: inst.id,
     palette: [], roll: initialRoll, gaps, revealGaps: (gaps ?? DEFAULT_GAPS) === 'reveal', ...(container && brightness < 1 ? { dimmedAbove: true } : {}) };
   if (lamps && frame.fixtureIds) f.fixtureIds = lamps.slots.map((slots) => frame.fixtureIds![slots[0]]);
@@ -82,7 +82,7 @@ function renderCore(inst: EffectInstance, frame: FrameBase & { roll?: number }, 
 export function renderEffect(inst: EffectInstance, frame: FrameBase & { roll?: number }, room: Room, stepper: EffectStepper, out: EffectSlot[],
   prepare?: (state: unknown) => void): void {
   stepper.prepareKind(inst.id, inst.spec.kind, frame.nowMs);
-  if (!frame.hardware?.length || CONTAINERS.has(inst.spec.kind)) {
+  if (!frame.hardware?.length || inst.spec.kind === CONTAINER) {
     renderCore(inst, { ...frame, admission: stricterPolicy(frame.admission, inst.spec.admission) }, room, stepper, out, prepare);
     return;
   }

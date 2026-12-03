@@ -160,10 +160,6 @@ function reactions(raw: Pick<EffectSpec, 'kind' | 'params'>): LookTags {
   // Loud, soft and quiet sections and loud beats from the live sound level (ldj-visualizer.ts).
   if (spec.kind === 'ldj.visualizer') return tagged(['level'], ['live']);
   if (spec.kind === 'macro') return containerReactions(Array.isArray(p.steps) ? p.steps.map((step) => (isRecord(step) ? step.effect : null)) : []);
-  if (spec.kind === 'pattern.bundle') {
-    const clips = isRecord(p.table) && Array.isArray(p.table.clips) ? p.table.clips : [];
-    return containerReactions(clips.map((clip) => (isRecord(clip) ? clip.spec : null)));
-  }
   if (ENERGY_KINDS.has(spec.kind) && spec.kind !== 'strobe') return tagged(['static']);
   if (spec.kind === 'strobe') return tagged([p.clock === 'wall' ? 'static' : 'beat']);
   if (kindOf(spec.kind)?.wallClock || OWN_RATE_KINDS.has(spec.kind)) return tagged(['static']);

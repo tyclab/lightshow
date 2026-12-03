@@ -25,7 +25,7 @@ test('voices appear over the stage look and disappear when stopped', async ({ pa
   const originalLook = await state(request);
   await control(request, 'disarm');
   await reset(request);
-  // A still look and no sequence playing, so anything that moves on the stage is a voice.
+  // A still look, so anything that moves on the stage is a voice.
   expect((await state(request)).control.programme).toBe('look');
   // Two saturated colours, so a voice drawing in the palette differs from the solid look.
   await set(request, { pattern: 'solid', basePalette: { colours: ['#FF0000000000', '#0000FF000000'] }, overridePalette: null });

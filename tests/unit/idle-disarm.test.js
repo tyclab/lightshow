@@ -105,14 +105,11 @@ test('outputs.idleDisarmMin: 15 by default, whole minutes up to a day, stored', 
   assert.equal(new SettingsStore(s.file).load().get('outputs.idleDisarmMin'), 15, 'a file from before it');
 });
 
-test('the programme, a voice, a playing sequence and a sending pixel input each count as playing; a paused sequence does not', () => {
-  const sources = (over = {}) => ({ state: { running: false }, voices: { size: 0 }, sequencer: { status: () => ({ playing: false, paused: false }) },
-    pixelInputs: { status: () => [] }, ...over });
+test('the programme, a voice and a sending pixel input each count as playing', () => {
+  const sources = (over = {}) => ({ state: { running: false }, voices: { size: 0 }, pixelInputs: { status: () => [] }, ...over });
   assert.equal(idlePlaying(sources())(), false, 'nothing plays');
   assert.equal(idlePlaying(sources({ state: { running: true } }))(), true, 'the programme');
   assert.equal(idlePlaying(sources({ voices: { size: 1 } }))(), true, 'a voice');
-  assert.equal(idlePlaying(sources({ sequencer: { status: () => ({ playing: true, paused: false }) } }))(), true, 'a sequence');
-  assert.equal(idlePlaying(sources({ sequencer: { status: () => ({ playing: false, paused: true }) } }))(), false, 'a paused sequence');
   assert.equal(idlePlaying(sources({ pixelInputs: { status: () => [{ id: 'squid' }] } }))(), true, 'a pixel input');
   const live = { running: false };
   const playing = idlePlaying(sources({ state: live }));

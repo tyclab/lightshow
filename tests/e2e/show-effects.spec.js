@@ -4,7 +4,7 @@ import { control, open, reset, set, state, until } from './helpers.js';
 
 const box = (page) => page.locator('.contained-effects');
 const row = (page, id) => box(page).locator(`.contained-row[data-effect="${id}"]`);
-// The catalogue's utility family (own.energy): Show leaves it to pads, cues, sequences and the API.
+// The catalogue's utility family (own.energy): Show leaves it to pads, cues and the API.
 const UTILITY = ['energy.whiteStrobe', 'energy.colorStrobe', 'energy.blinder', 'energy.uvWash', 'energy.kill', 'energy.glow', 'palette-strobe',
   'overlay.all', 'overlay.step', 'overlay.scatter', 'overlay.zone'];
 const LISTED = 100;

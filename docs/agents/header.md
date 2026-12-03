@@ -87,3 +87,5 @@ these rulings came from (#108, #113, #126, #204 to #210) are in git history.
   header's Play and Stop the operator asked "doubled controlls?"; asked whether the manual button
   should go, the automatic idle pause stay and a click on the stage resume it, he answered "yes
   remove button manual".
+- 2026-12-02, the Sequence view and its sequencer are gone: asked whether the view should go
+  together with Perform, the operator answered "Delete Sequence".

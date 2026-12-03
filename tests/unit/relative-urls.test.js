@@ -47,7 +47,7 @@ test('the check sees every way a root path is written', (t) => {
   const probe = path.join(dir, 'probe.js');
   fs.writeFileSync(probe, [
     "fetch('/api/state');",
-    'api(`/api/sequence/${id}`);',
+    'api(`/api/cues/${id}`);',
     '<a href="/#show">',
     "navigator.serviceWorker.register('/sw.js');",
     '<link rel="stylesheet" href="/style.css" />',

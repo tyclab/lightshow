@@ -87,7 +87,7 @@ test('Refused Matrix cells are removed from the locked selection', () => {
   assert.deepEqual(states.at(-1).cells, []);
 });
 
-for (const [field, before, after] of [['armed', true, false], ['running', true, false], ['paused', false, true],
+for (const [field, before, after] of [['armed', true, false], ['running', true, false],
   ['blackout', false, true], ['connected', true, false], ['voice', 'matrix-1', null]]) {
   test(`Matrix releases selection when ${field} changes to ${after}`, () => {
     assert.equal(matrixShouldRelease({ [field]: before }, { [field]: after }), true);
