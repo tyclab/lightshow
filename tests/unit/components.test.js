@@ -245,22 +245,6 @@ test('Effects lists every look once, A to Z, each with the tags its code states'
   assert.deepStrictEqual(badgesOf(rowOf(html, 'v2.grooveWave.2d')), ['Beat only']);
 });
 
-test('a rapid flash reads the same on a pad and on a row: one tag badge, no second glyph', () => {
-  ui.filtersSig.value = [];
-  givenLibrary({});
-  globalThis.localStorage = { getItem: (key) => (key === 'lightshow.effects.favourites' ? JSON.stringify(['hd.voltageConfetti']) : null), setItem() {}, removeItem() {} };
-  try {
-    const html = ui.html(ui.h(ui.Effects, {}));
-    const pad = /<div class="effect-pad ?[^"]*" data-id="hd\.voltageConfetti"[^>]*>(.*?)<div class="effect-pad-tools">/s.exec(html)[1];
-    const badge = (markup) => /<span class="effect-tag badge-rapid" data-tag="rapid"[^>]*>Rapid <span aria-hidden="true">⚡<\/span><\/span>/.exec(markup)?.[0];
-    assert.ok(badge(pad), 'the pad carries the Rapid tag badge');
-    assert.strictEqual(badge(pad), badge(rowOf(html, 'hd.voltageConfetti')), 'the same markup as the row');
-    assert.strictEqual(count(html, 'role="img" aria-label="rapid flash"'), 0, 'no separate glyph');
-  } finally {
-    delete globalThis.localStorage;
-  }
-});
-
 test('chips: any chip within an axis, every axis with one on, and counts as the other axes leave them', () => {
   const t = (id, tags) => ({ id, name: id, tags });
   const rows = [
@@ -474,12 +458,6 @@ test('the photosensitivity confirm names the risk and asks before a rapid flash 
   assert.match(html, />Cancel</);
 });
 
-/** The deck's pads, in order, as rendered. */
-const deckOf = (html) => {
-  const deck = /<div class="effects-deck"[^>]*>(.*?)<div class="effects-catalogue">/s.exec(html);
-  return deck ? [...deck[1].matchAll(/<div class="effect-pad ?[^"]*" data-id="([^"]+)"/g)].map((m) => m[1]) : null;
-};
-
 test('Show keeps effect selection, Background and Bands; a Disco shows its bands, another effect its own palette', () => {
   givenLibrary({ pattern: 'hd.disco.ambient', audio: { mode: 'reactive' } });
   const show = ui.html(ui.h(ui.Show));
@@ -555,7 +533,7 @@ test('one button on Show folds the wheel and the colour order: folded first, rem
   }
 });
 
-test('a favourite is pinned first on the deck, whatever it is', () => {
+test('a favourite is pinned first on the quick deck, whatever it is, and Effect settings shows its star on', () => {
   const rows = [{ id: 'a', party: true }, { id: 'u', user: true }, { id: 'x', app: 'ldj' }, { id: 'b', party: true }];
   assert.deepStrictEqual(ui.quickDeck(rows, []).map((r) => r.id), ['u', 'a', 'b']);
   assert.deepStrictEqual(ui.quickDeck(rows, ['x', 'b']).map((r) => r.id), ['x', 'b', 'u', 'a']);
@@ -564,7 +542,6 @@ test('a favourite is pinned first on the deck, whatever it is', () => {
   globalThis.localStorage = { getItem: (key) => (key === 'lightshow.effects.favourites' ? JSON.stringify(['ldj.Swirl', 'u1']) : null), setItem() {}, removeItem() {} };
   try {
     const html = ui.html(ui.h(ui.Effects, {}));
-    assert.deepStrictEqual(deckOf(html).slice(0, 3), ['ldj.Swirl', 'u1', 'position-chase']);
     assert.match(html, /class="effect-star on" aria-pressed="true" aria-label="Favourite Swirl"/);
     assert.match(html, /class="effect-star " aria-pressed="false" aria-label="Favourite Neon Domino"/);
   } finally {
@@ -594,7 +571,7 @@ test('a party look has its own symbol; another effect takes its kind\'s, else th
   for (const [id, path] of Object.entries(ui.EFFECT_ICONS)) assert.match(path, /^M[\d\s.,A-Za-z-]+$/, `${id} holds path data`);
 });
 
-test('every effect tile on Show and every pad and row of Effect settings draws its symbol before its name', () => {
+test('every effect tile on Show and every row of Effect settings draws its symbol before its name', () => {
   const symbol = (path) => `<svg class="effect-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="${path}"></path></svg>`;
   givenLibrary({ picture: { source: 'effects', input: null } });
   const show = ui.html(ui.h(ui.ShowEffects));
@@ -604,8 +581,8 @@ test('every effect tile on Show and every pad and row of Effect settings draws i
   const chase = /<button type="button" class="contained-row" data-effect="position-chase"[^>]*>(.*?)<span/s.exec(show);
   assert.strictEqual(chase?.[1], symbol(ui.mdi.mdiRunFast), 'the tile of Position Chase draws the runner');
   const settings = ui.html(ui.h(ui.Effects, {}));
-  assert.ok(count(settings, 'class="effect-pad-tap"') > 0 && count(settings, 'class="pattern-btn') > 0, 'pads and rows');
-  assert.strictEqual(count(settings, '><svg class="effect-icon"'), count(settings, 'class="effect-pad-tap"') + count(settings, 'class="pattern-btn'));
+  assert.ok(count(settings, 'class="pattern-btn') > 20, 'rows');
+  assert.strictEqual(count(settings, '><svg class="effect-icon"'), count(settings, 'class="pattern-btn'));
 });
 
 // Show v3 fixes, PR 9 (operator 2026-11-15, "fix all bugs"): Show's list starts with the deck the header picker had.
@@ -628,7 +605,6 @@ test('Show\'s Effects card is one list: the quick deck in quickDeck\'s order, th
     assert.ok(deck.length > 3 && deck.length < offered.length, 'a deck, and effects outside it');
     assert.deepStrictEqual(full.slice(0, deck.length), deck, 'the deck leads, in quickDeck\'s order');
     assert.deepStrictEqual(full.slice(0, 3), ['ldj.Swirl', 'u1', 'position-chase'], 'the starred looks first, a utility effect left out');
-    assert.deepStrictEqual(full.slice(0, 3), deckOf(ui.html(ui.h(ui.Effects, {}))).filter((id) => id !== 'energy.uvWash').slice(0, 3), 'as Effect settings orders it');
     const rest = ui.byName(offered.filter((row) => !deck.includes(row.id))).map((row) => row.id);
     assert.deepStrictEqual(full.slice(deck.length), rest, 'then the rest, A to Z');
     assert.strictEqual(new Set(full).size, full.length, 'each effect once');
@@ -891,13 +867,16 @@ test('voice stop uses the visible voice identifier', async () => {
   } finally { globalThis.fetch = realFetch; }
 });
 
-test('the current catalogue hides compatibility rows while saved rich effects remain editable', () => {
+test('the current catalogue keeps compatibility rows out of All effects, lists them as hidden, and saved rich effects remain editable', () => {
   givenLibrary({ patterns: ui.CURRENT_CATALOGUE.filter((p) => !p.legacy).map((p) => ({
     id: p.id, name: p.name, app: p.app, family: p.family, retired: p.retired, rapidFlash: ui.requiresAcknowledgement(p.spec),
   })) });
-  const html = ui.html(ui.h(ui.Effects, {}));
-  assert.ok(rowOf(html, 'v2.chase'));
-  assert.equal(rowOf(html, 'ldj.StrobeCycle'), null);
+  const [all, hidden] = ui.html(ui.h(ui.Effects, {})).split('<section class="effects-hidden"');
+  assert.ok(rowOf(all, 'v2.chase'));
+  assert.equal(rowOf(all, 'ldj.StrobeCycle'), null);
+  // The operator, 2026-12-02, "Show for judging": no picker offers them, Effect settings lists them apart (hidden-effects.test.js).
+  assert.ok(rowOf(hidden, 'ldj.StrobeCycle'));
+  assert.equal(rowOf(hidden, 'v2.chase'), null);
   const migrated = { ...USER_PRESET, id: 'migrated', spec: { ...USER_PRESET.spec, kind: 'compat.hd.positionChase' } };
   ui.librarySig.value = { ...ui.librarySig.value, user: [migrated] };
   const inspector = ui.html(ui.h(ui.Inspector, { id: 'migrated' }));

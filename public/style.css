@@ -581,7 +581,7 @@ main {
 main.mode-show { --show-top: .71rem; --show-bottom: 3rem; padding-block: var(--show-top) var(--show-bottom); }
 .show-view {
   --show-gap: .86rem; --show-tile: 3.15rem; --show-tile-gap: .43rem; --show-list-pad: .29rem; --show-stage-min: 15rem;
-  --show-effect-min: 13rem; --show-palette-min: 8rem;
+  --show-effect-min: 13rem; --show-palette-min: 8rem; --show-edit: 2.3rem;
   --show-list-floor: calc(4 * var(--show-tile) + 3 * var(--show-tile-gap) + 2 * var(--show-list-pad) + 2 * var(--hairline));
   container: show / inline-size;
   display: flex; flex-direction: column; gap: var(--show-gap);
@@ -590,6 +590,8 @@ main.mode-show { --show-top: .71rem; --show-bottom: 3rem; padding-block: var(--s
   min-height: calc(100dvh - var(--header-height, 0rem) - var(--views-height, 0rem) - var(--show-top) - var(--show-bottom)
     + var(--show-editor-height, 0rem));
 }
+/* A finger: a tile's pencil is as wide as the tile is tall. */
+@media (pointer: coarse) { .show-view { --show-edit: var(--show-tile); } }
 /* The open editor makes the page scroll: the scrollbar's room is taken with the click, before the editor is measured. */
 html:has(.show-fold-toggle[aria-expanded="true"]) { scrollbar-gutter: stable; }
 
@@ -624,9 +626,10 @@ html:has(.show-fold-toggle[aria-expanded="true"]) { scrollbar-gutter: stable; }
 /* Tiles: five columns while each keeps its readable width, fewer as the card narrows or the text grows. */
 .contained-list { list-style: none; margin: 0; padding: var(--show-list-pad); display: grid; gap: var(--show-tile-gap); align-content: start;
   grid-template-columns: repeat(auto-fill, minmax(min(100%, max(var(--show-effect-min), calc((100% - 4 * var(--show-tile-gap)) / 5))), 1fr)); }
-.contained-list > li { display: flex; min-width: 0; }
-/* The quick deck (starred, saved here, party looks) over the full list, as the header's picker had it. */
-.contained-row { position: relative; display: flex; align-items: center; gap: .36rem; width: 100%; min-width: 0; min-height: var(--show-tile); padding: .36rem .57rem; border: var(--hairline) solid var(--border); border-radius: var(--radius-sm); background: var(--card); color: var(--text); text-align: left; font: inherit; cursor: pointer; }
+.contained-list > li { position: relative; display: flex; min-width: 0; }
+/* Every tile keeps the pencil's room at its end, so a tile with settings and one without are the same box and nothing
+   moves when the pencils arrive with the library. */
+.contained-row { position: relative; display: flex; align-items: center; gap: .36rem; width: 100%; min-width: 0; min-height: var(--show-tile); padding: .36rem calc(var(--show-edit) + .36rem) .36rem .57rem; border: var(--hairline) solid var(--border); border-radius: var(--radius-sm); background: var(--card); color: var(--text); text-align: left; font: inherit; cursor: pointer; }
 .contained-row:hover { background: var(--wash-blue); }
 .contained-row:focus-visible { outline: .15rem solid var(--accent); outline-offset: -.22rem; background: rgba(90,162,255,.13); }
 .contained-row[aria-current="true"] { border-color: var(--accent); background: rgba(90,162,255,.14); }
@@ -637,6 +640,10 @@ html:has(.show-fold-toggle[aria-expanded="true"]) { scrollbar-gutter: stable; }
 .contained-row-family { color: var(--muted); font-size: .79rem; font-weight: 500; line-height: 1.2; overflow-wrap: anywhere; }
 .contained-row-mark { color: var(--text-blue); font-size: .86rem; font-weight: 700; }
 .contained-rapid { color: var(--text-amber); font-size: .86rem; }
+/* An effect's settings: the pencil lies over the room the tile keeps, as tall as the tile. */
+.contained-edit { position: absolute; inset-block: 0; inset-inline-end: 0; width: var(--show-edit); display: grid; place-items: center; padding: 0; border: 0; border-inline-start: var(--hairline) solid var(--border); border-radius: 0 var(--radius-sm) var(--radius-sm) 0; background: none; color: var(--muted); font: inherit; font-size: 1rem; cursor: pointer; }
+.contained-edit:hover { background: var(--wash-blue); color: var(--text); }
+.contained-edit:focus-visible { outline: .15rem solid var(--accent); outline-offset: -.22rem; color: var(--text); }
 .contained-empty { padding: 2.57rem 1.29rem; text-align: center; color: var(--muted); font-size: .86rem; line-height: 1.7; }
 .contained-empty strong { display: block; color: var(--text); font-weight: 600; }
 .contained-help { margin: .57rem 0 0; font-size: .72rem; line-height: 1.5; color: var(--muted); }
@@ -933,7 +940,6 @@ input[type=range]::-moz-range-thumb {
   flex-shrink: 0;
 }
 .pattern-btn .icon .effect-icon { width: 16px; height: 16px; color: inherit; }
-.effect-pad-name .effect-icon { width: 1em; height: 1em; margin-right: .35em; vertical-align: -.125em; }
 .pattern-btn.active .icon {
   background: var(--accent-fill);
   border-color: var(--accent);
@@ -963,7 +969,7 @@ input[type=range]::-moz-range-thumb {
   padding: 4px 0 8px;
   background: var(--card);
 }
-.effects-deck button, .effects-catalogue button {
+.effects-catalogue button, .effects-hidden button {
   scroll-margin-top: calc(var(--effects-height, 0px) + 8px);
 }
 /* What is on stage, always in sight above the search. */
@@ -977,7 +983,6 @@ input[type=range]::-moz-range-thumb {
   border-radius: var(--radius);
   background: var(--wash-blue);
 }
-/* The name takes the chip's free width, so the pencil stands at its end whatever the effect is called. */
 .effects-now .now-playing { flex: 1; min-width: 0; overflow-wrap: anywhere; }
 /* The picture's layers under the chip: one muted line, wrapping between layers on a phone.
    Each rule sits left of its layer; the one opening a line falls outside the clip. */
@@ -1023,36 +1028,8 @@ input[type=range]::-moz-range-thumb {
 .effects-chip.active { background: var(--accent-fill); border-color: transparent; color: var(--text-on-accent); }
 .effects-chip:focus-visible { outline: .125rem solid var(--accent); outline-offset: .1875rem; }
 
-/* The deck: what a hand reaches for mid-set, as pads. */
-.effects-deck {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(132px, 1fr));
-  gap: 6px;
-  margin-bottom: 10px;
-}
-.effect-pad { position: relative; display: flex; flex-direction: column; }
-.effect-pad-tap {
-  flex: 1;
-  min-height: 72px;
-  padding: 10px 10px 8px;
-  text-align: left;
-  display: flex;
-  flex-direction: column;
-  justify-content: flex-end;
-  gap: 2px;
-  background: var(--surface);
-  border: 1px solid var(--border);
-  border-radius: var(--radius);
-  color: var(--text);
-}
-.effect-pad-tap:hover { background: var(--card-hi); border-color: var(--border-hi); }
-.effect-pad-tap:focus-visible { outline: .125rem solid var(--accent); outline-offset: .1875rem; }
-.effect-pad.active .effect-pad-tap { background: var(--wash-blue); border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); }
-.effect-pad-name { font-size: 14px; font-weight: 800; line-height: 1.15; overflow-wrap: anywhere; }
 .effect-pad-yours { color: var(--text-amber); }
-.effect-pad-now { font-size: 9px; font-weight: 800; letter-spacing: .1em; text-transform: uppercase; color: var(--text-blue); }
-/* The star and the pencil ride the pad's top corner; the pad itself is the tap. */
-.effect-pad-tools { position: absolute; top: 4px; right: 4px; display: flex; gap: 2px; }
+/* A row's star and its pencil, at the row's end. */
 .effect-star, .effect-edit {
   appearance: none;
   width: 26px;
@@ -1072,6 +1049,8 @@ input[type=range]::-moz-range-thumb {
 .effect-star:hover, .effect-edit:hover { color: var(--text); border-color: var(--border-hi); background: var(--card-hi); }
 .effect-star:focus-visible, .effect-edit:focus-visible { outline: .125rem solid var(--accent); outline-offset: .1875rem; }
 .effect-star.on { color: var(--text-amber); }
+/* A row whose effect has no settings keeps the pencil's box, empty. */
+.effect-edit.absent { visibility: hidden; }
 
 /* The catalogue: one list, A to Z, each row with the tags its code states. */
 .effects-list-title {
@@ -1103,6 +1082,11 @@ input[type=range]::-moz-range-thumb {
 .effect-mapping { display: block; font-size: 10px; color: var(--muted); }
 .effect-row-desc { display: block; margin-top: 3px; font-size: 11px; font-weight: 400; line-height: 1.4; color: var(--muted); }
 .effects-empty { margin: 8px 0; font-size: 12px; color: var(--muted); }
+/* The effects no picker offers, listed by family to be judged on the lamps. */
+.effects-hidden { margin-top: .86rem; }
+.effects-hidden-note { margin: 0 0 .57rem; font-size: .86rem; line-height: 1.45; color: var(--muted); }
+.effects-family { margin-bottom: .86rem; }
+.effects-family-title { padding: .29rem 0 .43rem; font-size: .86rem; font-weight: 700; color: var(--text-2); }
 
 /* The inspector: the settings a family can take, nothing else, in a sheet
    over the page (the Rig view's .inspector is another panel). */
@@ -1220,9 +1204,8 @@ input[type=range]::-moz-range-thumb {
 .confirm-panel h2 { margin: 0 0 8px; font-size: 13px; font-weight: 800; letter-spacing: .08em; text-transform: uppercase; color: var(--text-amber); }
 .confirm-panel p { margin: 0 0 14px; font-size: 13px; line-height: 1.5; color: var(--text-2); }
 .confirm-actions { display: flex; justify-content: flex-end; gap: 8px; }
-/* A phone: two pads a row, and the inspector takes the whole screen. */
+/* A phone: the inspector takes the whole screen. */
 @media (max-width: 640px) {
-  .effects-deck { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .effect-sheet { width: 100%; padding: 6px; border-left: 0; }
 }
 
@@ -2439,7 +2422,6 @@ input[type=range]::-moz-range-thumb {
     min-height: 44px;
   }
   .effect-star, .effect-edit { min-width: 44px; }
-  .effect-pad-tap { min-height: 88px; }
   .btn.icon, .shortcuts-tab { min-width: 44px; }
   .shortcuts-tab { width: 44px; height: 44px; }
   input[type=checkbox], input[type=radio] { width: 24px; height: 24px; }
@@ -2908,9 +2890,6 @@ input[type=range]::-moz-range-thumb {
   .status-chip-conn { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
 }
 
-.picture-layer-link { font: inherit; color: inherit; background: transparent; border: 0; border-left: 1px solid var(--border); border-radius: 0; text-align: left; cursor: pointer; }
-@media (pointer: coarse) { .picture-layer-link { min-height: 44px; } }
-.picture-layer-link:hover { border-color: var(--accent); }
 .background-controls { border-top: 2px solid var(--accent); }
 .background-controls > label { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
 .background-controls > label > input[type=range] { flex: 1 1 150px; min-width: 0; }

@@ -254,6 +254,8 @@ function Root() {
   useEffect(() => {
     const onKey = (e) => {
       if (effectsKey(e)) { setMode('show'); return; }
+      // A dialog over the page keeps its view: a digit pressed in the editor's sheet switched the view under it and dropped the draft.
+      if (document.querySelector('[aria-modal="true"]')) return;
       const view = viewShortcut(e);
       if (view) { e.preventDefault(); setMode(view.id, view.sub); }
     };

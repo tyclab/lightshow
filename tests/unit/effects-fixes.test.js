@@ -80,6 +80,25 @@ test("long presses suppress their following click", () => {
   }
 });
 
+// The sheet a long press opens covers the row, so the click that would end the press never reaches the row; the focus
+// comes back to it when the sheet closes, and Enter or Space there is a tap of its own.
+test('a click from the keyboard after a long press is a tap', () => {
+  mock.timers.enable({ apis: ['setTimeout'] });
+  try {
+    const { calls, handlers } = press();
+    handlers.onPointerDown();
+    mock.timers.tick(ui.LONG_PRESS_MS + 1);
+    handlers.onClick({ detail: 0 });
+    assert.deepStrictEqual(calls, { tap: 1, long: 1 });
+    handlers.onPointerDown();
+    mock.timers.tick(ui.LONG_PRESS_MS + 1);
+    handlers.onClick({ detail: 1 });
+    assert.deepStrictEqual(calls, { tap: 1, long: 2 }, 'the pointer\'s own click is still the press\'s');
+  } finally {
+    mock.timers.reset();
+  }
+});
+
 // A sheet with two buttons; `doc.activeElement` is what has focus.
 function sheet(doc) {
   const a = { focus() { doc.activeElement = a; }, getClientRects: () => [1] };

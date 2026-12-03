@@ -1,23 +1,23 @@
 import { LAMP_PATTERNS } from '../../src/shared/patterns.ts';
 import { Strobe } from './Strobe.jsx';
-import { NowPlaying, PictureLayers, PlayingVoices } from './NowPlaying.jsx';
+import { NowPlaying, PictureLayers } from './NowPlaying.jsx';
 import { signal } from '@preact/signals';
 import { useEffect, useRef, useState } from 'preact/hooks';
 import { librarySig, pick, send } from '../state.js';
 import { effectIcon } from '../effect-icons.js';
 import { useFocusTrap } from '../focus-trap.js';
-import { Inspector, familyOf } from './Inspector.jsx';
+import { Inspector, effectHasSettings, familyOf } from './Inspector.jsx';
 import { Photosensitivity as PhotosensitivityConfirm, acknowledgeThen } from './Photosensitivity.jsx';
 import { mappingOf, MAPPING_LABELS } from '../../src/shared/effects/mapping.ts';
 import { REACTIVE_TAGS, SOURCES, TAG_AXES, TAG_NOTES, TAGS } from '../../src/shared/effects/tags.ts';
 
 /**
- * The Effects view: an instrument first, an editor second. At the top a deck
- * of big pads — the favourites, the presets saved here and the party looks —
- * with the one on stage marked; under a sticky search, the tag filters, then
+ * Effect settings' Effects panel: under a sticky search, the tag filters, then
  * every look in one list, A to Z, each with the tags its code states. A plain
- * tap puts a row on stage and nothing else; its pencil, or a long press, opens
- * the inspector for it, in a sheet over the page.
+ * tap puts a row on stage and nothing else; where the editor has settings for
+ * it, its pencil, or a long press, opens the inspector in a sheet over the
+ * page. A star puts a look at the head of Show's list. Under the list, the
+ * effects no picker offers, by family, to be judged on the lamps.
  */
 
 // One chip per tag, but the three narrow reactions fold into Reactive; each stays a badge on its rows.
@@ -33,8 +33,9 @@ const BY_NAME = new Intl.Collator('en', { sensitivity: 'base', numeric: true });
 const FAVOURITES_KEY = 'lightshow.effects.favourites';
 const LONG_PRESS_MS = 500;
 
-/** The preset the inspector is open on, or null: one editor for the page, so a pad elsewhere can open it too. */
+/** The effect the inspector is open on, or null: one editor for the page, on Show and in Effect settings. */
 export const editingSig = signal(null);
+export const editEffect = (id) => { editingSig.value = id; };
 /** The filter chips switched on, by id; kept while the view is away. */
 export const filtersSig = signal([]);
 
@@ -135,8 +136,28 @@ export function quickDeck(rows, favourites = []) {
   return [...pinned, ...rest.filter((r) => r.user), ...rest.filter((r) => r.party && !r.user)];
 }
 
+/** A ported effect no picker offers: `retired`, and no hidden twin or variant of a listed effect, which that effect's own row plays. */
+const hiddenEffect = (row) => !!row.retired && !row.variantOf;
+
+/**
+ * The hidden effects by family, in the families' order and A to Z in each, to be judged on the lamps (the operator,
+ * 2026-12-02: "Show for judging"). A family the page does not know keeps its rows, under its id.
+ */
+export function hiddenByFamily(rows, families) {
+  const hidden = rows.filter(hiddenEffect);
+  const stray = [...new Set(hidden.map((row) => row.family))].filter((id) => !families.some((family) => family.id === id));
+  return [...families, ...stray.map((id) => ({ id, name: String(id) }))]
+    .map(({ id, name }) => ({ id, name, rows: byName(hidden.filter((row) => row.family === id)) })).filter((group) => group.rows.length);
+}
+
 /** The catalogue's utility family (strobes, Blinder, UV Wash, Kill, Glow, strobe overlays): Show leaves it to pads, cues and the API. */
 export const utilityEffect = (row) => !row.user && row.family === 'own.energy';
+
+/** The editor's Play: the row's tap, so a rapid flash asks first; an id no row has is sent as it is. */
+export function playId(id, rows, tap) {
+  const row = rows.find((r) => r.id === id);
+  if (row) tap(row); else send({ pattern: id });
+}
 
 /** What a plain tap does: puts the row on stage, nothing else. A rapid flash before the acknowledgement asks first. */
 export function tapRow(row, acknowledged, ask = () => {}) {
@@ -181,7 +202,9 @@ export function createPress(callbacks) {
   const handlers = {
     onPointerDown: () => { pressed = false; stop(); timer = setTimeout(() => { timer = null; pressed = true; callbacks.onLongPress(); }, LONG_PRESS_MS); },
     onPointerUp: stop, onPointerLeave: stop, onPointerCancel: stop,
-    onClick: () => { if (pressed) { pressed = false; return; } callbacks.onTap(); },
+    // The click that ends a long press is the press's. One from the keyboard (detail 0) is a tap of its own: the sheet a
+    // long press opens covers the row, so the press's own click may never have come.
+    onClick: (e) => { if (pressed) { pressed = false; if (e?.detail !== 0) return; } callbacks.onTap(); },
     // A long press on a touch screen is the editor's, not the browser menu's.
     onContextMenu: (e) => e.preventDefault(),
   };
@@ -200,7 +223,7 @@ export function usePress(onTap, onLongPress) {
 }
 
 /** The inspector as a sheet over the page: opened by Edit or a long press, closed by Close, Escape or the veil. */
-function InspectorSheet({ id, onSelect, onPlay, onClose }) {
+export function InspectorSheet({ id, onSelect, onPlay, onClose }) {
   const box = useRef(null);
   useFocusTrap(box, true, onClose);
   return (
@@ -256,39 +279,28 @@ function Star({ row, on, onToggle }) {
   );
 }
 
-function EditButton({ row, onEdit }) {
+/**
+ * The edit action: a pencil that opens the inspector's sheet, offered where the editor has settings (effectHasSettings).
+ * It takes the focus as it opens, so the closing sheet gives the focus back to it in every browser.
+ */
+export function EditButton({ row, onEdit, name = row.name, class: className = 'effect-edit', ...rest }) {
   return (
-    <button type="button" class="effect-edit" aria-label={`Edit ${row.name}`} title="Open in the inspector" onClick={() => onEdit(row.id)}>✎</button>
+    <button type="button" class={className} aria-label={`Edit ${name}`} title="Open in the inspector" {...rest}
+      onClick={(e) => { e.currentTarget.focus({ preventScroll: true }); onEdit(row.id); }}>✎</button>
   );
 }
 
-/** A deck pad: the name large, its tags under it, the one on stage marked. */
-function Pad({ row, active, favourite, onTap, onEdit, onToggleFavourite }) {
-  const press = usePress(() => onTap(row), () => onEdit(row.id));
-  return (
-    <div class={`effect-pad ${active ? 'active' : ''}`} data-id={row.id} data-layer={active ? 'base' : undefined}>
-      <button type="button" class="effect-pad-tap" aria-pressed={active} title={row.desc || row.name} {...press}>
-        <span class="effect-pad-name"><EffectIcon row={row} />{row.name}</span>
-        <Mapping row={row} />
-        <TagBadges row={row} />
-        {active && <span class="effect-pad-now">Main effect</span>}
-      </button>
-      <div class="effect-pad-tools">
-        <Star row={row} on={favourite} onToggle={onToggleFavourite} />
-        <EditButton row={row} onEdit={onEdit} />
-      </div>
-    </div>
-  );
-}
+/** The pencil's box where the effect has no settings: the star and the name keep their place from row to row. */
+const NoEdit = () => <span class="effect-edit absent" aria-hidden="true" />;
 
-/** A catalogue row: the pattern button as Effect settings has always had it, with the star and the pencil beside. */
-function Row({ row, active, onBars, onPanels, favourite, onTap, onEdit, onToggleFavourite }) {
+/** A catalogue row: the pattern button, with the star where one is offered and, where the effect has settings, the pencil beside. */
+function Row({ row, active, onBars, onPanels, favourite, canEdit, onTap, onEdit, onToggleFavourite }) {
   const press = usePress(() => onTap(row), () => onEdit(row.id));
   const where = [onBars && 'the bars', onPanels && 'the panels'].filter(Boolean).join(' and ');
   return (
     <div class="effect-row">
       <button type="button" class={`pattern-btn ${active ? 'active' : ''} ${where ? 'on-bars' : ''}`} data-id={row.id}
-        aria-pressed={active} title={row.desc || row.name} {...press}>
+        aria-pressed={active} title={row.desc || row.name} {...(canEdit ? press : { onClick: () => onTap(row) })}>
         <span class="icon" aria-hidden="true"><EffectIcon row={row} /></span>
         <span class="body">
           <span class="name">{row.name}{active && <span class="layer-tag" data-layer="base"> · Main effect</span>}{where && <span class="layer-tag"> · on {where}</span>}</span>
@@ -297,8 +309,8 @@ function Row({ row, active, onBars, onPanels, favourite, onTap, onEdit, onToggle
           <TagBadges row={row} />
         </span>
       </button>
-      <Star row={row} on={favourite} onToggle={onToggleFavourite} />
-      <EditButton row={row} onEdit={onEdit} />
+      {onToggleFavourite && <Star row={row} on={favourite} onToggle={onToggleFavourite} />}
+      {canEdit ? <EditButton row={row} onEdit={onEdit} /> : <NoEdit />}
     </div>
   );
 }
@@ -315,12 +327,15 @@ export function Effects() {
   const acknowledged = !!(s.safety && s.safety.photosensitivityAcknowledged);
 
   const { allRows, rows, playingId, savedPins, pins, familyId } = catalogueOf(s, lib, families, favourites);
+  // The search and the chips go over both lists: All effects, and the hidden effects under it.
+  const judged = allRows.filter(hiddenEffect);
   const query = q.trim().toLowerCase();
-  const found = rows.filter((r) => matchesSearch(r, query, families));
+  const found = [...rows, ...judged].filter((r) => matchesSearch(r, query, families));
   const visible = filterByChips(found, filters);
   const counts = chipCounts(found, filters);
-  const deck = quickDeck(visible, pins);
-  const list = byName(visible);
+  const list = byName(visible.filter((row) => !hiddenEffect(row)));
+  const hidden = hiddenByFamily(visible, families);
+  const hiddenShown = hidden.reduce((n, group) => n + group.rows.length, 0);
   const toggleChip = (id) => { filtersSig.value = filters.includes(id) ? filters.filter((x) => x !== id) : [...filters, id]; };
 
   const tap = (row) => tapRow(row, acknowledged, setConfirm);
@@ -329,11 +344,7 @@ export function Effects() {
     setConfirm(null);
     await acknowledgeThen(() => send({ pattern: row.id }));
   };
-  const playById = (id) => {
-    const row = allRows.find((r) => r.id === id);
-    if (row) tap(row); else send({ pattern: id });
-  };
-  const edit = (id) => { editingSig.value = id; };
+  const canEdit = (id) => effectHasSettings(id, lib, s.patterns || []);
   const toggleFavourite = (id) => {
     const next = pins.includes(id) ? savedPins.filter((x) => familyId(x) !== familyId(id)) : [...savedPins, id];
     setFavourites(next);
@@ -354,7 +365,8 @@ export function Effects() {
   // Along each bar is across the stage on a rig without bars.
   const map = !bars && s.pixelMap === 'bar' ? 'stage' : (s.pixelMap || 'stage');
   const rowProps = (row) => ({
-    row, active: playingId === row.id, favourite: pins.includes(row.id), onTap: tap, onEdit: edit, onToggleFavourite: toggleFavourite,
+    row, active: playingId === row.id, favourite: pins.includes(row.id), canEdit: canEdit(row.id), onTap: tap, onEdit: editEffect,
+    onToggleFavourite: toggleFavourite,
   });
 
   return <>
@@ -363,7 +375,6 @@ export function Effects() {
       <div class="effects-tools">
         <div class="effects-now" role="status" aria-live="polite">
           <NowPlaying />
-          {playing && <EditButton row={playing} onEdit={edit} />}
         </div>
         <PictureLayers />
         <input class="effects-search" type="search" aria-label="Search effects" placeholder="Search effects" value={q} onInput={(e) => setQ(e.target.value)} />
@@ -385,11 +396,6 @@ export function Effects() {
           </div>
         ))}
         {filters.length > 0 && <button type="button" class="effects-chip effects-chip-clear" onClick={() => { filtersSig.value = []; }}>Clear</button>}
-      </div>
-      <PlayingVoices />
-      <div class="effects-deck" role="group" aria-label="Favourites, your presets and party effects">
-        {deck.length === 0 && <p class="effects-empty">{query || filters.length ? 'No featured effects match.' : 'Star an effect to pin it here.'}</p>}
-        {deck.map((row) => <Pad key={row.id} {...rowProps(row)} />)}
       </div>
       <div class="effects-catalogue">
         <div class="effects-list-title">All effects <span class="effects-list-count">{list.length === rows.length ? rows.length : `${list.length} of ${rows.length}`}</span></div>
@@ -420,9 +426,24 @@ export function Effects() {
           ))}
         </div>
       )}
+      {judged.length > 0 && (
+        <section class="effects-hidden" aria-label="Hidden effects">
+          <div class="effects-list-title">Hidden effects <span class="effects-list-count">{hiddenShown === judged.length ? judged.length : `${hiddenShown} of ${judged.length}`}</span></div>
+          <p class="effects-hidden-note">Not offered on Show. Listed here to be judged on the lamps.</p>
+          {hiddenShown === 0 && <p class="effects-empty">Nothing matches.</p>}
+          {hidden.map((group) => (
+            <div key={group.id} class="effects-family" role="group" aria-label={group.name}>
+              <div class="effects-family-title">{group.name} <span class="effects-list-count">{group.rows.length}</span></div>
+              <div class="pattern-grid">
+                {group.rows.map((row) => <Row key={row.id} {...rowProps(row)} onToggleFavourite={null} />)}
+              </div>
+            </div>
+          ))}
+        </section>
+      )}
     </div>
     <Strobe />
-    {editing && <InspectorSheet id={editing} onSelect={edit} onPlay={playById} onClose={() => edit(null)} />}
+    {editing && <InspectorSheet id={editing} onSelect={editEffect} onPlay={(id) => playId(id, allRows, tap)} onClose={() => editEffect(null)} />}
     {confirm && <PhotosensitivityConfirm preset={confirm} onConfirm={confirmPlay} onCancel={() => setConfirm(null)} />}
   </>;
 }

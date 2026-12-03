@@ -82,6 +82,16 @@ these rulings came from (#108, #113, #126, #204 to #210) are in git history.
   "1", stay for all; before, "i tried changeing clours and was a mess".
 - 2026-11-15 and 2026-12-01, nothing moves when a value or a state changes: "fix all bugs"
   (2026-11-15, on the milestone review's list); "why does the layout jitter?" (2026-12-01).
+- 2026-12-02, an effect's settings open from its tile on Show: asked whether every effect tile on
+  Show should get its settings, the editor that until then opened only under Setup → Effect
+  settings, the operator answered "Settings on Show". A tile whose effect has no settings offers
+  none.
+- 2026-12-02, the ported effects no picker offers (the catalogue's `retired` rows that are no
+  variant of a listed effect) are listed under Setup → Effect settings, by family, to be judged
+  on the lamps: asked whether to show them again for judging or to delete them now, the operator
+  answered "Show for judging". Nothing else changes for them: Show's list and the other pickers
+  leave out a `retired` row as before. He says per family what stays; no control records a
+  verdict.
 - 2026-12-02, no stage has a Pause preview or a Resume preview button; the preview pauses only by
   idleness (replacing "A preview can be paused" of 2026-11-15). On the button beside the
   header's Play and Stop the operator asked "doubled controlls?"; asked whether the manual button

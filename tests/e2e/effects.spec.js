@@ -61,20 +61,21 @@ test('a built-in, changed and saved as a copy, lists as a preset of your own', a
   await sheet.getByRole('button', { name: 'Close the inspector' }).click();
   await expect(sheet).toHaveCount(0);
 
-  // On the deck and in the list, marked as yours and tagged from its own spec.
+  // In the list once, marked as yours and tagged from its own spec.
   await search.fill(NAME);
-  await expect(page.locator('.effects-deck .effect-pad-name', { hasText: NAME })).toBeVisible();
   const row = page.locator(`.effects-catalogue .pattern-btn[data-id="${saved.id}"]`);
   await expect(row).toBeVisible();
+  await expect(page.locator('#panel-effects').locator(`[data-id="${saved.id}"]`)).toHaveCount(1);
   await expect(row.locator('.effect-tag')).toHaveText(['Beat only', 'Room-placed', 'Yours']);
 
   // A plain tap puts it on stage.
-  await page.locator('.effects-deck .effect-pad-tap', { hasText: NAME }).click();
+  await row.click();
   await until(request, (st) => st.pattern === saved.id);
   await expect(page.locator('.effects-now .now-playing')).toContainText(NAME);
-  await expect(page.locator('.effects-deck .effect-pad.active')).toHaveAttribute('data-layer', 'base');
+  await expect(row).toHaveAttribute('aria-pressed', 'true');
+  await expect(row.locator('.layer-tag[data-layer="base"]')).toContainText('Main effect');
 
-  // The deck with a pad on stage, and the inspector over it, pass axe.
+  // The list with a row on stage, and the inspector over it, pass axe.
   await page.getByRole('button', { name: `Edit ${NAME}` }).first().click();
   await expect(sheet).toBeVisible();
   await page.addScriptTag({ path: AXE });
@@ -171,7 +172,7 @@ test.describe('on a touch screen', () => {
     .map((el) => ({ what: el.getAttribute('aria-label') || el.textContent.trim().slice(0, 24), h: Math.round(el.getBoundingClientRect().height) }))
     .filter((x) => x.h < 44), root);
 
-  test('the deck, the chips, the catalogue and the inspector are all at least 44 px', async ({ page }) => {
+  test('the chips, the catalogue and the inspector are all at least 44 px', async ({ page }) => {
     await open(page, 'effects');
     await page.getByRole('group', { name: 'Filters' }).getByRole('button', { name: /^Beat only/ }).click();
     await page.getByLabel('Search effects').fill('Chase');

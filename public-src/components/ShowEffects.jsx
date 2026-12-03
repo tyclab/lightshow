@@ -2,7 +2,9 @@ import { signal } from '@preact/signals';
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'preact/hooks';
 import { librarySig, pick, send } from '../state.js';
 import { pictureSourceSig, pictureUnmetSig } from '../picture-source.js';
-import { EffectIcon, byName, catalogueOf, matchesSearch, quickDeck, readFavourites, tapRow, utilityEffect } from './Effects.jsx';
+import { EditButton, EffectIcon, InspectorSheet, byName, catalogueOf, editEffect, editingSig, matchesSearch, playId, quickDeck, readFavourites,
+  tapRow, usePress, utilityEffect } from './Effects.jsx';
+import { effectHasSettings } from './Inspector.jsx';
 import { Photosensitivity, acknowledgeThen } from './Photosensitivity.jsx';
 import { AudioReactiveColours, audioReactiveChoices, isAudioReactive } from './AudioReactiveColours.jsx';
 
@@ -65,6 +67,31 @@ function twinLines(rows, families) {
 /** How many tiles a row of the grid holds, as the stylesheet laid them out. */
 const columnsOf = (list) => getComputedStyle(list).gridTemplateColumns.split(' ').filter(Boolean).length || 1;
 
+/**
+ * One effect: the tile chooses it. Where the editor has settings for it (the operator, 2026-12-02: "Settings on Show"),
+ * the pencil at the tile's end and a long press open them; every tile keeps the pencil's room, so both kinds are one box.
+ */
+function Tile({ row, current, stop, twin, canEdit, onFocus, onChoose }) {
+  const button = useRef(null);
+  // The closing sheet gives the focus back to what opened it: the tile after a long press, which a touch does not focus by itself.
+  const press = usePress(() => onChoose(row), () => { button.current?.focus({ preventScroll: true }); editEffect(row.id); });
+  return <li>
+    <button ref={button} type="button" class="contained-row" data-effect={row.id} aria-current={current ? 'true' : undefined}
+      tabIndex={stop ? 0 : -1} title={[row.name, row.desc || (row.tags || []).join(' · ')].filter(Boolean).join(': ')}
+      onFocus={() => onFocus(row.id)} {...(canEdit ? press : { onClick: () => onChoose(row) })}>
+      <EffectIcon row={row} />
+      <span class="contained-row-text">
+        <span class="contained-row-title">{row.name}</span>
+        {twin && <span class="contained-row-family">{twin}</span>}
+      </span>
+      {current && <span class="contained-row-mark" aria-hidden="true">✓</span>}
+      {row.rapidFlash && <span class="contained-rapid" title="Rapid flashing">⚡<span class="sr-only"> Rapid flashing</span></span>}
+    </button>
+    {canEdit && <EditButton row={row} name={twin ? `${row.name}, ${twin}` : row.name} class="contained-edit" tabIndex={stop ? 0 : -1}
+      onFocus={() => onFocus(row.id)} onEdit={editEffect} />}
+  </li>;
+}
+
 export function ShowEffects() {
   const s = pick(['pattern', 'patterns', 'effects', 'families', 'safety', 'running', 'control', 'live']);
   const box = effectsBox({ running: !!s.running, frozen: !!s.control?.frozen, source: pictureSourceSig.value });
@@ -91,6 +118,10 @@ export function ShowEffects() {
   const currentName = playing?.name || s.pattern || 'None';
   const focused = found.find((row) => row.id === focusId) || found.find((row) => row.id === playingId) || found[0];
   const choose = (row) => tapRow(row, !!s.safety?.photosensitivityAcknowledged, setConfirm);
+  const editing = editingSig.value;
+  // What the editor has settings for, read once for every tile: from the library and the rows the editor itself reads.
+  const editable = useMemo(() => new Set([...(s.effects || []), ...(s.patterns || [])].map((row) => row.id)
+    .filter((effect) => effectHasSettings(effect, lib, s.patterns || []))), [lib, s.patterns, s.effects]);
   // The selected look's family, whether it plays, is frozen or stopped: what the header's picker offered before (G3).
   const looks = isAudioReactive(playingId, lib) ? audioReactiveChoices(lib) : [];
   const requested = searchRequestSig.value;
@@ -120,14 +151,15 @@ export function ShowEffects() {
       clear();
     }
   };
+  // The arrow keys go from tile to tile, also from a tile's pencil; Tab goes from the tile to its pencil.
   const listKey = (e) => {
-    const buttons = [...e.currentTarget.querySelectorAll('button')];
-    const at = buttons.indexOf(e.target);
+    const buttons = [...e.currentTarget.querySelectorAll('.contained-row')];
+    const at = buttons.indexOf(e.target.closest('li')?.querySelector('.contained-row'));
     const step = { ArrowLeft: -1, ArrowRight: 1 }[e.key] ?? (e.key === 'ArrowUp' || e.key === 'ArrowDown'
       ? (e.key === 'ArrowUp' ? -1 : 1) * columnsOf(e.currentTarget) : undefined);
     const next = e.key === 'Home' ? 0 : e.key === 'End' ? buttons.length - 1
       : step === undefined ? undefined : Math.max(0, Math.min(buttons.length - 1, at + step));
-    if (e.code === 'Space' && at >= 0) {
+    if (e.code === 'Space' && buttons[at] === e.target) {
       e.preventDefault();
       if (!e.repeat) buttons[at].click();
     } else if (next !== undefined) {
@@ -139,19 +171,8 @@ export function ShowEffects() {
     }
   };
 
-  const tile = (row) => <li key={row.id}>
-    <button type="button" class="contained-row" data-effect={row.id} aria-current={row.id === playingId ? 'true' : undefined}
-      tabIndex={row.id === focused?.id ? 0 : -1} title={[row.name, row.desc || (row.tags || []).join(' · ')].filter(Boolean).join(': ')}
-      onFocus={() => setFocusId(row.id)} onClick={() => choose(row)}>
-      <EffectIcon row={row} />
-      <span class="contained-row-text">
-        <span class="contained-row-title">{row.name}</span>
-        {twins.has(row.id) && <span class="contained-row-family">{twins.get(row.id)}</span>}
-      </span>
-      {row.id === playingId && <span class="contained-row-mark" aria-hidden="true">✓</span>}
-      {row.rapidFlash && <span class="contained-rapid" title="Rapid flashing">⚡<span class="sr-only"> Rapid flashing</span></span>}
-    </button>
-  </li>;
+  const tile = (row) => <Tile key={row.id} row={row} current={row.id === playingId} stop={row.id === focused?.id} twin={twins.get(row.id)}
+    canEdit={editable.has(row.id)} onFocus={setFocusId} onChoose={choose} />;
 
   return <>
     {box.picture ? <section class="card contained-effects contained-picture" aria-labelledby={`${id}-title`}>
@@ -207,6 +228,7 @@ export function ShowEffects() {
       </div>
       <p class="contained-help" id={`${id}-help`}>Arrow keys to browse · Enter or Space to select. Enter in search moves into the list.</p>
     </section>}
+    {editing && <InspectorSheet id={editing} onSelect={editEffect} onPlay={(effect) => playId(effect, allRows, choose)} onClose={() => editEffect(null)} />}
     {confirm && <Photosensitivity preset={confirm} onCancel={() => setConfirm(null)}
       onConfirm={async () => { const row = confirm; setConfirm(null); await acknowledgeThen(() => send({ pattern: row.id })); }} />}
   </>;
