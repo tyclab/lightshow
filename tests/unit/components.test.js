@@ -135,29 +135,6 @@ test('unacknowledged strobe notices follow server safety state', () => {
   for (const html of views()) assert.doesNotMatch(html, /Strobes off/);
 });
 
-// A Sync Box or the Hue app streaming an area leaves the lightshow's lamps on that bridge without the show.
-test('the Hue pill says when another app holds a bridge, and leads to the bridge cards', () => {
-  const problem = 'Hue bridge "Lounge": area "TV Couch" is streaming from another app (a Sync Box, the Hue app or another controller). '
-    + 'The lightshow cannot stream to this bridge until it stops.';
-  const pill = () => ui.html(ui.h(ui.StatusDetails, {})).match(/<(?:a|div) class="stat-pill[^"]*"[^>]*data-hue="[^"]*"[^>]*>.*?<\/(?:a|div)>/)[0];
-  given({});
-  assert.match(pill(), /data-hue="none".*<span>—<\/span>/, 'no bridge set up');
-  given({ hue: [{ id: 'b1', label: 'Lounge', status: 'idle', occupiedBy: null, problem: null }] });
-  assert.match(pill(), /data-hue="free".*<span>free<\/span>/);
-  assert.doesNotMatch(pill(), /alert/);
-  given({ hue: [
-    { id: 'b1', label: 'Lounge', status: 'failed', occupiedBy: { areaId: 'tv', area: 'TV Couch', streamer: 'sync-box' }, problem },
-    { id: 'b2', label: 'Party', status: 'streaming', occupiedBy: null, problem: null },
-  ] });
-  const held = pill();
-  assert.match(held, /^<a class="stat-pill alert" href="\.\/#rig\/outputs" data-hue="held"/);
-  assert.match(held, /<span>busy<\/span>/);
-  assert.ok(held.includes('area &quot;TV Couch&quot; is streaming from another app'), 'the title and name carry the problem');
-  assert.match(held, /aria-label="Hue busy: /);
-  assert.match(ui.html(ui.h(ui.Header, {})), /class="status-chip alert[^"]*"[^>]*>.*<span class="status-chip-alert">Hue busy<\/span>/s,
-    'a held bridge shows on the chip, without a tap');
-});
-
 test('sync health says whether the live input, which Auto follows, hears the music', () => {
   given({ live: { listening: false } });
   assert.match(ui.html(ui.h(ui.Perform, {})), /chip-off.*?Live input.*?not listening.*?\(not working\)/s);

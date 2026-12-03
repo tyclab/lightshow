@@ -2814,19 +2814,28 @@ input[type=range]::-moz-range-thumb {
 
 .header-status { position: relative; flex: none; margin-left: auto; }
 .status-chip {
-  display: inline-flex; align-items: center; gap: 6px; min-height: 44px; padding: 0 12px;
-  background: var(--card); border: 1px solid var(--border); border-radius: 999px;
-  color: var(--text); font: inherit; font-size: 12px; white-space: nowrap; cursor: pointer;
+  display: inline-flex; flex-direction: column; justify-content: center; min-height: 3.15rem; padding: 0 .86rem;
+  background: var(--card); border: var(--hairline) solid var(--border); border-radius: 99rem;
+  color: var(--text); font: inherit; font-size: .86rem; white-space: nowrap; cursor: pointer;
 }
+.status-chip-main { display: flex; align-items: center; gap: .43rem; }
+/* With a Hue bridge on, the chip takes the width the header has free, up to 16rem, whatever its Hue line reads:
+   the line takes no part in the chip's width and is cut to it. */
+.header-status.has-hue { flex: 1000 1 auto; max-inline-size: 16rem; }
+.header-status.has-hue .status-chip { inline-size: 100%; }
+.status-chip-hue { inline-size: 0; min-inline-size: 100%; overflow: hidden; text-overflow: ellipsis; font-size: .79rem; line-height: 1.2; text-align: start; color: var(--text-2); }
+/* A bridge the show cannot reach takes the amber a held one has, whatever the cause: its lamps are without the
+   show either way, and red in the header is Armed's and Blackout's. */
+.status-chip-hue.warn { color: var(--text-amber); font-weight: 700; }
 .status-chip:hover { border-color: var(--accent); }
 .status-chip:focus-visible { outline: .125rem solid var(--accent); outline-offset: .1875rem; }
 .status-chip-bpm { flex: none; width: 5ch; font: 700 15px var(--mono); font-variant-numeric: tabular-nums; text-align: right; }
 .status-chip-unit { font-size: 10px; font-weight: 700; letter-spacing: .08em; color: var(--muted); }
 .status-chip-conn { color: var(--text-2); }
 .status-chip.alert { background: var(--wash-amber); border-color: var(--amber); }
-.status-chip-alert { color: var(--text-amber); font-weight: 700; }
 .status-details { right: 0; width: min(26rem, calc(100vw - 24px)); }
 .status-details-show { margin-bottom: 8px; font-size: 12px; color: var(--text-2); }
+.status-details-hue { margin-top: .57rem; font-size: .86rem; line-height: 1.4; color: var(--text-amber); }
 .header-device { position: relative; flex: none; }
 .header-more { width: 44px; padding: 0; font-size: 18px; }
 .device-tools { right: 0; }
@@ -2849,7 +2858,10 @@ input[type=range]::-moz-range-thumb {
 @media (max-width: 1279px) {
   .app-header { gap: 6px; padding: 6px 8px; }
   .picture-segment { padding: 0 8px; }
-  .status-chip { gap: 4px; padding: 0 10px; }
+  .status-chip { padding: 0 .71rem; }
+  .status-chip-main { gap: .29rem; }
+  /* Resume takes its place out of the row's free width: the chip leaves it that much. */
+  .header-status.has-hue { max-inline-size: 14rem; }
   .global-control { padding: 6px 8px; }
   .global-auto { width: 8.25rem; }
   .global-play-main { width: 5rem; }
@@ -2860,14 +2872,13 @@ input[type=range]::-moz-range-thumb {
   .global-blackout-state { font-size: 9px; letter-spacing: 0; }
   .global-arm { width: 4.75rem; }
   .global-master input { width: 4rem; }
-  .status-chip.alert .status-chip-conn { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
   .status-chip-unit { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
 }
 /* A tablet or a phone: the picture source, the chip and ⋮ on the first row; play, the safety buttons and the master on the second. */
 @media (max-width: 1000px) {
   .app-header { flex-wrap: wrap; row-gap: 6px; }
   .app-header h1 { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
-  .picture-source { order: 1; flex: 1 1 0; }
+  .picture-source { order: 1; flex: 1 1 auto; }
   .header-status { order: 2; margin-left: 0; position: static; }
   .header-device { order: 3; position: static; }
   /* The second row has no free width to give, so its end stays for Resume, which never shifts what it follows. */
