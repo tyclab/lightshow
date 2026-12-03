@@ -1066,3 +1066,50 @@ test('mixed hardware rates preserve unrelated lamps and random draws', () => {
   try { assert.deepStrictEqual(run(1), run(20)); }
   finally { Math.random = random; }
 });
+
+// Glow rides the level on its own curve (150 + 105 × level): as the main effect and as a voice it is never multiplied by the level again.
+test('glow uses its expression curve exactly once, as the main effect and as a voice', () => {
+  const GLOW = preset('energy.glow'), BLINDER = preset('energy.blinder');
+  const half = { showDynamics: { level: 0.5 } };
+  const settled = (patch) => {
+    const r = rig([PAR]);
+    let out;
+    for (let k = 0; k < 400; k++) out = r.at(k * 25, { ...half, ...patch });
+    return out[PAR.id].dim;
+  };
+  assert.equal(settled({ pattern: 'energy.glow', effect: GLOW }), 203, 'as the main effect');
+  assert.equal(settled({ voices: [voice('v', GLOW)] }), 203, 'as a voice');
+  assert.equal(settled({ pattern: 'energy.blinder', effect: BLINDER }), 128, 'any other kind follows the level as the main effect');
+});
+
+// Preview and output parity for the one kind that rides the level on its own curve (preview.ts and renderer.ts lightOf).
+test('the preview plays glow\'s own curve too, as the main effect', async () => {
+  const { createPreviewSampler } = await import('../../src/shared/preview.ts');
+  const { buildRig } = await import('../../src/shared/rig.ts');
+  const { beatPositionAt, localBpm, makeGrid } = await import('../../src/shared/beat-clock.ts');
+  const GLOW = preset('energy.glow');
+  const KEYS = { red: 'r', green: 'g', blue: 'b', white: 'w', amber: 'a', uv: 'uv' };
+  const BEATS = Array.from({ length: 41 }, (_, i) => i * 0.5);
+  const half = { showDynamics: { level: 0.5, bass: 0.5, vocal: 0.5, air: 0.3, width: 0.5, motion: 0.3, decay: 0.25 } };
+  const look = { pattern: 'energy.glow' };
+  const store = universes.createUniverseStore(universes.allocateShared());
+  const renderer = createRenderer({ profileOf: getProfile, profilesRevision, now: 0 });
+  const grid = makeGrid(BEATS);
+  const sample = createPreviewSampler([{ timeMs: 0, action: 'patch', data: { ...LOOK, ...look, ...half, bpm: 120 } }], { beats: BEATS },
+    { resolveEffect: (id) => (id === 'energy.glow' ? GLOW : null) });
+  const rigOf = buildRig(PARS, getProfile);
+  let lit = 0;
+  for (let ms = 0; ms <= 4000; ms += FRAME_MS) {
+    renderer.frame(input({ fixtures: PARS, ...look, ...half, effect: GLOW }), { beatPos: beatPositionAt(grid, ms), bpm: localBpm(grid, ms), epoch: 0 }, ms, store, 0);
+    const lights = sample(ms, PARS, COLOR_PRESETS, rigOf);
+    PARS.forEach((f, u) => {
+      const ch = getProfile(f).channelMap, dmx = store.getBuffer(f.universe);
+      for (const [name, key] of Object.entries(KEYS)) {
+        if (ch[name] === undefined) continue;
+        assert.equal(lights[u][key], dmx[f.address - 1 + ch[name]], `light ${u} ${key} at ${ms.toFixed(3)} ms`);
+        lit += dmx[f.address - 1 + ch[name]] > 0 ? 1 : 0;
+      }
+    });
+  }
+  assert.ok(lit > 0, 'negative control: the glow lights the rig');
+});

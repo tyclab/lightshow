@@ -202,3 +202,13 @@ test('the stored setting leaves out the whole rig and an unused pick, so a build
   assert.deepEqual(state.background, { ...base, fixtures: 'selected', selected: [2, 1] });
   applyPatch({ background: DEFAULT_BACKGROUND });
 });
+
+test('a voice takes the scope per fixture', () => {
+  const pad = { id: 'pad', spec: validateSpec({ kind: 'ldj.FadeCycle', palette: ['#FF0000'] }), targets: null, tier: 'voice', launchSeq: 1,
+    startedAtMs: 0, untilMs: null, anchorBeat: 0, seed: [1, 2, 3, 4] };
+  const whole = engine({ background: fixed }).draw(250, { voices: [pad] }), untouched = engine().draw(250, { voices: [pad] });
+  const gaps = fixtures.filter((f) => dark(part(untouched, f.id)) && lit(part(whole, f.id))).map((f) => f.id);
+  assert.ok(gaps.length >= 2, `negative control: Fixed fills gaps the voice leaves black (${gaps})`);
+  const scoped = engine({ background: { ...fixed, fixtures: 'selected', selected: [gaps[0]] } }).draw(250, { voices: [pad] });
+  for (const f of fixtures) assert.deepEqual(part(scoped, f.id), part(f.id === gaps[0] ? whole : untouched, f.id), `fixture ${f.id}`);
+});

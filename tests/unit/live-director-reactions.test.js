@@ -1,6 +1,6 @@
-// What the live director does for every input that reaches it: each event type the live input sends, over what can
-// be heard, on the rigs it can be given. Each reaction is held exactly, so a change that means to alter none of them
-// (a cut of code no input reaches) proves it here, and one that alters the show names what it altered.
+// What the live director does over one sequence of thirty steps: each event type the live input sends, on the rigs
+// it can be given, with every Auto show switch on, at 128 and 174 BPM. A digest holds those reactions, so a cut of
+// code no input reaches proves here that it altered none of them. It does not say which reaction a change altered.
 //
 // The music goes in as the live input's readings and events, and the reactions are read off the patches the director
 // applies. Only the burst pick is also held on its own, because the director plays a glow where that pick is the dark.
@@ -51,7 +51,8 @@ function director(music, { patterns, usable, pixels = false }) {
   };
   const hear = (seconds, { sub, bass, mid, high, air, energy }, locked, bpm = music.bpm) => {
     run(seconds * 1000);
-    d.onReading({ bpm, locked, energy, bands: { sub, bass, mid, high, air } });
+    // As the live input sends it: at its 22.05 kHz the 12-20 kHz band is null and the top band is `presence`.
+    d.onReading({ bpm, locked, energy, bands: { sub, bass, mid, high, presence: air, air: null } });
   };
   hear(1, FULL, false, 0);
   hear(1, music, false);
@@ -114,7 +115,7 @@ const lookOf = (steps, name) => patched(steps, name).find((p) => 'pattern' in p)
 const burstOf = (steps, name) => patched(steps, name).find((p) => p.energyOverride)?.energyOverride ?? null;
 const looksOf = (steps, names) => [...new Set(names.map((name) => lookOf(steps, name)).filter(Boolean))];
 
-test('every reaction over everything that can be heard is the one held here', () => {
+test('the reactions over the held sequence are the ones recorded here', () => {
   const hash = createHash('sha256');
   const reached = { drop: new Set(), spike: new Set(), build: new Set(), silence: new Set(), unread: new Set() };
   for (const [name, rig] of Object.entries(RIGS)) for (const pixels of [false, true]) for (const music of musics()) {

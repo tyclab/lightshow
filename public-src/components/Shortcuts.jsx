@@ -4,10 +4,10 @@ import { FORMER_KEYS, PANELS, VIEWS } from '../views.js';
 
 const viewOf = (id) => VIEWS.find((view) => view.id === id);
 const panelOf = ({ id, sub }) => PANELS[id].find((panel) => panel.id === sub);
-// Every digit in the order of the keyboard's row, 0 last: a view, or the place a former view's digit opens (a panel, or a view).
+// Every digit in the order of the keyboard's row, 0 last: a view, or the panel of one that a former view became.
 const DIGITS = [...VIEWS.map((view) => ({ view: view.id, keys: [view.key], what: `${view.label} view` })),
   ...FORMER_KEYS.map((former) => ({ view: former.id, panel: former.sub, keys: [former.key],
-    what: `${viewOf(former.id).label} view${former.sub ? `, ${panelOf(former).label}` : ''}` }))]
+    what: `${viewOf(former.id).label} view, ${panelOf(former).label}` }))]
   .sort((a, b) => ((Number(a.keys[0]) + 9) % 10) - ((Number(b.keys[0]) + 9) % 10));
 
 export const SHORTCUTS = [
