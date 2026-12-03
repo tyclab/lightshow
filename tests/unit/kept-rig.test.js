@@ -35,6 +35,26 @@ test('a patch changed while the view was away is built again', () => {
   assert.notEqual(lit.placed, moved.placed);
 });
 
+test('the room comes back as the stage draws it: the rooms the rig stands in, the same object while they are the same', () => {
+  const home = { ...room,
+    rooms: [{ id: 'left', label: 'Left', polygon: [[-2, -2], [-0.1, -2], [-0.1, 2], [-2, 2]] }, { id: 'right', label: 'Right', polygon: [[0.1, -2], [2, -2], [2, 2], [0.1, 2]] }],
+    objects: [{ id: 'chair', kind: 'box', role: 'furniture', position: { x: 1, y: 0.5, z: 0 }, size: { x: 0.5, y: 1, z: 0.5 } }],
+    bindings: [{ id: 'strip', fixtureId: 11, unit: 0, position: { x: -1, y: 1, z: 0 }, confidence: 'estimated' }] };
+  // The bar is bound in the left room; the par stands on the plot between the two, in neither.
+  const first = keptRig([par, bar(11)], profiles, home);
+  assert.deepEqual([first.drawn.rooms.map((area) => area.id), first.drawn.objects], [['left'], []]);
+  assert.equal(first.placed.pools[0].pool.clip.room, home.rooms[0].polygon, 'the placement is built in the room as drawn');
+  // The par moves within the left room: another rig, the same rooms, so the scene keeps the room it built.
+  const within = keptRig([{ ...par, position: { x: 40, y: 80 } }, bar(11)], profiles, home);
+  assert.notEqual(within.rig, first.rig);
+  assert.equal(within.drawn, first.drawn);
+  // Into the right room: now the rig stands in both.
+  const across = keptRig([{ ...par, position: { x: 80, y: 50 } }, bar(11)], profiles, home);
+  assert.deepEqual([across.drawn.rooms.map((area) => area.id), across.drawn.objects.map((object) => object.id)], [['left', 'right'], ['chair']]);
+  assert.equal(keptRig([par, bar(10)], profiles, room).drawn, room, 'a model without rooms is drawn as it is stored');
+  assert.equal(keptRig([par, bar(10)], profiles, null).drawn, null, 'the generic venue has no room');
+});
+
 test('a bar replaced by another of the same profile resolves the room against the new one', () => {
   keptRig([par, bar(10)], profiles, room);
   const { rig } = keptRig([par, bar(11)], profiles, room);

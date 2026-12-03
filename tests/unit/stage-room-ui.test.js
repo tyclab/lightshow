@@ -221,6 +221,16 @@ test('unplaced fixtures expose a placement action', () => {
   assert.equal((markup.match(/>Place<\/button>/g) || []).length, 2);
 });
 
+test('the room panel says where the rig stands when the stage leaves rooms out, and nothing when it draws them all', () => {
+  const area = (id, label, x) => ({ id, label, polygon: [[x, -2], [x + 1.8, -2], [x + 1.8, 2], [x, 2]] });
+  const home = { ...model, rooms: [area('a', 'Main room', -3), area('b', 'Next room', -1), area('c', 'Far room', 1)] };
+  const panel = (drawn) => ui.render(ui.h(ui.StageRoomPanel, { snapshot: { room: home, revision: 'current' }, drawn, fixtures, rig,
+    coverage: roomRig(fixtures, rig, drawn), onChange() {} }));
+  assert.match(panel({ ...home, rooms: [home.rooms[0]] }), /The stage draws where the rig stands: Main room\. 2 rooms without a light are not drawn\./);
+  assert.match(panel({ ...home, rooms: home.rooms.slice(0, 2) }), /The stage draws where the rig stands: Main room, Next room\. 1 room without a light is not drawn\./);
+  assert.doesNotMatch(panel(home), /The stage draws/);
+});
+
 test('haze has a beam to show in only where a lamp is drawn as a par', () => {
   const par = { ...fixtures[0], position: { x: 50, y: 50, height: 100 }, group: 'front' };
   assert.equal(hasBeams(placeRig([par], profiles, buildRig([par], () => profiles.lamp))), true);

@@ -6,7 +6,7 @@ import { rigLights, stageMode } from '../utils.js';
 import { pictureUnmetSig } from '../picture-source.js';
 import { useDmxFeed } from '../use-dmx.js';
 import { useUnitSpace } from '../unit-space.js';
-import { hasBeams, lightRGB, STAGE_W, STAGE_D, TRUSS_H } from '../stage3d/world.js';
+import { hasBeams, lightRGB, CUTAWAY_H, STAGE_W, STAGE_D, TRUSS_H } from '../stage3d/world.js';
 import { Audition } from './Audition.jsx';
 import { StagePreview } from './StagePreview.jsx';
 import { PreviewPaused, StageTag } from './PreviewPaused.jsx';
@@ -83,8 +83,12 @@ export function StageView({ compact = false, draft = null } = {}) {
   useEffect(() => { void loadSupply(!compact); }, [compact]);
   const { models, gaps } = supplySig.value;
 
-  const { rig, placed } = keptRig(fixtures, profiles, room);
+  // `room` is the model as stored; `drawn` what the stage draws of it, the rooms the rig stands in (kept-rig.js).
+  const { rig, placed, drawn } = keptRig(fixtures, profiles, room);
+  // Cutaway is offered where it changes the picture: the stage draws a wall higher than it leaves one standing.
+  const cuttable = !!drawn && drawn.objects.some((object) => object.role === 'wall' && object.size.y > CUTAWAY_H);
   const supply = supplyOf(rig, models);
+  // The effects sample the stored room, as the engine does, whatever the stage draws of it.
   const space = useUnitSpace(rig, [rig], room);
   const auditionSample = useAuditionSampler(space, auditioning && format === '3d');
   const demoSample = useDemoLookSampler(space, drafting && format === '3d', drafting ? draft : null);
@@ -149,7 +153,7 @@ export function StageView({ compact = false, draft = null } = {}) {
     if (status === 'ready') scene.current.setRig(placed, rig.units.length);
   }, [status, placed]);
 
-  useEffect(() => { if (status === 'ready') scene.current.setRoom(room); }, [status, room]);
+  useEffect(() => { if (status === 'ready') scene.current.setRoom(drawn); }, [status, drawn]);
   // The room picture on the screens while a sender paints: its own topic, held only while the
   // scene is up, and its own signal subscription, so 24 pictures a second wake the scene and not the view.
   useEffect(() => {
@@ -290,7 +294,7 @@ export function StageView({ compact = false, draft = null } = {}) {
 
   return (
     <div class={`stage3d-view${compact ? ' compact' : ''}`}>
-      {!compact && <StageRoomPanel snapshot={roomState} coverage={room ? placed : null} fixtures={fixtures} rig={rig} onChange={setRoomState} />}
+      {!compact && <StageRoomPanel snapshot={roomState} drawn={drawn} coverage={room ? placed : null} fixtures={fixtures} rig={rig} onChange={setRoomState} />}
       {!compact && <Audition />}
       <div class="stage3d-tools" role="toolbar" aria-label="Stage view">
         <StageTag class={tagClass} tag={tag} />
@@ -306,7 +310,7 @@ export function StageView({ compact = false, draft = null } = {}) {
               onClick={() => setView(v.id)}>{v.label}</button>
           ))}
         </div>
-        {room && <button type="button" class={`btn sm ${cutaway ? 'active' : ''}`} aria-pressed={cutaway} onClick={() => setCutaway(!cutaway)}>Cutaway walls</button>}
+        {cuttable && <button type="button" class={`btn sm ${cutaway ? 'active' : ''}`} aria-pressed={cutaway} onClick={() => setCutaway(!cutaway)}>Cutaway walls</button>}
         {hasBeams(placed) && <label class="stage3d-haze">
           <span>Haze</span>
           <input type="range" min="0" max="100" value={haze} aria-valuetext={`${haze} percent`}
