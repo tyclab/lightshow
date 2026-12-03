@@ -1,5 +1,5 @@
 // The Background card's Fixed colour is the base layer under everything the show plays: every effect
-// family, pattern pads, voices, sequence clips, classic patterns and the visualizer's room picture show
+// family, voices, classic patterns and the visualizer's room picture show
 // it wherever they leave a lamp dark or dim. An effect set to Keep dark and the explicit dark cues
 // (strobe rests, Kill, a black foreground at full opacity, blackouts) stay dark. Follow and Off are unchanged.
 import test from 'node:test';

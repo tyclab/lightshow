@@ -38,7 +38,7 @@ test('each digit of a view or of a former view\'s panel opens its place, and 6 o
   }
   assert.equal(viewShortcut({ key: '6' }), null);
   for (const { id, sub } of FORMER_KEYS) {
-    if (sub) assert.ok(PANELS[id].some((panel) => panel.id === sub), `${id} has no panel ${sub}`);
+    assert.ok(PANELS[id].some((panel) => panel.id === sub), `${id} has no panel ${sub}`);
   }
 });
 

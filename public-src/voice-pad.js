@@ -13,7 +13,7 @@ export function rapidPad(entry, patterns = [], effects = []) {
   const content = entry.content;
   if (!content) return false;
   if (content.kind === 'strobe') return true;
-  const rows = content.kind === 'preset' ? [...(effects || []), ...(patterns || [])] : content.kind === 'pattern' ? patterns || [] : [];
+  const rows = [...(effects || []), ...(patterns || [])];
   return !!rows.find((r) => r.id === content.id)?.rapidFlash;
 }
 

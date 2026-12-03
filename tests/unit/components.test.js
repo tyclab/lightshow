@@ -98,7 +98,7 @@ const LAYOUT = [
   pad(0, 5, 'Glow', { kind: 'preset', id: 'energy.glow' }, 'once'),
   pad(0, 6, 'Domino', { kind: 'preset', id: 'hd.neonDomino' }, 'loop', { targets: [2] }),
   pad(0, 7, '', null),
-  ...Array.from({ length: 8 }, (_, i) => pad(1, i, `Look ${i + 1}`, { kind: 'pattern', id: 'groove' }, 'loop')),
+  ...Array.from({ length: 8 }, (_, i) => pad(1, i, `Look ${i + 1}`, { kind: 'preset', id: 'groove' }, 'loop')),
 ];
 const STROBE = {
   active: null, mode: null,

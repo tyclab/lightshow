@@ -249,9 +249,9 @@ test('pad acknowledgement follows rapid metadata', () => {
   assert.strictEqual(rapid({ kind: 'preset', id: 'energy.glow' }), false);
   assert.strictEqual(rapid({ kind: 'preset', id: 'u1' }), true);
   assert.strictEqual(rapid({ kind: 'preset', id: 'u2' }), false);
-  assert.strictEqual(rapid({ kind: 'pattern', id: 'upFlash' }), true);
-  assert.strictEqual(rapid({ kind: 'pattern', id: 'upCalm' }), false);
-  assert.strictEqual(rapid({ kind: 'pattern', id: 'unknown' }), false);
+  assert.strictEqual(rapid({ kind: 'preset', id: 'upFlash' }), true);
+  assert.strictEqual(rapid({ kind: 'preset', id: 'upCalm' }), false);
+  assert.strictEqual(rapid({ kind: 'preset', id: 'unknown' }), false);
   assert.strictEqual(ui.rapidPad({ content: null }, CATALOGUE_ROWS, mine), false);
 });
 
@@ -259,7 +259,7 @@ test('rapid pad controls gate presses until acknowledgement', () => {
   const layout = [
     pad(0, 'White', { kind: 'preset', id: 'energy.whiteStrobe' }),
     pad(1, 'Glow', { kind: 'preset', id: 'energy.glow' }),
-    pad(2, 'Flash', { kind: 'pattern', id: 'upFlash' }, 'once'),
+    pad(2, 'Flash', { kind: 'preset', id: 'upFlash' }, 'once'),
     pad(3, 'Strobe', { kind: 'strobe', id: 'strobe' }),
   ];
   given({ safety: { photosensitivityAcknowledged: false }, pads: { layout, lit: [] }, patterns: CATALOGUE_ROWS, effects: [] });
