@@ -1,15 +1,14 @@
 # TycStation Lightshow
 
 Lighting controller for Art-Net, sACN, WLED/DDP, OpenRGB and Philips Hue
-Entertainment. Control it from the browser, MIDI or REST.
-Effects play without Python; the live input,
-which the auto show and reactive effects follow, runs a Python with the packages
-in `requirements.txt`.
+Entertainment. Control it from the browser, MIDI or REST. Effects play without
+Python; the live input, which the auto show and reactive effects follow, runs a
+Python with the packages in `requirements.txt`.
 
 [TycStation Lightshow](https://github.com/tyclab/lightshow) builds on
 [LightD31’s ArtNet Lightshow](https://github.com/LightD31/artnet-lightshow) under
-the [MIT license](LICENSE) and is developed independently. Upstream is no
-longer tracked; an upstream release is not a TycStation Lightshow release.
+the [MIT license](LICENSE) and is developed independently: upstream is not
+tracked, and an upstream release is not a TycStation Lightshow release.
 
 ## Signal flow
 
@@ -46,7 +45,8 @@ npm start
 ```
 
 Open **http://localhost:3000**. `npm start` builds the browser client and starts
-the server under its supervisor. Set the rig up in Rig, Music and Settings.
+the server under its supervisor. Set the rig up under Setup, in Rig, Music and
+Settings.
 
 The server always starts **disarmed**, including after a crash or restart,
 with the programme stopped and Blackout off. Use **Arm** in the header or the versioned
@@ -122,8 +122,7 @@ backoff is 0.5, 1, 2, 5 and 10 seconds; three failures before startup complete
 stop retries. Configuration failures exit 78; requested restarts exit 75.
 
 Every start, supervised or not, restores the saved look from `config/look.json`
-(written when the look changes). Active energy effects and Blackout are not restored, the
-programme comes back stopped, and every start remains disarmed.
+(written when the look changes). A held energy effect is not restored.
 
 For an external service manager that owns restarts, run:
 
@@ -154,7 +153,7 @@ keys; `PUT /api/settings` changes selected fields.
 | `clock` | `tempoMode: 'auto'` or `'manual'` |
 | `audio` | `mode: 'tempo'`, `'off'` or `'reactive'`; `master`, the audio response controls; `ldjTrigger: 0.3` |
 | `safety` | `photosensitivityAcknowledged: false` (ends at each disarm and start), `strobeMaxLatchSec: 60`, `hdFlashIntervalMs: 350`, `flashLimit: false`; see [Safety](#safety) |
-| `strobe` | The manual strobe's palette, rate, clock, background behaviour and brightness |
+| `strobe` | The manual strobe's `palette` and its parameters (`STROBE_DEFAULTS` in `src/shared/effects/strobe.ts`) |
 | `hardware` | `technologies: {}`, `products: {}`: flash-rate and transition limits per output technology and per named product; see [Safety](#safety) |
 | `midi` | `input: ''`, `output: ''`, `clockOutput: ''`, `controlFeedback: true` |
 | `engine` | `thread: 'worker'`; `'main'` is available for diagnosis |
@@ -171,8 +170,8 @@ Other settings apply immediately. The UI lists pending restart keys.
 | `config/cues.json` | Saved looks |
 | `config/midi-map.json` | Custom MIDI map |
 | `config/effects.json`, `palettes.json`, `pads.json` | Effect library, palettes, pad deck |
-| `config/look.json` | Saved look content; playback restarts stopped, Blackout off |
-| `config/stage-room.json` | Optional private Stage geometry and light bindings; mode 0600 |
+| `config/look.json` | The look a start restores |
+| `config/stage-room.json` | Optional private Stage geometry and light bindings; mode 0600; see [Rooms in Stage](docs/stage-room.md) |
 | `logs/` | Structured logs |
 | `.venv/` | Optional Python environment; with `live.pythonPath` blank the live input tries it first |
 
@@ -323,9 +322,9 @@ node cli.js --browser-profile $profile --visualizer-url $url --preview --output 
 node cli.js --browser-profile $profile --visualizer-url $url --curtain --fixture 53 --width 68 --height 42
 ```
 
-Fill in your Music Assistant host and player id; the fixture and grid describe one
-installation's curtain. Supply the intended player URL, fixture and grid for yours. Preview writes a local PPM
-image and never connects to the Lightshow.
+Fill in your Music Assistant host and player id. Fixture 53 at 68 × 42 is the
+helper's default and one installation's curtain: pass your own fixture and grid.
+Preview writes a local PPM image and never connects to the Lightshow.
 
 ### Room picture
 
@@ -610,7 +609,7 @@ and supervisor. Disarmed is informational.
 Logs appear in the terminal, under Settings → Check in the app and in `logs/lightshow.log`.
 Files are JSON lines, rotated at 10 MB with three retained rotations.
 `LOG_LEVEL` changes verbosity; `LOG_FORMAT=pretty|json` controls terminal
-format. `/api/logs` supports sequence, level and limit filters. At info level, the
+format. `/api/logs` filters by `after` (a sequence number), `level` and `limit`. At info level, the
 health monitor writes one `component=performance` JSON record every 30 seconds.
 
 ## Development
@@ -637,7 +636,7 @@ directory, install its locked dependencies with `npm ci`, and set
 `LIGHTSHOW_RENDER_REFERENCE` to that directory. CI prepares it automatically.
 
 For browser timings, open the app with `?performance=1` (for example
-`/?performance=1#stage`); `window.__lightshowPerformance.snapshot()` returns the
+`/?performance=1#rig/room`); `window.__lightshowPerformance.snapshot()` returns the
 capture and `reset()` starts a new one. Without the parameter nothing is recorded or observed.
 
 The live input's Python tests run in a Python with the packages in `requirements.txt`:
