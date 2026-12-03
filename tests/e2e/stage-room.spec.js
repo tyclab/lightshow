@@ -1,6 +1,7 @@
 import { test, expect } from '@playwright/test';
 import fs from 'node:fs/promises';
-import { open, state } from './helpers.js';
+import { control, open, state } from './helpers.js';
+import { stageImage } from './stage-image.js';
 
 const room = {
   version: 1, name: 'Test room', bounds: { width: 6, depth: 4, height: 2.5 },
@@ -223,6 +224,98 @@ test('private triangle mesh imports render distinct geometry and preserve output
   const after = await state(request);
   expect(after.fixtures).toEqual(before.fixtures);
   expect(after.armed).toBe(before.armed);
+});
+
+// A home of two rooms, white-floored, with the wall between them and a white block in the right one.
+const HOME = {
+  version: 1, name: 'Two rooms', bounds: { width: 8, depth: 4, height: 2.5 },
+  rooms: [{ id: 'left', label: 'Left room', color: '#ffffff', polygon: [[-3.9, -1.9], [-0.1, -1.9], [-0.1, 1.9], [-3.9, 1.9]] },
+    { id: 'right', label: 'Right room', color: '#ffffff', polygon: [[0.1, -1.9], [3.9, -1.9], [3.9, 1.9], [0.1, 1.9]] }],
+  objects: [{ id: 'between', kind: 'box', role: 'wall', position: { x: 0, y: 1.25, z: 0 }, size: { x: 0.2, y: 2.5, z: 3.8 } },
+    { id: 'block', kind: 'box', role: 'furniture', color: '#ffffff', position: { x: 2, y: 0.5, z: 0 }, size: { x: 1, y: 1, z: 1 } }],
+};
+const lamp = (id, fixtureId, x) => ({ id, fixtureId, unit: 0, position: { x, y: 2, z: 0 }, confidence: 'estimated' });
+
+test('a home is stored whole and drawn where the rig stands: the panel names the room, and the one without a light is left out', async ({ page, request }) => {
+  const [first, second] = (await state(request)).fixtures;
+  const home = { ...HOME, bindings: [lamp('lamp', first.id, -2)] };
+  await replace(request, home);
+  await showPanel(page);
+  const panel = page.locator('.stage-room-panel');
+  await expect(panel).toContainText('The stage draws where the rig stands: Left room. 1 room without a light is not drawn.');
+  // What an outside tool reads back is what it stored, whatever the page draws of it, and so is the download.
+  expect((await current(request)).room).toEqual(home);
+  const downloading = page.waitForEvent('download');
+  await page.getByRole('button', { name: 'Download room JSON', exact: true }).click();
+  expect(JSON.parse(await fs.readFile(await (await downloading).path(), 'utf8'))).toEqual(home);
+  // A light in the other room: the rig stands in both, and nothing is left out.
+  await replace(request, { ...HOME, name: 'Both rooms', bindings: [lamp('lamp', first.id, -2), lamp('other', second.id, 2)] });
+  await page.getByRole('button', { name: 'Reload room', exact: true }).click();
+  await expect(panel.locator('summary').first()).toHaveText('Room · Both rooms');
+  await expect(panel).not.toContainText('The stage draws where the rig stands');
+});
+
+test('Cutaway walls is offered only where the stage draws a wall it would cut', async ({ page, request }) => {
+  const [first] = (await state(request)).fixtures;
+  const cutaway = page.getByRole('button', { name: 'Cutaway walls', exact: true });
+  const summary = page.locator('.stage-room-panel > summary');
+  const reload = async (model) => {
+    await replace(request, model);
+    await page.getByRole('button', { name: 'Reload room', exact: true }).click();
+    await expect(summary).toHaveText(`Room · ${model.name}`);
+  };
+  await replace(request, { ...room, name: 'No wall', objects: [] });
+  await showPanel(page);
+  // The room is on the stage: its own viewpoint is offered.
+  await expect(page.getByRole('button', { name: 'Eye level', exact: true })).toBeVisible();
+  await expect(cutaway).toHaveCount(0);
+  await reload({ ...room, name: 'High wall' });
+  await expect(cutaway).toBeVisible();
+  await reload({ ...room, name: 'Low wall', objects: [{ ...room.objects[0], position: { ...room.objects[0].position, y: 0.25 }, size: { ...room.objects[0].size, y: 0.5 } }] });
+  await expect(cutaway).toHaveCount(0);
+  // A home whose one wall bounds the room the rig does not stand in: stored, and not drawn.
+  const far = { id: 'far', kind: 'box', role: 'wall', position: { x: -3.95, y: 1.25, z: 0 }, size: { x: 0.1, y: 2.5, z: 3.8 } };
+  await reload({ ...HOME, name: 'Wall next door', objects: [far], bindings: [lamp('lamp', first.id, 2)] });
+  await expect(page.locator('.stage-room-panel')).toContainText('The stage draws where the rig stands: Right room.');
+  await expect(cutaway).toHaveCount(0);
+  await reload({ ...HOME, name: 'Wall here', objects: [far], bindings: [lamp('lamp', first.id, -2)] });
+  await expect(cutaway).toBeVisible();
+});
+
+test('a room the rig does not stand in is not in the picture: a home draws as its lit room alone, and with the other room once a light stands in it', async ({ page, request }) => {
+  const [first, second] = (await state(request)).fixtures;
+  const summary = page.locator('.stage-room-panel > summary');
+  // The room reloaded through its panel, which is closed again: the stage lies where it lay, in the same page.
+  const reload = async (model) => {
+    await replace(request, model);
+    await summary.click();
+    await page.getByRole('button', { name: 'Reload room', exact: true }).click();
+    await expect(summary).toHaveText(`Room · ${model.name}`);
+    await summary.click();
+  };
+  const differs = async () => (await stageImage(page, { against: 'home' })).changed;
+  // Under Blackout every light is drawn off: the picture is the room alone, and still.
+  await control(request, 'blackout');
+  try {
+    await replace(request, { ...HOME, bindings: [lamp('lamp', first.id, -2)] });
+    await open(page, 'stage');
+    test.skip(!(await page.evaluate(() => !!document.createElement('canvas').getContext('webgl2'))), 'This browser has no WebGL 2: the 3D room is not drawn.');
+    await expect(page.getByRole('button', { name: 'Cutaway walls', exact: true })).toBeVisible();
+    // The home's picture once it stands, kept as `home`: two reads in a row the same.
+    await expect.poll(async () => {
+      const { changed } = await stageImage(page, { against: 'home' });
+      await stageImage(page, { remember: 'home' });
+      return changed;
+    }, { message: 'the home\'s picture stands' }).toBe(0);
+    // With a light in the right room the stage draws both: another picture.
+    await reload({ ...HOME, name: 'Both rooms', bindings: [lamp('lamp', first.id, -2), lamp('other', second.id, 2)] });
+    await expect.poll(differs, { message: 'the right room is in the picture' }).toBeGreaterThan(500);
+    // The lit room as a model of its own (its outline, the wall, the lamp) draws as the home did, pixel for pixel.
+    await reload({ ...HOME, name: 'One room', rooms: [HOME.rooms[0]], objects: [HOME.objects[0]], bindings: [lamp('lamp', first.id, -2)] });
+    await expect.poll(differs, { message: 'the home drew its lit room and nothing else' }).toBe(0);
+  } finally {
+    await control(request, 'restore');
+  }
 });
 
 test('room imports accept bounded files above one megabyte and reject files above the request limit', async ({ page, request }) => {

@@ -18,6 +18,23 @@ not a DMX channel or an index in the entire rig. On a panel whose grid has place
 without a cell (a WLED read with its ledmap), `unit` counts the cells there are, in
 row-major order, not the grid's places.
 
+## Which rooms Stage draws
+
+A model may hold a whole home. Stage draws the rooms the rig stands in, by itself; the stored
+model stays whole, and `GET`, `PUT` and the download carry what was stored
+(`src/shared/rig-rooms.ts`).
+
+- A room is drawn when a light stands inside its polygon: a binding of a patched light at its
+  `position` (a strip in every room its `path` runs through), or a fixture on the Rig plot that no
+  binding names, where its plot position falls. A light outside every polygon, such as one hung in
+  the line of a wall, makes no room drawn.
+- An object is drawn when it belongs to a drawn room: at the point where its box, seen from above,
+  comes nearest that room's polygon, no other room is nearer. Furniture belongs to the room it
+  stands in, a wall to each room it bounds, a wall or a door between two rooms to both.
+- The other rooms and their objects are not drawn, stop no light and take none. The cameras fit
+  the box around the drawn polygons, and eye level stands behind the first listener in a drawn room.
+- A model without rooms, or whose rooms hold no light, is drawn whole in its `bounds`.
+
 ## Room format
 
 Version 1 uses metres and radians (`src/shared/room-scene.ts`). The floor is centred on the origin: `x` is

@@ -251,6 +251,20 @@ test('the room box stops a beam at its floor, its ceiling or any of its four wal
   nearVec(world.surfaceHit(from, ray(1, -1, 0), BOX).normal, { x: 0, y: 1, z: 0 }, 'a steep one the floor');
 });
 
+test('the box the stage draws need not lie round the origin, and a side cut from the model stops no light', () => {
+  // Four metres by two around (−2, 1): its right side was cut from a larger model, the other three are the model's own.
+  const cut = { x: -2, z: 1, width: 4, depth: 2, height: 3, open: { x: [false, true], z: [false, false] } };
+  const from = { x: -2, y: 1.5, z: 1 };
+  near(world.surfaceHit(from, ray(-1, 0, 0), cut).length, 2, 'the left wall, where the model ends');
+  near(world.surfaceHit(from, ray(0, 0, 1), cut).length, 1, 'the front wall');
+  near(world.surfaceHit(from, ray(0, 0, -1), cut).length, 1, 'the back wall');
+  assert.equal(world.surfaceHit(from, ray(1, 0, 0), cut), null, 'light leaves through the cut side');
+  const floor = world.surfaceHit(from, ray(1, -0.5, 0), cut);
+  near(floor.length, Math.hypot(3, 1.5), 'and lands on the floor past it');
+  assert.deepEqual([floor.surface.centre, floor.surface.half[0], floor.surface.half[2]], [{ x: -2, y: 0, z: 1 }, 2, 1],
+    'a floor that is drawn, and takes light, inside the box only');
+});
+
 test('a beam that meets nothing within its range has no surface; the generic venue has a floor and a roof only', () => {
   assert.equal(world.surfaceHit({ x: 0, y: 1, z: 0 }, ray(1, 0, 0), { width: 40, depth: 40, height: 3 }), null, 'the wall is out of range');
   assert.equal(world.surfaceHit({ x: 0, y: world.TRUSS_H, z: 0 }, ray(0, 0, 1)), null, 'no walls without a room');

@@ -41,7 +41,8 @@ const plotUnits = ({ lamps, cells }) => lamps.filter((lamp) => lamp.plot).length
 const SURFACES = { floor: 'floor', ceiling: 'ceiling', 'room box': 'The room box\'s walls and ceiling', ground: 'The floor outside every room' };
 const surfaceName = ({ part, id, label }) => (part === 'floor' || part === 'ceiling' ? `${label || id} ${SURFACES[part]}` : SURFACES[part] ?? `${label || id} (${part})`);
 
-export function StageRoomPanel({ snapshot, coverage, fixtures, rig, onChange }) {
+/** `snapshot`: the room as stored, which this panel edits and downloads whole; `drawn`: what the stage draws of it (kept-rig.js). */
+export function StageRoomPanel({ snapshot, drawn = snapshot.room, coverage, fixtures, rig, onChange }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [pending, setPending] = useState(null);
@@ -51,6 +52,7 @@ export function StageRoomPanel({ snapshot, coverage, fixtures, rig, onChange }) 
   const originalDraft = useRef(null);
   const request = useRef(0);
   const { room, revision } = snapshot;
+  const leftOut = room && drawn ? room.rooms.length - drawn.rooms.length : 0;
   const hasChanges = draft && JSON.stringify(draft) !== originalDraft.current;
   const hasDraft = draft !== null;
   useEffect(() => { if (hasDraft) editor.current?.scrollIntoView({ block: 'nearest' }); }, [editingId, hasDraft]);
@@ -140,12 +142,14 @@ export function StageRoomPanel({ snapshot, coverage, fixtures, rig, onChange }) 
   const invalidSource = draft && bindingSources(draft).some((source) => !fixtures.some((fixture) => fixture.id === source.fixtureId) || !(Number(source.weight) > 0));
   return <details class="stage-room-panel">
     <summary>Room · {room?.name || (revision === null ? 'Loading…' : 'Generic venue')}</summary>
-    <p class="setting-help">Room imports change this preview only. Fixture patch positions and physical output stay unchanged.</p>
+    <p class="setting-help">A room changes this preview and where the effects mapped Through room find each light. Fixture patch positions, every other effect and arming stay unchanged.</p>
     {room && <p class="stage-room-status">
       {room.bounds.width.toFixed(2)} × {room.bounds.depth.toFixed(2)} × {room.bounds.height.toFixed(2)} m
       {' · '}{room.source?.name || 'Imported room'}{room.source?.revision ? ` · revision ${room.source.revision}` : ''}
       {room.source?.confidence !== 'measured' ? ' · estimated geometry' : ' · measured geometry'}
     </p>}
+    {leftOut > 0 && <p class="stage-room-status">The stage draws where the rig stands: {drawn.rooms.map((area) => area.label).join(', ')}.
+      {' '}{leftOut} {leftOut === 1 ? 'room' : 'rooms'} without a light {leftOut === 1 ? 'is' : 'are'} not drawn.</p>}
     {coverage && <>
       <p class="stage-room-status">{coverage.lamps.length + coverage.cells.length} light positions
         {plotUnits(coverage) > 0 && ` (${plotUnits(coverage)} at Rig plot positions)`}
@@ -169,7 +173,7 @@ export function StageRoomPanel({ snapshot, coverage, fixtures, rig, onChange }) 
       </details>}
       {coverage.shared.length > 0 && <details class="stage-room-topology">
         <summary>{coverage.shared.length} shared output channels</summary>
-        <p class="setting-help">These positions share output channels, so their colours cannot be controlled independently. Room bindings change only the preview.</p>
+        <p class="setting-help">These positions share output channels, so their colours cannot be controlled independently.</p>
         <ul class="stage-room-unplaced">{coverage.shared.map((output) => <li key={`${output.fixtureId}:${output.unit}`}>
           {fixtures.find((fixture) => fixture.id === output.fixtureId)?.label || output.fixtureId}, cell {output.unit}: {output.bindings.join(' + ')}
         </li>)}</ul>
