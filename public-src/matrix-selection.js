@@ -66,7 +66,6 @@ export function createMatrixSelection(holds, onChange = () => {}) {
 }
 
 export function matrixShouldRelease(before, after) {
-  return before && ((before.armed && !after.armed) || (before.running && !after.running)
-    || (!before.paused && after.paused) || (!before.blackout && after.blackout)
+  return before && ((before.armed && !after.armed) || (before.running && !after.running) || (!before.blackout && after.blackout)
     || (before.connected && !after.connected) || (before.voice && !after.voice));
 }

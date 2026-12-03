@@ -1,6 +1,6 @@
-// What a party frame costs on the main thread: forty placed fixtures, a
-// two-lane sequence playing, two pad loops on top and the strobe latched,
-// all through the engine's own frame path, including the first frame.
+// What a party frame costs on the main thread: forty placed fixtures, the
+// look playing, two pad loops on top and the strobe latched, all through
+// the engine's own frame path, including the first frame.
 //
 // Load is handled as in render-budget.bench.js: the frames are judged on the
 // CPU time the process spent, and the budget is scaled by how much slower a
@@ -14,18 +14,16 @@ import path from 'node:path';
 
 import { control } from '../../src/server/control.ts';
 import { state, voices, strobe } from '../../src/server/state.ts';
-import { renderFrame, renderInput, resizeFixtureBuffers, setSequenceSource } from '../../src/server/engine.ts';
+import { renderFrame, renderInput, resizeFixtureBuffers } from '../../src/server/engine.ts';
 import { conductor } from '../../src/server/conductor.ts';
 import { applyPatch } from '../../src/server/patch.ts';
 import { settings } from '../../src/server/settings.ts';
 import * as universes from '../../src/server/universes.ts';
 import { getProfile, BUILTIN_PROFILE_ID } from '../../src/server/profiles.ts';
-import { Sequencer } from '../../src/server/sequencer.ts';
-import { Pads, PadStore, patternPlayer } from '../../src/server/pads.ts';
+import { Pads, PadStore } from '../../src/server/pads.ts';
 import { builtinPresets } from '../../src/server/voices.ts';
 import { STROBE_VOICE_ID } from '../../src/server/strobe.ts';
 import { STROBE_DEFAULTS } from '../../src/shared/effects/strobe.ts';
-import { presetById } from '../../src/shared/effects/index.ts';
 
 const FIXTURES = 40;
 const FRAMES = 200;
@@ -52,11 +50,6 @@ function calibrate(tries = 5) {
   return best;
 }
 
-const lane = (id) => ({ id, kind: 'shared', name: id, mute: false, solo: false });
-const clip = (id, laneId, preset) => ({
-  id, laneId, startBeat: 0, lengthBeats: 1e6, loopBeats: 1e6, effect: presetById(preset).spec, targets: 'lane', mute: false,
-});
-
 test('party frames on forty placed fixtures meet the calibrated mean CPU budget', () => {
   const before = { fixtures: state.fixtures, artnet: state.artnet.enabled, playing: control.playing, values: settings._values };
   const ownSave = Object.hasOwn(settings, 'save') ? settings.save : null;
@@ -82,23 +75,10 @@ test('party frames on forty placed fixtures meet the calibrated mean CPU budget'
     resizeFixtureBuffers();
     applyPatch({ running: true, pattern: 'wave', masterDimmer: 255, masterBlackout: false, colorA: 1, colorB: 5 });
 
-    // Wired as integrations.ts wires it: the engine reads the sequencer's frame each render.
-    const sequencer = new Sequencer({ resolve: () => null });
-    sequencer.load({
-      id: 'party', name: 'Party', lanes: [lane('a'), lane('b')],
-      clips: [clip('wave', 'a', 'ldj.GrooveWave'), clip('domino', 'b', 'hd.neonDomino')],
-    });
-    sequencer.play();
-    setSequenceSource((reading) => sequencer.frame(reading));
-
     // Two loop pads from the default layout, on the live voice manager.
     const pads = new Pads({
       voices, store: new PadStore(path.join(os.tmpdir(), 'perf-party-none', 'pads.json')),
-      lookup: () => builtinPresets, pattern: () => null, fixtureIds: () => state.fixtures.map((f) => f.id), beat: () => beat,
-      // No pattern is on the shelf here: the pads under test are preset loops.
-      patternVoice: patternPlayer({
-        voices, pattern: () => null, fixtureIds: () => state.fixtures.map((f) => f.id), resolve: (id) => presetById(id)?.spec ?? null,
-      }),
+      lookup: () => builtinPresets, fixtureIds: () => state.fixtures.map((f) => f.id),
     });
     const padVoices = [pads.toggle(1, 0), pads.toggle(1, 4)];
     assert.ok(padVoices.every(Boolean), 'both pads launched');
@@ -119,12 +99,8 @@ test('party frames on forty placed fixtures meet the calibrated mean CPU budget'
       const used = process.cpuUsage(cpu0);
       cpu += (used.user + used.system) / 1000 / FRAMES / 5;
     }
-    // The first measured render adopts the sequence; no unmeasured frames prepare it.
-    const input = renderInput();
-    const playing = input.voices.map((v) => v.id);
+    const playing = renderInput().voices.map((v) => v.id);
     for (const id of [STROBE_VOICE_ID, ...padVoices.map((v) => v.id)]) assert.ok(playing.includes(id), `voice ${id} plays`);
-    assert.ok(input.sequenceTransport, 'the sequence plays');
-    assert.equal(input.sequenceRevision, sequencer.table().revision);
     ms.sort((a, b) => a - b);
     const mean = ms.reduce((a, b) => a + b, 0) / ms.length;
     const p95 = ms[Math.floor(ms.length * 0.95)];
@@ -144,12 +120,11 @@ test('party frames on forty placed fixtures meet the calibrated mean CPU budget'
 
     const slowdown = Math.max(1, calibration / QUIET_CALIBRATION_MS);
     const budget = FRAME_BUDGET_MS * slowdown;
-    console.log(`[perf-party] ${FIXTURES} fixtures, 2 lanes, 2 pads, strobe; calibration ${calibration.toFixed(2)} ms, budget ${budget.toFixed(1)} ms`);
+    console.log(`[perf-party] ${FIXTURES} fixtures, the look, 2 pads, strobe; calibration ${calibration.toFixed(2)} ms, budget ${budget.toFixed(1)} ms`);
     console.log(`[perf-party]   cpu ${cpu.toFixed(3)} ms  wall mean ${mean.toFixed(3)} ms  p95 ${p95.toFixed(3)} ms  min ${ms[0].toFixed(3)}  max ${ms.at(-1).toFixed(3)}`);
     assert.ok(cpu < budget, `a party frame takes ${cpu.toFixed(2)} ms of CPU on average, over ${budget.toFixed(1)} ms (machine ${slowdown.toFixed(1)}× slower than quiet)`);
   } finally {
     voices.stopAll();
-    setSequenceSource(null);
     conductor.setLiveSource(null);
     settings._values = before.values;
     if (ownSave) settings.save = ownSave;

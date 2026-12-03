@@ -27,7 +27,6 @@ import { domainOf } from '../../src/server/protocol.ts';
 import { HUE_COLOR_PROFILE_ID, getProfile } from '../../src/server/profiles.ts';
 import { AREA as FAKE_AREA, fakeBridge } from '../helpers/hue-fakes.js';
 import { buffer } from '../../src/server/log.ts';
-import { Sequencer } from '../../src/server/sequencer.ts';
 import { CueStore } from '../../src/server/cues.ts';
 import { renderInput } from '../../src/server/engine.ts';
 
@@ -242,7 +241,7 @@ function withSettings(fn) {
 const armingLines = (mark) => buffer.since(mark).filter((e) => e.component === 'outputs').map((e) => ({ msg: e.msg, ...e.data }));
 const controlDeps = (applier) => ({
   applier,
-  integrations: { broadcast() {}, sequence: { sequencer: new Sequencer({ resolve: () => null }) } },
+  integrations: { broadcast() {} },
 });
 
 test('startup ignores stored arming and subsequent saves toggle output', (t) => withSettings(() => {

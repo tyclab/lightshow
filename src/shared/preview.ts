@@ -27,7 +27,6 @@ import { EffectStepper } from './effects/stepper.ts';
 import { seedFrom } from './effects/hash.ts';
 import { STROBE_FRAME_MS } from './effects/strobe.ts';
 import { HD_MASTER_DEFAULTS } from './effects/types.ts';
-import { copySequenceRun, newSequenceRun, renderSequenceLayer, transportOf } from './effects/sequence.ts';
 import { parseHex } from './effects/palette.ts';
 import type { AudioFrame } from './effects/audio-frame.ts';
 import type { GridSource } from './beat-clock.ts';
@@ -35,7 +34,6 @@ import type { Layout, Rig } from './rig.ts';
 import type { UnitLight } from './look-math.ts';
 import type { VoiceFrame, VoiceRecord } from './effects/layer.ts';
 import type { EffectInstance } from './effects/stepper.ts';
-import type { SequenceRun, SequenceTable, SequenceTransport } from './effects/sequence.ts';
 import type { EffectSlot, EffectSpec, FrameBase, Seed } from './effects/types.ts';
 import type { ChannelMap, Colour, Expression, ShowDynamics, StageFixture } from '../types/rig.ts';
 
@@ -127,7 +125,6 @@ export interface PreviewOptions {
   /** How Hue lamps take a flash. Absent is 'pulse', as for a renderer input without it. */
   hueStrobe?: 'flash' | 'pulse';
   safety?: Partial<PreviewSafety> | null;
-  sequence?: { table: SequenceTable; transport: SequenceTransport } | null;
   paletteOverride?: readonly string[] | null;
   basePalette?: PaletteBody | null;
   overridePalette?: PaletteBody | null;
@@ -213,8 +210,7 @@ function voiceOf(event: PreviewEvent, beatPos: number): VoiceFrame | null {
     seed = [d.seed[0], d.seed[1], d.seed[2], d.seed[3]];
   } else return null;
   let spec: EffectSpec;
-  // Voices come from the server, which alone builds internal kinds.
-  try { spec = validateSpec(d.effect, { internal: true }); } catch { return null; }
+  try { spec = validateSpec(d.effect); } catch { return null; }
   // Never changed after this: checkpoints share it.
   return Object.freeze({ id: d.id, spec, targets, tier: d.tier, launchSeq: d.launchSeq as number, startedAtMs: event.timeMs,
     untilMs, anchorBeat: beatPos, seed });
@@ -313,8 +309,6 @@ interface Walk {
   shown: UnitLight[];
   /** The last frame's lights. */
   output: Colour[] | null;
-  /** The sequence's laps playing and the last moment it played. */
-  seq: SequenceRun;
 }
 
 /** A checkpoint's own copy: nothing in it is shared with the walk it came from but what is never changed. */
@@ -333,7 +327,6 @@ function copyWalk(w: Walk): Walk {
     compat: w.compat && { ...w.compat },
     fade: w.fade && { ...w.fade },
     shown: [...w.shown],
-    seq: copySequenceRun(w.seq),
   };
 }
 
@@ -343,7 +336,7 @@ interface Checkpoint { walk: Walk; periodic: boolean; used: number }
 const emptyWalk = (k: number, intervalMs: number): Walk => ({
   k, cursor: 0, stepper: new EffectStepper(), outputGuard: new OutputGuard(intervalMs), hardwareClock: new HardwareClock(), expression: { ...EXPRESSION_REST }, phase: 0,
   lastBeat: null, lastNow: null, lastSweep: -Infinity, base: null, voices: new Map(), records: new Map(), strobes: new Set(),
-  compat: null, fadeOf: null, fade: null, shown: [], output: null, seq: newSequenceRun(),
+  compat: null, fadeOf: null, fade: null, shown: [], output: null,
 });
 
 /** A light of the layer, as the renderer keeps one (its setUnitColor). */
@@ -379,7 +372,6 @@ function createPreviewSampler(events: readonly PreviewEvent[] = [], grid: GridSo
   const givenInterval = options.safety?.hdFlashIntervalMs;
   const intervalMs = typeof givenInterval === 'number' && Number.isFinite(givenInterval) && givenInterval >= 0 ? givenInterval : 350;
   const acknowledged = options.safety?.acknowledged === true;
-  const sequence = sequenceOf(options.sequence);
   const paletteOverride = options.overridePalette ? fixedColours(options.overridePalette, []) : overrideOf(options.paletteOverride);
 
   // In time order, ties in the order given, on a copy: an event with no time is ignored.
@@ -622,7 +614,7 @@ function createPreviewSampler(events: readonly PreviewEvent[] = [], grid: GridSo
       if (spec) anyEffect = true;
       effectsKey += `${JSON.stringify(id)}=${key};`;
     }
-    if (!(explicitVoices || strobeBursts || anyEffect || sequence || options.hardware || options.audioSource || flashLimited)) {
+    if (!(explicitVoices || strobeBursts || anyEffect || options.hardware || options.audioSource || flashLimited)) {
       // Nothing steps: answered straight from the timeline, nothing kept.
       if (env) { env = null; forgetHistory(); }
       return { key: '', stepped: false, fixtures, presets, rig, specs, hue: rig.hue, cells: new Map() };
@@ -754,7 +746,7 @@ function createPreviewSampler(events: readonly PreviewEvent[] = [], grid: GridSo
     const baseOwner: (string | undefined)[] = new Array(n);
     let fb: FrameBase | null = null;
     let voiceCells: Cells | null = null;
-    if (spec || voices.length || sequence) {
+    if (spec || voices.length) {
       voiceCells = cellsOf(e, 'voices', () => voiceLayout(rig));
       const ids = voiceCells.ids;
       // Disco's automatic strobe stands down for any manual strobe playing.
@@ -810,20 +802,6 @@ function createPreviewSampler(events: readonly PreviewEvent[] = [], grid: GridSo
       for (let u = 0; u < n; u++) units[u] = unitLight(layer[u].color, layer[u].dim, layer[u].strobe);
     }
 
-    // The sequence's clip on top of each light it covers, over the look, as renderer.ts renderSequence.
-    let clips: (UnitLight | null)[] | null = null;
-    const clipKind: (string | null)[] = new Array<string | null>(n).fill(null);
-    const clipOwner: (string | undefined)[] = new Array(n);
-    if (sequence && fb && voiceCells) {
-      const lights = new Array<UnitLight | null>(n).fill(null);
-      const covered = renderSequenceLayer(rig, voiceCells.layout, { ...fb, fixtureIds: voiceCells.ids, hardware: voiceCells.hardware }, sequence.table, sequence.transport, w.seq, w.stepper,
-        (u, colour, dim, strobe, kind, owner, background) => {
-          const resolved = composeBackground(colour, dim / 255, background, plainOf(u));
-          lights[u] = unitLight(resolved.colour, resolved.level * 255, strobe); clipKind[u] = kind; clipOwner[u] = owner;
-        });
-      if (covered) clips = lights;
-    }
-
     // The voice on top of each light, or null where the base shows.
     let voiceTop: (EffectSlot | null)[] | null = null;
     if (voices.length && fb && voiceCells) {
@@ -847,9 +825,6 @@ function createPreviewSampler(events: readonly PreviewEvent[] = [], grid: GridSo
       // The base as it goes out, partway through any fade: what the next fade starts from.
       const layer = w.fade && w.fade.from[u] ? blendFixture(w.fade.from[u], units[u], fadeT) : units[u];
       shown[u] = layer;
-      // A clip stands in for the look on its fixture; a fade of the look goes on under it.
-      const clip = clips ? clips[u] : null;
-      const below = clip ?? layer;
       const voice = voiceTop ? voiceTop[u] : null;
       if (voice) {
         // A voice stands where the energy burst always stood, at its own level.
@@ -857,20 +832,20 @@ function createPreviewSampler(events: readonly PreviewEvent[] = [], grid: GridSo
         cols[u] = resolved.colour;
         dims[u] = 255 * resolved.level;
       } else {
-        cols[u] = below;
+        cols[u] = layer;
         // Glow rides the level on its own curve (renderer.ts lightOf): not multiplied again.
-        const rides = ridesLevel(clip ? clipKind[u] : baseKind[u]);
-        dims[u] = target?.level === 0 ? 0 : below.dim * (rides ? 1 : w.expression.level);
+        const rides = ridesLevel(baseKind[u]);
+        dims[u] = target?.level === 0 ? 0 : layer.dim * (rides ? 1 : w.expression.level);
       }
-      flashes[u] = voice ? voice.strobe ?? 0 : clip ? clip.strobe : s.pattern === 'strobe' ? Number(s.strobeSpeed) || 0 : below.strobe;
-      tops[u] = voice ? voice.kind ?? null : clip ? clipKind[u] : baseKind[u];
+      flashes[u] = voice ? voice.strobe ?? 0 : s.pattern === 'strobe' ? Number(s.strobeSpeed) || 0 : layer.strobe;
+      tops[u] = voice ? voice.kind ?? null : baseKind[u];
     }
     w.shown = shown;
     const programs = new Array<boolean>(n).fill(false);
     for (let u = 0; u < n; u++) {
       const fixture = rig.units[u].fixture;
       const fn = String(s.strobeFunction ?? 'standard');
-      if (voiceTop?.[u] || clips?.[u] || !drawnByTheShow(fn) || !(flashes[u] > 0)) continue;
+      if (voiceTop?.[u] || !drawnByTheShow(fn) || !(flashes[u] > 0)) continue;
       programs[u] = true;
       const caps = e.hardware?.[fixture] ?? hardwareOf(fixtures[fixture], options.profiles?.[fixtures[fixture]?.profileId ?? ''], options.hardware);
       const maxHz = Math.min(caps.maxFlashHz, s.flashLimit ? 3 : Infinity);
@@ -878,9 +853,9 @@ function createPreviewSampler(events: readonly PreviewEvent[] = [], grid: GridSo
     }
     if (e.hardware) for (let u = 0; u < n; u++) {
       const { fixture: i, cell } = rig.units[u];
-      const voice = voiceTop?.[u], clip = clips?.[u];
-      const owner = voice?.owner ?? (clip ? clipOwner[u] ?? 'sequence:black' : spec ? baseOwner[u] ?? 'base:excluded' : `legacy:${s.pattern}`);
-      const cut = tops[u] === 'energy.kill' || !voice && (target?.level === 0 || !!clip && sequence?.transport.stop?.mode === 'black');
+      const voice = voiceTop?.[u];
+      const owner = voice?.owner ?? (spec ? baseOwner[u] ?? 'base:excluded' : `legacy:${s.pattern}`);
+      const cut = tops[u] === 'energy.kill' || !voice && target?.level === 0;
       const guardedLight = w.outputGuard.light(`${fixtures[i]?.id ?? i}:${cell}`, cols[u], dims[u], t, e.hardware[i], owner, cut);
       cols[u] = guardedLight.colour; dims[u] = guardedLight.dim;
       if (e.hardware[i].technology !== 'hue' && !programs[u]) {
@@ -913,9 +888,9 @@ function createPreviewSampler(events: readonly PreviewEvent[] = [], grid: GridSo
       const { fixture: i, cell } = rig.units[u], fixture = fixtures[i], caps = e.hardware[i];
       const profile = options.profiles?.[fixture?.profileId ?? ''];
       if (caps.technology !== 'hue' || !profile) continue;
-      const voice = voiceTop?.[u], clip = clips?.[u];
-      const owner = voice?.owner ?? (clip ? clipOwner[u] ?? 'sequence:black' : spec ? baseOwner[u] ?? 'base:excluded' : `legacy:${s.pattern}`);
-      const cut = tops[u] === 'energy.kill' || !voice && (target?.level === 0 || !!clip && sequence?.transport.stop?.mode === 'black');
+      const voice = voiceTop?.[u];
+      const owner = voice?.owner ?? (spec ? baseOwner[u] ?? 'base:excluded' : `legacy:${s.pattern}`);
+      const cut = tops[u] === 'energy.kill' || !voice && target?.level === 0;
       const map = rig.cellMaps[i]?.[cell] ?? profile.channelMap;
       if (!programs[u]) {
         const planned = hardwareStrobe(flashes[u], caps, t, s.flashLimit ? 3 : undefined);
@@ -1018,17 +993,6 @@ function createPreviewSampler(events: readonly PreviewEvent[] = [], grid: GridSo
     if (!e.stepped) return sampleLegacy(positionMs, e);
     return sampleStepped(positionMs, e);
   };
-}
-
-// What a clip whose effect does not validate plays: no kind, so where it wins it is black, as an unknown kind is on the rig.
-const NO_EFFECT: EffectSpec = Object.freeze({ kind: '', params: {} });
-
-function sequenceOf(given: PreviewOptions['sequence']): { table: SequenceTable; transport: SequenceTransport } | null {
-  const table = given?.table;
-  const transport = given?.transport;
-  if (!table || !Array.isArray(table.lanes) || !Array.isArray(table.clips) || !transport || !Number.isFinite(transport.startBeat)) return null;
-  const clips = table.clips.map((c) => (c && typeof c === 'object' ? { ...c, spec: checkedSpec(c.spec).spec ?? NO_EFFECT } : c));
-  return { table: { ...table, clips }, transport: transportOf(transport) };
 }
 
 /** Every light dark, before the timeline begins. */

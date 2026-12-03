@@ -40,22 +40,20 @@ function holdHashChanges() {
 }
 
 // A view switch writes its hash at once; nothing may write it again after a navigation the page did not cause.
-// Sequence has no tabs of its own, Rig has (/#rig/plan).
-for (const [name, id] of [['Sequence', 'sequence'], ['Rig', 'rig']]) {
-  test(`a hash navigation right after ${name} opens from the menu is not undone`, async ({ page }) => {
-    await page.addInitScript(holdHashChanges);
-    await open(page, 'show');
-    await page.getByRole('navigation', { name: 'Views' }).getByRole('button', { name: /^Setup/ }).click();
-    const entry = page.getByRole('menu', { name: 'Setup' }).getByRole('menuitem', { name, exact: true });
-    await entry.evaluate((item) => { window.holdHashChanges(); item.click(); window.location.hash = '#show'; });
-    await expect(page.locator(`#panel-${id}`)).toBeVisible();
-    // The switch's effects run after the next frame, or 35 ms: both pass before the navigation is reported.
-    await page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => setTimeout(resolve, 100)))));
-    await page.evaluate(() => window.releaseHashChanges());
-    await expect(page.locator('#panel-show'), 'the navigation to #show').toBeVisible();
-    await expect(page).toHaveURL(/#show$/);
-  });
-}
+// Rig has tabs of its own (/#rig/plan), as every view behind Setup has.
+test('a hash navigation right after Rig opens from the menu is not undone', async ({ page }) => {
+  await page.addInitScript(holdHashChanges);
+  await open(page, 'show');
+  await page.getByRole('navigation', { name: 'Views' }).getByRole('button', { name: /^Setup/ }).click();
+  const entry = page.getByRole('menu', { name: 'Setup' }).getByRole('menuitem', { name: 'Rig', exact: true });
+  await entry.evaluate((item) => { window.holdHashChanges(); item.click(); window.location.hash = '#show'; });
+  await expect(page.locator('#panel-rig')).toBeVisible();
+  // The switch's effects run after the next frame, or 35 ms: both pass before the navigation is reported.
+  await page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => setTimeout(resolve, 100)))));
+  await page.evaluate(() => window.releaseHashChanges());
+  await expect(page.locator('#panel-show'), 'the navigation to #show').toBeVisible();
+  await expect(page).toHaveURL(/#show$/);
+});
 
 // Review R03 (Show v3 fixes, G6): the same rule inside one view. The page's own sub-tab change comes first, an
 // outside navigation to a third panel of that view second, before the sub-tab's effects run; the navigation wins.
@@ -109,7 +107,7 @@ test('the Show room offers the 2D plot beside the 3D room', async ({ page }) => 
 });
 
 test('the picture source and global controls are the header\'s alone, once on every view', async ({ page }) => {
-  for (const view of ['effects', 'perform', 'stage', 'auto', 'sequence', 'rig', 'sources', 'settings', 'preflight']) {
+  for (const view of ['effects', 'perform', 'stage', 'auto', 'rig', 'sources', 'settings', 'preflight']) {
     await open(page, view);
     await expect(page.locator('.show-strip')).toHaveCount(0);
     const header = page.locator('.app-header');
@@ -132,7 +130,7 @@ test('Show\'s room starts in the top half of a tablet, under a header that never
   expect(await page.locator('.global-controls').evaluate((e) => e.scrollWidth - e.clientWidth)).toBeLessThanOrEqual(0);
 });
 
-// G7 (Show v3 fixes): Setup holds five entries in three groups. The former Stage, Auto Show and Preflight views are
+// G7 (Show v3 fixes): Setup holds four entries in three groups. The former Stage, Auto Show and Preflight views are
 // panels (Rig's Room, Music's Auto show, Settings' Check), Sources is named Music, and every address and digit that
 // opened a view opens its place.
 
@@ -150,7 +148,6 @@ const PLACES = [
   ['stage', 'rig/room', 'rig', 'Room', ROOM],
   ['auto', 'sources/auto', 'sources', 'Auto show', AUTO], ['auto/show', 'sources/auto', 'sources', 'Auto show', AUTO],
   ['auto/timeline', 'sources/auto', 'sources', 'Auto show', AUTO], ['timeline', 'sources/auto', 'sources', 'Auto show', AUTO],
-  ['sequence', 'sequence', 'sequence', null, null],
   ['rig/plan', 'rig/plan', 'rig', 'Plan & patch', '.rig-plan'], ['rig/room', 'rig/room', 'rig', 'Room', ROOM],
   ['rig/profiles', 'rig/profiles', 'rig', 'Profiles', null], ['rig/outputs', 'rig/outputs', 'rig', 'Outputs', '#hardware-title'],
   ['sources/live', 'sources/live', 'sources', 'Live input', null], ['sources/auto', 'sources/auto', 'sources', 'Auto show', AUTO],
@@ -169,7 +166,7 @@ async function expectPlace(page, [hash, address, view, panel, part], how) {
 
 const goHash = (page, hash) => page.evaluate((h) => { window.location.hash = `#${h}`; }, hash);
 
-test('G7: the strip has Show and Perform, and the Setup menu five entries in three groups', async ({ page }) => {
+test('G7: the strip has Show and Perform, and the Setup menu four entries in three groups', async ({ page }) => {
   await open(page, 'show');
   const nav = page.getByRole('navigation', { name: 'Views' });
   const tabs = nav.getByRole('tab');
@@ -181,9 +178,9 @@ test('G7: the strip has Show and Perform, and the Setup menu five entries in thr
   await expect(setup).toHaveAttribute('aria-expanded', 'false');
   await setup.click();
   const menu = page.getByRole('menu', { name: 'Setup' });
-  await expect(menu.getByRole('menuitem')).toHaveCount(5);
+  await expect(menu.getByRole('menuitem')).toHaveCount(4);
   await expect(menu.getByRole('group')).toHaveCount(3);
-  const groups = [['Rig', ['Rig']], ['Content', ['Effect settings', 'Sequence']], ['System', ['Music', 'Settings']]];
+  const groups = [['Rig', ['Rig']], ['Content', ['Effect settings']], ['System', ['Music', 'Settings']]];
   for (const [i, [group, names]] of groups.entries()) {
     const entries = menu.getByRole('group', { name: group, exact: true }).getByRole('menuitem');
     await expect(menu.getByRole('group').nth(i), 'the groups in their order').toHaveAccessibleName(group);
@@ -191,7 +188,7 @@ test('G7: the strip has Show and Perform, and the Setup menu five entries in thr
     for (const [at, name] of names.entries()) await expect(entries.nth(at), group).toHaveAccessibleName(name);
   }
   await page.keyboard.press('Escape');
-  for (const [name, id, key] of [['Rig', 'rig', '7'], ['Effect settings', 'effects', '2'], ['Sequence', 'sequence', '6'], ['Music', 'sources', '8'], ['Settings', 'settings', '9']]) {
+  for (const [name, id, key] of [['Rig', 'rig', '7'], ['Effect settings', 'effects', '2'], ['Music', 'sources', '8'], ['Settings', 'settings', '9']]) {
     await open(page, 'show');
     await openFromSetup(page, name);
     await expect(page.locator(`#panel-${id}`), `${name} from the menu`).toBeVisible();
@@ -237,8 +234,8 @@ test('G7: every old hash, sub-hash and alias opens its place from an open page, 
   await open(page, 'show');
   for (const place of PLACES) {
     const [hash, , view] = place;
-    await goHash(page, view === 'show' ? 'sequence' : 'show');
-    await expect(page.locator(`#panel-${view === 'show' ? 'sequence' : 'show'}`)).toBeVisible();
+    await goHash(page, view === 'show' ? 'effects' : 'show');
+    await expect(page.locator(`#panel-${view === 'show' ? 'effects' : 'show'}`)).toBeVisible();
     await goHash(page, hash);
     await expectPlace(page, place, 'from another view');
     if (!sibling[view] || sibling[view] === place[1]) continue;
@@ -411,8 +408,8 @@ test('G7: the Setup menu keeps its keys: arrows across the groups, Home and End,
   await expect(item('Settings'), 'ArrowUp opens on the last entry').toBeFocused();
   await page.keyboard.press('Escape');
   await page.keyboard.press('Enter');
-  // Down through all five, across the three groups, and round again.
-  for (const name of ['Effect settings', 'Sequence', 'Music', 'Settings', 'Rig']) {
+  // Down through all four, across the three groups, and round again.
+  for (const name of ['Effect settings', 'Music', 'Settings', 'Rig']) {
     await page.keyboard.press('ArrowDown');
     await expect(item(name), 'ArrowDown').toBeFocused();
   }

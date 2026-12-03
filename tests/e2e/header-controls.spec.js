@@ -3,7 +3,6 @@ import { armFromHeader, control, open, playButton, reset, state, until } from '.
 
 test.beforeEach(async ({ request }) => {
   await control(request, 'stop');
-  await request.delete('/api/sequence');
   await control(request, 'disarm');
   await reset(request);
 });

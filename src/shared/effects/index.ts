@@ -13,7 +13,6 @@ import './ldj-visualizer.ts';
 import './energy.ts';
 import './strobe.ts';
 import './macro.ts';
-import './bundle.ts';
 import './v2/sweep.ts';
 import './v2/shell.ts';
 import './v2/orbit.ts';

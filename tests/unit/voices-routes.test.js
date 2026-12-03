@@ -22,7 +22,6 @@ import { attachSockets } from '../../src/server/sockets.ts';
 import { createApplier } from '../../src/server/apply.ts';
 import { EffectLibrary } from '../../src/server/effect-library.ts';
 import { PaletteStore } from '../../src/server/palette-store.ts';
-import { SequenceStore } from '../../src/server/sequence-store.ts';
 import { PadStore } from '../../src/server/pads.ts';
 import { startEngine, stopEngine, renderInput, renderFrame, engineStatus } from '../../src/server/engine.ts';
 import { applyPatch } from '../../src/server/patch.ts';
@@ -77,7 +76,7 @@ async function serve(t) {
   const server = http.createServer(app);
   const io = new Server(server);
   const integrations = setupIntegrations({
-    io, midi, effectLibrary, paletteStore, padStore, sequenceStore: new SequenceStore(path.join(dir, 'sequences.json')).load(),
+    io, midi, effectLibrary, paletteStore, padStore,
   });
   const applier = createApplier({
     midi, applyPatch, broadcast: () => integrations.broadcast(),
@@ -89,7 +88,6 @@ async function serve(t) {
   const url = `http://127.0.0.1:${server.address().port}`;
   const look = { pattern: state.pattern, running: state.running };
   t.after(async () => {
-    integrations.sequence.workspace.close();
     voices.stopAll();
     applyPatch({ ...look, energyOverride: null, masterBlackout: false });
     output.setArmed(false);
@@ -526,35 +524,6 @@ test('a disarm and re-arm leave the look playing, so the effect picked next reac
   // The frame buffer is shared: leave it red, since a later test freezes the look and reads the held picture.
   applyPatch({ pattern: 'solid', colorA: 0 });
   renderFrame();
-});
-
-test("disarm leaves sequence transport running", async (t) => {
-  const s = await serve(t);
-  const sequencer = s.integrations.sequence.sequencer;
-  t.after(() => sequencer.unload());
-  const frame = () => sequencer.frame(conductor.now());
-  const beat = () => sequencer.status().beat;
-  await sendControl(s.call, 'arm');
-  assert.equal((await sendControl(s.call, 'disarm')).body.control.armed, false);
-  assert.deepEqual([state.running, ids()], [false, []]);
-  const glow = { id: 'set-1', name: 'Set one', lanes: [{ id: 'a', kind: 'shared', name: 'a', mute: false, solo: false }],
-    clips: [{ id: 'A', laneId: 'a', startBeat: 0, lengthBeats: 1e6, effect: { kind: 'energy.glow', params: {} }, targets: 'lane', mute: false }] };
-  assert.equal((await s.call('PUT', '/api/sequence', glow)).status, 200);
-  assert.equal((await sendControl(s.call, 'start', 'sequence')).body.control.playing, true, 'play with the outputs disarmed just runs');
-  frame();
-  await wait(120);
-  frame();
-  assert.equal(state.running, true, 'Disarm preserves programme playback');
-  assert.ok(beat() > 0.1, `after a disarm: the sequence counts its beats (beat ${beat()})`);
-  // Disarmed again while it plays: only physical outputs stop; the programme plays on.
-  await sendControl(s.call, 'arm');
-  assert.equal((await sendControl(s.call, 'disarm')).body.control.armed, false);
-  assert.equal(freeClockRuns(), true);
-  const from = beat();
-  await wait(120);
-  frame();
-  assert.equal(sequencer.status().playing, true);
-  assert.ok(beat() > from + 0.1, `a disarm under it: the sequence counts on (beat ${from} → ${beat()})`);
 });
 
 // ── The voices at work ──────────────────────────────────────────────────────

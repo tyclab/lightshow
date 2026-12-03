@@ -23,12 +23,11 @@ function LiveAxis({ axis, active, blocked }) {
 }
 
 export function LiveAutomation() {
-  const s = pick(['liveAutomation', 'sequence', 'masterBlackout', 'running']);
-  const sequence = s.sequence?.playing || s.sequence?.paused;
-  const blocked = !!sequence || !!s.masterBlackout || s.running === false;
+  const s = pick(['liveAutomation', 'masterBlackout', 'running']);
+  const blocked = !!s.masterBlackout || s.running === false;
   return <details class="card live-automation"><summary>Live tempo and brightness automation</summary>
-    <p class="setting-help">Runs immediately on the current look. Moving a fader stops that control’s automation. Stop, blackout, disarm or starting a sequence ends it; restarting never resumes it.</p>
-    {blocked && <p role="status">{sequence ? 'Use the playing sequence’s automation, or stop it first.' : 'Resume the look and release blackout to start automation.'}</p>}
+    <p class="setting-help">Runs immediately on the current look. Moving a fader stops that control’s automation. Stop, blackout or disarm ends it; restarting never resumes it.</p>
+    {blocked && <p role="status">Resume the look and release blackout to start automation.</p>}
     {['tempo', 'brightness'].map((axis) => <LiveAxis key={axis} axis={axis} active={s.liveAutomation?.[axis]} blocked={blocked} />)}
   </details>;
 }

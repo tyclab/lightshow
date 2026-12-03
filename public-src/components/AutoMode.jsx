@@ -1,5 +1,5 @@
 import { pick } from '../state.js';
-import { autoStatus } from '../transport-model.js';
+import { autoStatus } from '../auto-status.js';
 import { settingsSig, saveSettings, at } from '../setup-state.js';
 
 const CHANGES = [

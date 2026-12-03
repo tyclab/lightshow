@@ -1,7 +1,7 @@
 // What the stage preview's sampler is handed for a live state, and its "now playing" line.
 import test from 'node:test';
 import assert from 'node:assert';
-import { previewOptions, matrixAsks, resolverOf, positionText } from '../../public-src/preview-inputs.js';
+import { previewOptions, matrixAsks, resolverOf } from '../../public-src/preview-inputs.js';
 import { createPreviewSampler } from '../../src/shared/preview.ts';
 import { buildRig } from '../../src/shared/rig.ts';
 import { presetById } from '../../src/shared/effects/catalogue.ts';
@@ -9,7 +9,6 @@ import { safety } from '../../src/server/safety.ts';
 
 const WASH = { kind: 'solid', params: {} };
 const STROBE = { kind: 'strobe', params: {} };
-const TABLE = { revision: 3, lanes: [{ id: 'l', kind: 'shared', slot: 0 }], clips: [] };
 const STATE = {
   pattern: 'solid',
   paletteOverride: ['#ff0000', '#0000ff'],
@@ -22,23 +21,18 @@ const STATE = {
   ],
   strobe: { active: true },
   matrix: { mode: 'flashes', colours: ['#ff0000'] },
-  sequence: { loaded: { id: 's', name: 'Intro' }, playing: true, bar: 3, beat: 9.5, loop: null },
 };
 
 test('preview samplers receive live rendering settings', () => {
-  const o = previewOptions({ ...STATE, hueStrobe: 'pulse' }, { table: TABLE });
+  const o = previewOptions({ ...STATE, hueStrobe: 'pulse' });
   assert.strictEqual(o.hueStrobe, 'pulse');
   assert.deepStrictEqual(o.paletteOverride, ['#ff0000', '#0000ff']);
   assert.deepStrictEqual(o.safety, { acknowledged: true, hdFlashIntervalMs: 350 });
-  assert.deepStrictEqual(o.sequence, { table: TABLE, transport: { startBeat: 0, loop: null, generation: 0 } });
   assert.strictEqual(typeof o.resolveEffect, 'function');
 });
 
-test("the rig's Hue default is flash, and a stopped sequence or none is not played", () => {
-  const o = previewOptions({ ...STATE, sequence: { ...STATE.sequence, playing: false } }, { table: TABLE });
-  assert.strictEqual(o.hueStrobe, 'flash');
-  assert.strictEqual(o.sequence, null);
-  assert.strictEqual(previewOptions(STATE, { table: null }).sequence, null);
+test("the rig's Hue default is flash, and no palette override is none", () => {
+  assert.strictEqual(previewOptions(STATE).hueStrobe, 'flash');
   assert.strictEqual(previewOptions({}).paletteOverride, null);
 });
 
@@ -60,12 +54,6 @@ test('preview resolves saved presets from the effects library', () => {
   const o = previewOptions({ ...STATE, effects: [{ id: 'mine', name: 'Mine' }] }, { library });
   assert.deepStrictEqual(o.resolveEffect('mine'), WASH);
   assert.strictEqual(previewOptions(STATE).resolveEffect('mine'), null, 'nothing loaded yet: no saved preset');
-});
-
-test('sequence position uses its bar length', () => {
-  const seq = { bar: 2, beat: 5.5 };
-  assert.strictEqual(positionText(seq, 3), '2.3');
-  assert.strictEqual(positionText(seq, 4), '2.2');
 });
 
 test('a voice event plays over the look', () => {

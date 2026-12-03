@@ -1,11 +1,10 @@
-import { useEffect, useRef, useState } from 'preact/hooks';
+import { useRef, useState } from 'preact/hooks';
 import { api, pick } from '../state.js';
 import { padLabel } from '../now-playing.js';
 import { useFocusTrap } from '../focus-trap.js';
 import { useVoicePads, holdsWhilePressed, padKey, rapidPad } from '../voice-pad.js';
 import { quickDeck, readFavourites } from './Effects.jsx';
 import { useSafetyGate } from './Photosensitivity.jsx';
-import { PadLayouts } from './PadLayouts.jsx';
 
 /**
  * The deck's pads: two banks of eight, as the server's layout has them. A
@@ -28,7 +27,7 @@ function readBank() {
 }
 
 /** The pad editor's content choices: favourites, saved and party presets first, then everything else. */
-export function contentRows(rows, favourites = []) {
+function contentRows(rows, favourites = []) {
   const first = quickDeck(rows, favourites);
   const seen = new Set(first.map((r) => r.id));
   return [...first, ...rows.filter((r) => !seen.has(r.id))];
@@ -38,11 +37,9 @@ export function contentRows(rows, favourites = []) {
  * What the editor offers, as { value, name }: every saved and built-in preset
  * once under kind `preset`, in contentRows' order. A legacy row has no spec
  * and plays from no pad: one modelled on a preset offers that preset in its
- * place, under the preset's name; the rest offer nothing. Then the shelf's
- * patterns, played as one voice (`pattern`) or dropped into the sequence
- * (`sequencePattern`).
+ * place, under the preset's name; the rest offer nothing.
  */
-export function padChoices(rows, shelf = [], favourites = []) {
+export function padChoices(rows, favourites = []) {
   const byId = new Map(rows.map((r) => [r.id, r]));
   const seen = new Set();
   const presets = [];
@@ -52,8 +49,7 @@ export function padChoices(rows, shelf = [], favourites = []) {
     seen.add(target.id);
     presets.push({ value: `preset:${target.id}`, name: target.name });
   }
-  const shelved = (kind) => shelf.map((p) => ({ value: `${kind}:${p.id}`, name: p.name || p.id }));
-  return { presets, patterns: shelved('pattern'), drops: shelved('sequencePattern') };
+  return presets;
 }
 
 /** What PUT /api/pads/:bank/:slot takes, from the editor's fields. */
@@ -74,11 +70,10 @@ export function padBody(draft) {
 }
 
 export function Pads({ initialBank }) {
-  const s = pick(['pads', 'patterns', 'effects', 'sequencePatterns']);
+  const s = pick(['pads', 'patterns', 'effects']);
   const [bank, setBank] = useState(() => initialBank ?? readBank());
   const [editing, setEditing] = useState(false);
   const [open, setOpen] = useState(null);
-  const [layoutsOpen, setLayoutsOpen] = useState(false);
   const { held, gatedPadProps } = useVoicePads({ onLongPress: setOpen });
   const gate = useSafetyGate();
   const layout = s.pads?.layout || [];
@@ -101,7 +96,6 @@ export function Pads({ initialBank }) {
           ))}
         </div>
         <button type="button" class="pad-edit-toggle" aria-pressed={editing} onClick={() => setEditing(!editing)}>Edit pads</button>
-        <button type="button" class="pad-edit-toggle" onClick={() => setLayoutsOpen(true)}>Pad layouts</button>
       </div>
       <div class="pad-grid" role="tabpanel" aria-label={`Bank ${BANKS[bank]}`}>
         {cells.map((entry) => {
@@ -128,17 +122,14 @@ export function Pads({ initialBank }) {
         })}
       </div>
       {open && <PadEditor entry={open} onClose={() => setOpen(null)} />}
-      {layoutsOpen && <PadLayouts onClose={() => setLayoutsOpen(false)} />}
       {gate.dialog}
     </section>
   );
 }
 
-/** The pad editor, as a sheet: content from the library and the pattern shelf, launch, quantise, fixtures. */
-export function PadEditor({ entry, onClose, initial = {} }) {
+/** The pad editor, as a sheet: content from the library, launch, quantise, fixtures. */
+export function PadEditor({ entry, onClose }) {
   const s = pick(['patterns', 'effects', 'fixtures']);
-  const [shelf, setShelf] = useState(initial.patterns || []);
-  useEffect(() => { api('api/sequence/patterns').then((r) => r.ok && setShelf(r.patterns || [])); }, []);
   const box = useRef(null);
   useFocusTrap(box, true, onClose);
   const current = entry.content ? `${entry.content.kind}:${entry.content.id}` : '';
@@ -149,8 +140,8 @@ export function PadEditor({ entry, onClose, initial = {} }) {
   });
   const set = (patch) => setDraft((d) => ({ ...d, ...patch }));
   const userRows = (s.effects || []).map((e) => ({ ...e, user: true }));
-  const choices = padChoices([...userRows, ...(s.patterns || [])], shelf, readFavourites());
-  const values = new Set([...choices.presets, ...choices.patterns, ...choices.drops].map((c) => c.value));
+  const choices = padChoices([...userRows, ...(s.patterns || [])], readFavourites());
+  const values = new Set(choices.map((c) => c.value));
   const option = (c) => <option key={c.value} value={c.value} selected={draft.content === c.value}>{c.name}</option>;
   const strobe = draft.content === 'strobe:strobe';
   const toggleFixture = (id, on) => set({ targets: on ? [...draft.targets, id] : draft.targets.filter((t) => t !== id) });
@@ -169,9 +160,7 @@ export function PadEditor({ entry, onClose, initial = {} }) {
             <option value="" selected={draft.content === ''}>Nothing</option>
             <option value="strobe:strobe" selected={strobe}>Strobe (held)</option>
             {current && current !== 'strobe:strobe' && !values.has(current) && <option value={current} selected={draft.content === current}>{[...userRows, ...(s.patterns || [])].find((r) => r.id === entry.content.id)?.name || entry.content.id}</option>}
-            {choices.presets.map(option)}
-            {shelf.length > 0 && <optgroup label="Patterns, played as one voice">{choices.patterns.map(option)}</optgroup>}
-            {shelf.length > 0 && <optgroup label="Patterns, dropped into the sequence">{choices.drops.map(option)}</optgroup>}
+            {choices.map(option)}
           </select>
         </label>
         <label class="pad-field"><span>Label</span>

@@ -7,7 +7,7 @@ import { awakeSig, fullscreenSig, setAwake, toggleFullscreen, canFullscreen } fr
 import { StrobesOff, isAcknowledged } from './Photosensitivity.jsx';
 import { BRAND, PRODUCT } from '../brand.js';
 import { controlPending } from '../control.js';
-import { autoStatus } from '../transport-model.js';
+import { autoStatus } from '../auto-status.js';
 import { useDismiss } from '../popover.js';
 
 // The themes, and what each is for. `system` follows the device's setting.

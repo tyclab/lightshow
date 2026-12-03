@@ -14,10 +14,8 @@ import { attachOpsRoutes } from './routes/ops.ts';
 import { attachAudioRoutes } from './routes/audio.ts';
 import { attachEffectRoutes } from './routes/effects.ts';
 import { attachVoiceRoutes } from './routes/voices.ts';
-import { attachSequenceRoutes } from './routes/sequence.ts';
 import { attachRoomSceneRoutes } from './routes/room-scene.ts';
 import { attachSupplyRoutes } from './routes/stage-supply.ts';
-import { attachShowSetupRoutes } from './routes/show-setup.ts';
 import { attachPerformanceRoutes } from './routes/performance.ts';
 import { attachControlRoutes } from './routes/control.ts';
 
@@ -38,8 +36,6 @@ function attachRoutes(app: Express, deps: RouteDeps): void {
   attachAudioRoutes(app, ctx);
   attachEffectRoutes(app, ctx);
   attachVoiceRoutes(app, ctx);
-  attachSequenceRoutes(app, ctx);
-  attachShowSetupRoutes(app, ctx);
   attachPerformanceRoutes(app, ctx);
   attachRoomSceneRoutes(app);
   attachSupplyRoutes(app);

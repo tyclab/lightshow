@@ -76,7 +76,7 @@ function setPath(obj, path, value) {
 const fid = (path) => `insp-${path.replace(/[^a-z0-9]+/gi, '-')}`;
 
 /** The preset an id names: one saved here, a built-in (by id or alias), or a pattern row with no spec. */
-export function findPreset(id, lib, patterns = []) {
+function findPreset(id, lib, patterns = []) {
   const user = lib.user.find((p) => p.id === id);
   if (user) return { source: 'user', ...user };
   const builtin = lib.builtin.find((p) => p.id === id || (p.aliases || []).includes(id));
@@ -452,12 +452,11 @@ function ParamControls({ spec, caps, families, lib, fixtures, setParam, setKind,
  * `stage`: the editor draws the open draft on a stage of its own (G7), in this browser on the demo beat, while the outputs
  * are disarmed: not while armed, under Blackout or with the preview paused, and held by Freeze.
  */
-export function Inspector({ id, onSelect, onPlay, onClose, inline = null, onApply, auditionTargets = 'shared', auditionUnavailable = null, stage = false }) {
+export function Inspector({ id, onSelect, onPlay, onClose, stage = false }) {
   const s = pick(['families', 'patterns', 'fixtures', 'pattern', 'armed']);
   const lib = librarySig.value;
   const families = s.families || lib.families || [];
-  const preset = inline ? { id: inline.key, name: inline.name, spec: inline.spec, source: 'clip' }
-    : id ? findPreset(id, lib, s.patterns || []) : null;
+  const preset = id ? findPreset(id, lib, s.patterns || []) : null;
   // The draft follows the preset: a new id or a save from anywhere starts it afresh.
   const key = preset ? `${preset.source}:${preset.id}:${preset.updatedAt || ''}` : null;
   const base = useMemo(() => (preset && preset.spec ? { name: preset.name, spec: clone(preset.spec) } : null), [key]);
@@ -468,8 +467,6 @@ export function Inspector({ id, onSelect, onPlay, onClose, inline = null, onAppl
   const [remember, setRemember] = useState(false);
   const [preference, setPreference] = useState(readRecommendedPreference);
   const [paletteInvalid, setPaletteInvalid] = useState(false);
-  const [applying, setApplying] = useState(false);
-  const [applyError, setApplyError] = useState(null);
   // Bumped by Revert, Apply recommended and a family change: the palette editor starts afresh.
   const [paletteEpoch, setPaletteEpoch] = useState(0);
   const draft = edits.key === key && edits.draft ? edits.draft : base;
@@ -477,9 +474,8 @@ export function Inspector({ id, onSelect, onPlay, onClose, inline = null, onAppl
   const update = (fn) => setEdits({ key, draft: fn(draft) });
   const audition = useVoicePads();
   const gate = useSafetyGate();
-  const auditionKey = JSON.stringify(auditionTargets);
   // In the edit's own commit: after paint it would release a hold pressed just after the edit.
-  useLayoutEffect(() => { audition.releaseAll(); }, [key, draft?.spec, auditionKey, auditionUnavailable]);
+  useLayoutEffect(() => { audition.releaseAll(); }, [key, draft?.spec]);
 
   const title = (
     <div class="card-title">
@@ -562,31 +558,19 @@ export function Inspector({ id, onSelect, onPlay, onClose, inline = null, onAppl
     if (!res.ok) return;
     setNaming(false);
     setCopyName('');
-    if (!inline) {
-      setEdits({ key: null, draft: null });
-      if (onSelect) onSelect(res.preset.id);
-    }
+    setEdits({ key: null, draft: null });
+    if (onSelect) onSelect(res.preset.id);
   };
   const remove = async () => {
     const res = await deletePreset(preset.id);
     if (res.ok && onSelect) onSelect(null);
   };
 
-  const apply = async () => {
-    if (applying || paletteInvalid) return;
-    audition.releaseAll();
-    setApplying(true);
-    setApplyError(null);
-    try {
-      const result = await onApply(draft.spec);
-      if (!result?.ok) setApplyError(result?.error || 'The clip could not be updated. Your draft is still here.');
-    } finally { setApplying(false); }
-  };
-  const playing = !inline && s.pattern === preset.id;
+  const playing = s.pattern === preset.id;
   const palettes = lib.palettes || { builtin: [], user: [] };
   const auditionProps = requiresAcknowledgement(spec) && !gate.acknowledged
     ? { onClick: () => gate.guard(draft.name, () => {}), 'data-safety': 'ask' }
-    : audition.holdProps('inspector-audition', { effect: spec, targets: auditionTargets });
+    : audition.holdProps('inspector-audition', { effect: spec, targets: 'shared' });
   const spatial = spec.kind.startsWith('v2.') || spec.kind === 'strobe';
   const advancedControls = <div class="insp-grid">
     {siblings.length > 0 && <Field label="Family" path="family">
@@ -609,7 +593,6 @@ export function Inspector({ id, onSelect, onPlay, onClose, inline = null, onAppl
         <strong>{preset.variantOf ? lib.builtin.find((p) => p.id === preset.variantOf)?.name || preset.name : preset.name}</strong>
         {preset.source === 'builtin' && <span class="setting-badge">Built-in</span>}
         {preset.source === 'user' && <span class="setting-badge">Yours</span>}
-        {inline && <span class="setting-badge">Clip draft</span>}
         {spec.rapidFlash && <span class="setting-badge pending">Rapid flash</span>}
         {playing && <span class="setting-badge">On stage</span>}
         {dirty && <span class="insp-dirty">Changed</span>}
@@ -618,9 +601,9 @@ export function Inspector({ id, onSelect, onPlay, onClose, inline = null, onAppl
       {stage && <div class="effect-inspector-stage"><StageView compact draft={{ id: preset.id, spec, name: draft.name }} /></div>}
 
       <div class="insp-grid">
-        {!inline && <Field label="Name" path="name">
+        <Field label="Name" path="name">
           <input id={fid('name')} type="text" value={draft.name} maxLength={80} onInput={(e) => update((d) => ({ ...d, name: e.target.value }))} />
-        </Field>}
+        </Field>
         <UnitField label="Foreground brightness" path="brightness" value={spec.brightness ?? 1} onChange={(v) => setSpec('brightness', v)} />
         <UnitField label="Authored background level" path="background.level" value={spec.background?.level ?? spec.brightness ?? 1}
           onChange={(v) => setSpec('background', { ...spec.background, version: 1, level: v })} />
@@ -662,17 +645,14 @@ export function Inspector({ id, onSelect, onPlay, onClose, inline = null, onAppl
         {onPlay && !playing && <button type="button" class="btn sm" disabled={dirty}
           title={dirty ? 'Save your changes to play them as the main effect; Hold on live rig tries them on the rig.' : undefined}
           onClick={() => onPlay(preset.id)}>Play</button>}
-        <button type="button" class="btn sm" disabled={paletteInvalid || !!auditionUnavailable} aria-pressed={audition.held.has('inspector-audition')}
+        <button type="button" class="btn sm" disabled={paletteInvalid} aria-pressed={audition.held.has('inspector-audition')}
           title="Launch a voice on the live engine while held" {...auditionProps}>Hold on live rig</button>
-        {inline && <button type="button" class="btn sm" disabled={paletteInvalid || applying} onClick={apply}>Apply to clip</button>}
         {preset.source === 'user' && <button type="button" class="btn sm" disabled={!dirty || paletteInvalid} onClick={saveInPlace}>Save</button>}
         {!naming && <button type="button" class="btn sm" onClick={() => { setNaming(true); setCopyName(`${draft.name} copy`); }}>Save as…</button>}
         {dirty && <button type="button" class="btn sm" onClick={() => { freshPalette(); setEdits({ key: null, draft: null }); }}>Revert</button>}
         {def && def.defaults && <button type="button" class="btn sm" title="The family's recommended settings, as shipped" onClick={() => applyRecommended()}>Apply recommended</button>}
         {preset.source === 'user' && <button type="button" class="btn sm danger" onClick={remove}>Delete</button>}
       </div>
-      {auditionUnavailable && <p class="effect-inspector-desc" role="status">{auditionUnavailable}</p>}
-      {applyError && <p role="alert">{applyError}</p>}
       {gate.dialog}
       {naming && (
         <div class="cue-save-row">

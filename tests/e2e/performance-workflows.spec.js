@@ -1,25 +1,8 @@
 import { test, expect } from '@playwright/test';
 import { control, open, reset, set, state, until } from './helpers.js';
 
-test.beforeEach(async ({ request }) => { await request.delete('/api/sequence'); await request.delete('/api/performance/automation'); await reset(request); });
-test.afterEach(async ({ request }) => { await request.delete('/api/performance/automation'); await request.delete('/api/sequence'); await reset(request); });
-
-test('playlist preview is inert and Create loads editable stopped rows', async ({ page, request }) => {
-  await open(page, 'sequence');
-  await page.locator('.playlist-generator summary').click();
-  await page.getByLabel('Playlist template').selectOption('universal');
-  await page.getByLabel('Beats per row').fill('64');
-  await page.getByRole('button', { name: 'Preview playlist', exact: true }).click();
-  await expect(page.getByRole('button', { name: 'Create playlist', exact: true })).toBeVisible();
-  expect((await (await request.get('/api/sequence')).json()).sequence).toBeNull();
-  await page.getByRole('button', { name: 'Create playlist', exact: true }).click();
-  await until(request, (s) => s.sequence.loaded?.name === 'Universal Effects');
-  const created = await (await request.get('/api/sequence')).json();
-  expect(created.sequence.mode).toBe('playlist');
-  expect(created.sequence.clips.length).toBeGreaterThan(5);
-  expect(created.sequence.clips.every((c, i) => c.startBeat === i * 64 && c.lengthBeats === 64)).toBe(true);
-  expect(created.status.playing).toBe(false);
-});
+test.beforeEach(async ({ request }) => { await request.delete('/api/performance/automation'); await reset(request); });
+test.afterEach(async ({ request }) => { await request.delete('/api/performance/automation'); await reset(request); });
 
 test('live tempo automation applies from Perform and a manual edit ends the selected axis', async ({ page, request }) => {
   await open(page, 'perform');

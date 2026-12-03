@@ -1,12 +1,13 @@
 import { useEffect, useRef, useState } from 'preact/hooks';
 import { useFocusTrap } from '../focus-trap.js';
-import { PANELS, PANEL_KEYS, VIEWS } from '../views.js';
+import { FORMER_KEYS, PANELS, VIEWS } from '../views.js';
 
 const viewOf = (id) => VIEWS.find((view) => view.id === id);
 const panelOf = ({ id, sub }) => PANELS[id].find((panel) => panel.id === sub);
-// Every digit in the order of the keyboard's row, 0 last: a view, or the panel of one that a former view became.
+// Every digit in the order of the keyboard's row, 0 last: a view, or the place a former view's digit opens (a panel, or a view).
 const DIGITS = [...VIEWS.map((view) => ({ view: view.id, keys: [view.key], what: `${view.label} view` })),
-  ...PANEL_KEYS.map((panel) => ({ view: panel.id, panel: panel.sub, keys: [panel.key], what: `${viewOf(panel.id).label} view, ${panelOf(panel).label}` }))]
+  ...FORMER_KEYS.map((former) => ({ view: former.id, panel: former.sub, keys: [former.key],
+    what: `${viewOf(former.id).label} view${former.sub ? `, ${panelOf(former).label}` : ''}` }))]
   .sort((a, b) => ((Number(a.keys[0]) + 9) % 10) - ((Number(b.keys[0]) + 9) % 10));
 
 export const SHORTCUTS = [
@@ -35,10 +36,9 @@ export const SHORTCUTS = [
     ],
   },
   {
-    group: 'Matrix and Sequence',
+    group: 'Matrix',
     items: [
       { keys: ['Space', 'Enter'], either: true, what: 'Hold a focused Matrix colour until released' },
-      { keys: ['Space', 'Enter'], either: true, what: 'Select a focused sequence clip while Edit is on' },
     ],
   },
   {

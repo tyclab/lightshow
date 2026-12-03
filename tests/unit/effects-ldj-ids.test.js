@@ -72,7 +72,7 @@ test('the catalogue builds whichever effect module a host loads first', () => {
   // The macro kind renders its steps; loading the whole registry from inside it
   // once built the catalogue before the macro kind existed.
   // The catalogue also reads the Party, Disco and energy modules' own tables.
-  for (const first of ['macro.ts', 'render.ts', 'catalogue.ts', 'ldj-ids.ts', 'ldj-channel.ts', 'registry.ts', 'hd.ts', 'disco.ts', 'energy.ts', 'layer.ts', 'sequence.ts']) {
+  for (const first of ['macro.ts', 'render.ts', 'catalogue.ts', 'ldj-ids.ts', 'ldj-channel.ts', 'registry.ts', 'hd.ts', 'disco.ts', 'energy.ts', 'layer.ts']) {
     const dir = new URL('../../src/shared/effects/', import.meta.url).href;
     const script = `await import('${dir}${first}'); const m = await import('${dir}index.ts'); console.log(m.CATALOGUE.length);`;
     assert.strictEqual(execFileSync(process.execPath, ['--input-type=module', '-e', script], { encoding: 'utf8' }).trim(), String(CATALOGUE.length), first);

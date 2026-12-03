@@ -243,8 +243,8 @@ test('the bars above each view are measured again for the sticky offsets after a
       return { name, variable: parseFloat(css.getPropertyValue(`--${name}-height`)), height: element ? element.getBoundingClientRect().height : 0 };
     }).filter(({ variable, height }) => !(Math.abs(variable - height) < 0.5));
   }, bars);
-  const menu = { effects: 'Effect settings', rig: 'Rig', sequence: 'Sequence' };
-  for (const view of ['effects', 'show', 'rig', 'effects', 'sequence']) {
+  const menu = { effects: 'Effect settings', rig: 'Rig', settings: 'Settings' };
+  for (const view of ['effects', 'show', 'rig', 'effects', 'settings']) {
     if (menu[view]) await openFromSetup(page, menu[view]);
     else await page.locator(`#tab-${view}`).click();
     await page.locator(`#panel-${view}`).waitFor();

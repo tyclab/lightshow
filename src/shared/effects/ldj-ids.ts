@@ -64,7 +64,7 @@ const ROWS: LdjClass[] = [
   /* 166 */ command('FadeToBaseline', 'fadeToBaseline'), command('SetPulserBaselineColor', 'setPulserBaselineColor'),
   /* 168 */ internal('Opens the connection to the lamps before the first effect plays; draws nothing'),
   /* 169 */ internal('The bitmap engine; each of its patterns is a preset', BITMAP_PATTERNS.map((pattern) => `ldj.bitmap.${pattern}`)),
-  /* 170 */ internal('Carries sequence commands (go to a sheet or playlist, set the palette, tempo or brightness), which belong to the sequencer'),
+  /* 170 */ internal('Carries sequence commands (go to a sheet or playlist, set the palette, tempo or brightness); not an effect'),
   /* 171 */ internal('A player for 3-D volumetric animations; not supported'),
 ];
 
