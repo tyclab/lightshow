@@ -21,7 +21,7 @@ export function refreshHueFixtures(fixtures: readonly Fixture[], profiles: Recor
       skipped.push({ id: fixture.id, label: fixture.label, reason: 'The lamp section count changed; existing fixture preserved' });
       continue;
     }
-    // Keep saved channel order and IDs: sequence, MIDI and room bindings refer to them.
+    // Keep saved channel order and IDs: pad, MIDI and room bindings refer to them.
     const profile = hueProfile({ ...lamp, channels: [...channels] }, bridge);
     if (!profile) continue;
     const suffix = `-fixture-${fixture.id}`;

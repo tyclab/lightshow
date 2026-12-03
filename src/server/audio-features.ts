@@ -432,7 +432,7 @@ export interface DetectorVoice {
   anchorBeat?: number;
 }
 
-export interface DetectorOwner { from: 'voice' | 'clip' | 'base' | 'fallback'; id: string | null; kind: string | null }
+export interface DetectorOwner { from: 'voice' | 'base' | 'fallback'; id: string | null; kind: string | null }
 
 export interface Detectors {
   disco: DiscoDetector & { owner: DetectorOwner };
@@ -441,9 +441,8 @@ export interface Detectors {
 
 const FALLBACK: DetectorOwner = { from: 'fallback', id: null, kind: null };
 
-export function resolveDetectors({ base, clips = [], voices, nowMs, beatPos = NaN, fixtureIds, ldjTrigger, acknowledged }: {
+export function resolveDetectors({ base, voices, nowMs, beatPos = NaN, fixtureIds, ldjTrigger, acknowledged }: {
   base: { id: string; spec: EffectSpec; anchorBeat?: number } | null;
-  clips?: readonly { id: string; spec: EffectSpec; anchorBeat?: number; beatPos?: number }[];
   voices: readonly DetectorVoice[];
   nowMs: number;
   beatPos?: number;
@@ -468,10 +467,6 @@ export function resolveDetectors({ base, clips = [], voices, nowMs, beatPos = Na
     for (const v of playing) {
       const leaf = leafOf(v.spec, kind, beatPos, v.anchorBeat, v.targets === null ? fixtureIds : v.targets.filter((id) => fixtureIds.includes(id)));
       if (leaf) return { owner: { from: 'voice', id: v.id, kind }, params: leaf.params || {} };
-    }
-    for (const c of clips) {
-      const leaf = leafOf(c.spec, kind, c.beatPos ?? beatPos, c.anchorBeat, fixtureIds);
-      if (leaf) return { owner: { from: 'clip', id: c.id, kind }, params: leaf.params || {} };
     }
     const leaf = base && leafOf(base.spec, kind, beatPos, base.anchorBeat, fixtureIds);
     return base && leaf ? { owner: { from: 'base', id: base.id, kind }, params: leaf.params || {} } : null;

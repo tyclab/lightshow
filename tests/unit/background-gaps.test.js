@@ -7,7 +7,6 @@ import { createUniverseStore } from '../../src/server/universes.ts';
 import { DEFAULT_GAPS, KINDS, chooseGaps, gapsApply, gapsOf, strobeRests, validateSpec } from '../../src/shared/effects/registry.ts';
 import { CATALOGUE, presetById } from '../../src/shared/effects/index.ts';
 import { HD_DEFAULTS } from '../../src/shared/effects/hd.ts';
-import { bundleSpec } from '../../src/shared/effects/bundle.ts';
 import { DEFAULT_BACKGROUND, composeBackground } from '../../src/shared/background.ts';
 import { createPreviewSampler } from '../../src/shared/preview.ts';
 import { buildRig } from '../../src/shared/rig.ts';
@@ -174,28 +173,6 @@ test('a macro’s choice reaches steps that make none; a step’s own choice win
   assert.ok(unlit(macro('dark')) > 10, 'the macro keeps its step’s gaps dark');
   assert.equal(unlit(macro('dark', 'reveal')), 0, 'a step’s explicit Reveal wins');
   assert.ok(unlit(macro(undefined, 'dark')) > 10, 'a step’s explicit Keep dark plays inside a macro that chose nothing');
-});
-
-test('a pattern pad and a sequence clip reveal an Entertainment clip’s gaps unless the clip keeps them dark; the look beneath never shows through', () => {
-  const clip = (gaps) => {
-    const spec = validateSpec({ kind: 'ldj.FadeCycle', palette: ['#FF0000'] });
-    return { id: 'c', laneId: 'l', fixtureIds: null, startBeat: 0, lengthBeats: 4, loopBeats: 4, spec: gaps ? with_(spec, gaps) : spec, seed: [1, 2, 3, 4], mute: false };
-  };
-  const table = (gaps) => ({ revision: 1, lanes: [{ id: 'l', kind: 'shared', name: 'l', mute: false, solo: false }], clips: [clip(gaps)] });
-  const pad = (gaps) => ({ id: 'pad', spec: validateSpec(bundleSpec({ patternId: 'p', lengthBeats: 4, table: table(gaps) }, false), { internal: true }),
-    targets: null, tier: 'voice', launchSeq: 1, startedAtMs: 0, untilMs: null, anchorBeat: 0, seed: [1, 2, 3, 4] });
-  const padded = (gaps, background) => engine({ background }).draw(250, { voices: [pad(gaps)] });
-  assert.ok(lamps(engine().draw(250)).every((lamp) => !dark(lamp)), 'negative control: the solid base lights every lamp');
-  assert.ok(lamps(padded(undefined, DEFAULT_BACKGROUND)).filter(dark).length >= 4, 'the pad’s gaps are its own black, not the look beneath');
-  assert.ok(lamps(padded('dark', fixed)).filter(dark).length >= 4, 'a clip that keeps its gaps dark keeps the pad’s own black');
-  for (const gaps of [undefined, 'reveal']) {
-    assert.ok(lamps(padded(gaps, fixed)).filter((lamp) => lamp.join() === WASH.join()).length >= 4, `${gaps ?? 'default'}: the clip fills the pad gaps`);
-  }
-  const e = engine({ background: fixed });
-  e.renderer.setSequence(table('reveal'));
-  const sequenceTransport = { startBeat: 0, generation: 0, loop: null };
-  e.draw(0, { sequenceRevision: 1, sequenceTransport });
-  assert.ok(lamps(e.draw(250, { sequenceRevision: 1, sequenceTransport })).filter((lamp) => lamp.join() === WASH.join()).length >= 4);
 });
 
 test('the rehearsal preview reveals the same gaps as the renderer', () => {

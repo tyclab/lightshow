@@ -1,11 +1,10 @@
-// Show and Perform are the strip's tabs; the other five views are the Setup menu's entries, in its three groups.
+// Show and Perform are the strip's tabs; the other four views are the Setup menu's entries, in its three groups.
 // A view keeps the digit it had among the ten former views.
 export const VIEWS = [
   { id: 'show', key: '1', icon: '◉', label: 'Show', hint: 'Room · Looks · Arm', strip: true },
   { id: 'perform', key: '3', icon: '⊞', label: 'Perform', hint: 'Pads · Strobe · Matrix', strip: true },
   { id: 'rig', key: '7', icon: '▦', label: 'Rig', hint: 'Plan · Room · Profiles · Outputs', group: 'Rig' },
   { id: 'effects', key: '2', icon: '◧', label: 'Effect settings', hint: 'Effects · Cues', group: 'Content' },
-  { id: 'sequence', key: '6', icon: '▤', label: 'Sequence', hint: 'Lanes · Patterns · Record', group: 'Content' },
   { id: 'sources', key: '8', icon: '♫', label: 'Music', hint: 'Live input · Auto show', group: 'System' },
   { id: 'settings', key: '9', icon: '⚙', label: 'Settings', hint: 'Show · MIDI · Check · System', group: 'System' },
 ];
@@ -25,7 +24,7 @@ export const PANELS = {
 };
 
 /** The digits of the three former views that are panels now: each opens its panel, whichever its view remembers. */
-export const PANEL_KEYS = [
+export const FORMER_KEYS = [
   { key: '4', id: 'rig', sub: 'room' },
   { key: '5', id: 'sources', sub: 'auto' },
   { key: '0', id: 'settings', sub: 'check' },
@@ -37,8 +36,8 @@ export function viewShortcut(event) {
   if (['INPUT', 'TEXTAREA', 'SELECT'].includes(event.target?.tagName) || event.target?.isContentEditable) return null;
   const view = VIEWS.find((v) => v.key === event.key);
   if (view) return { id: view.id, sub: null };
-  const panel = PANEL_KEYS.find((p) => p.key === event.key);
-  return panel ? { id: panel.id, sub: panel.sub } : null;
+  const former = FORMER_KEYS.find((p) => p.key === event.key);
+  return former ? { id: former.id, sub: former.sub } : null;
 }
 
 // Every address a view or a panel had before, and the place it opens now. One that names a panel drops what followed it:

@@ -1,5 +1,5 @@
 // What a party here runs, end to end through the production routes, control runtime and live director: the live
-// input's readings and events drive "auto", Home Assistant starts it and recalls a cue, a sequence plays. Only the
+// input's readings and events drive "auto", Home Assistant starts it and recalls a cue. Only the
 // audio capture and the writable stores stand in, so none of it depends on track analysis or a track source.
 
 import test from 'node:test';
@@ -19,7 +19,6 @@ import { setupIntegrations } from '../../src/server/integrations.ts';
 import { createApplier } from '../../src/server/apply.ts';
 import { EffectLibrary } from '../../src/server/effect-library.ts';
 import { PaletteStore } from '../../src/server/palette-store.ts';
-import { SequenceStore } from '../../src/server/sequence-store.ts';
 import { PadStore } from '../../src/server/pads.ts';
 import { CueStore } from '../../src/server/cues.ts';
 import { renderInput, startEngine, stopEngine } from '../../src/server/engine.ts';
@@ -37,11 +36,6 @@ showStore.scheduleSave = () => {};
 test.after(() => stopEngine());
 
 const DIRECTOR_LOOKS = new Set([...PATTERNS, ...SPATIAL_AUTO_PATTERNS].map((p) => p.id));
-const GLOW = { kind: 'energy.glow', params: {} };
-const SET = {
-  id: 'party-set', name: 'Party set', lanes: [{ id: 'a', kind: 'shared', name: 'a', mute: false, solo: false }],
-  clips: [{ id: 'A', laneId: 'a', startBeat: 0, lengthBeats: 64, effect: GLOW, targets: 'lane', mute: false }],
-};
 
 /** The live input as integrations sees it, listening until `listening` is false; `event` and `hear` are what its process would send. */
 function liveInput() {
@@ -83,7 +77,6 @@ async function serve(t) {
     effectLibrary: new EffectLibrary(path.join(dir, 'effects.json')).load(),
     paletteStore: new PaletteStore(path.join(dir, 'palettes.json')).load(),
     padStore: new PadStore(path.join(dir, 'pads.json')).load(),
-    sequenceStore: new SequenceStore(path.join(dir, 'sequences.json')).load(),
   });
   const applier = createApplier({
     midi, applyPatch, broadcast: () => integrations.broadcast(),
@@ -95,7 +88,6 @@ async function serve(t) {
   await new Promise((r) => server.listen(0, '127.0.0.1', r));
   const url = `http://127.0.0.1:${server.address().port}`;
   t.after(async () => {
-    integrations.sequence.workspace.close();
     voices.stopAll();
     integrations.stopAutoShow();
     applyPatch({ running: false, energyOverride: null, masterBlackout: false });
@@ -245,20 +237,6 @@ test('MIDI\'s Auto toggle starts and stops the live director', async (t) => {
   assert.deepEqual([busk.autoShowOn(), director().active, control.snapshot().playing], [false, false, false]);
 });
 
-test('a sequence loads, plays, pauses and unloads beside the live input', async (t) => {
-  const s = await serve(t);
-  assert.equal((await s.call('PUT', '/api/sequence', SET)).status, 200);
-  assert.equal(getLiveState().sequence.loaded.id, 'party-set');
-  assert.equal((await sendControl(s.call, 'start', 'sequence')).status, 200);
-  assert.equal(getLiveState().sequence.playing, true);
-  assert.equal(director().active, false, 'a sequence is not the director\'s');
-  assert.equal((await s.call('POST', '/api/sequence/pause')).status, 200);
-  assert.equal(getLiveState().sequence.paused, true);
-  assert.equal((await sendControl(s.call, 'stop')).status, 200);
-  assert.equal((await s.call('DELETE', '/api/sequence')).status, 200);
-  assert.equal(getLiveState().sequence.loaded, null);
-});
-
 test('every route Home Assistant calls answers with the shape it reads, after its change', async (t) => {
   const s = await serve(t);
   const ok = async (method, route, body) => {
@@ -296,9 +274,6 @@ test('every route Home Assistant calls answers with the shape it reads, after it
   await ok('POST', '/api/strobe/on');
   await ok('POST', '/api/strobe/off');
   await ok('POST', '/api/strobe/burst/200');
-  await ok('PUT', '/api/sequence', SET);
-  for (const step of ['pause', 'next', 'prev', 'shuffle']) await ok('POST', `/api/sequence/${step}`);
-  await ok('DELETE', '/api/sequence');
   await ok('POST', '/api/cues', { name: 'Rave' });
   await ok('POST', '/api/cues/by-name/Rave/recall');
   const control = await ok('POST', '/api/control', { ...(await ok('GET', '/api/control')).control, action: 'arm' });
@@ -311,14 +286,12 @@ test('every route Home Assistant calls answers with the shape it reads, after it
 
   const now = await live();
   for (const key of ['armed', 'bpm', 'pattern', 'palette', 'masterDimmer', 'masterBlackout', 'running', 'energyOverride',
-    'tempoMode', 'voices', 'pads', 'paletteOverride', 'safety', 'clock', 'audio', 'sequence', 'picture']) assert.ok(key in now, key);
+    'tempoMode', 'voices', 'pads', 'paletteOverride', 'safety', 'clock', 'audio', 'picture']) assert.ok(key in now, key);
   assert.ok('source' in now.clock && 'bpm' in now.clock);
   assert.ok('mode' in now.audio && 'listening' in now.audio);
-  for (const key of ['loaded', 'playing', 'paused', 'mode', 'loop']) assert.ok(key in now.sequence, `sequence.${key}`);
   const effects = await ok('GET', '/api/effects');
   for (const key of ['builtin', 'user']) assert.ok(Array.isArray(effects.effects?.[key] ?? effects[key]), `effects.${key}`);
   assert.ok(Array.isArray((await ok('GET', '/api/state')).pads.layout), 'state.pads.layout');
-  assert.ok(Array.isArray((await ok('GET', '/api/sequences')).sequences), 'sequences.sequences');
 });
 
 // README: content edits cannot start the show or release Blackout; the transport fields of a patch are refused.

@@ -350,10 +350,7 @@ test("families cover every public engine kind", () => {
   assert.deepStrictEqual(FAMILIES.filter((f) => f.app === 'own').map((f) => f.name), ['Party Looks', 'Energy', 'Spatial']);
   assert.ok(FAMILIES.find((f) => f.id === 'spatial').kinds.every((k) => k.kind.startsWith('v2.')));
   const listed = FAMILIES.flatMap((f) => f.kinds.map((k) => k.kind)).sort();
-  const internal = [...KINDS.values()].filter((d) => d.internal).map((d) => d.kind);
-  assert.deepStrictEqual(internal, ['pattern.bundle']);
-  assert.ok(!listed.includes('pattern.bundle'));
-  assert.deepStrictEqual(listed, [...KINDS.keys()].filter((k) => !internal.includes(k)).concat('ldj.SceneMakerFirework').sort(), 'every public kind once, the firework renderer twice');
+  assert.deepStrictEqual(listed, [...KINDS.keys()].concat('ldj.SceneMakerFirework').sort(), 'every kind once, the firework renderer twice');
   for (const p of CATALOGUE) assert.ok(FAMILIES.some((f) => f.id === p.family), `${p.id}: family ${p.family}`);
 });
 

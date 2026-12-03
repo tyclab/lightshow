@@ -9,7 +9,6 @@ import { createRenderer, withInputDefaults } from '../../src/server/renderer.ts'
 import { createUniverseStore } from '../../src/server/universes.ts';
 import { validateSpec } from '../../src/shared/effects/registry.ts';
 import { HD_DEFAULTS } from '../../src/shared/effects/hd.ts';
-import { bundleSpec } from '../../src/shared/effects/bundle.ts';
 import { DEFAULT_BACKGROUND, backgroundScope, backgroundSchema } from '../../src/shared/background.ts';
 import { createPreviewSampler } from '../../src/shared/preview.ts';
 import { buildRig } from '../../src/shared/rig.ts';
@@ -140,23 +139,6 @@ test('Stop keeps scoped background and fixture overrides while removing programm
   assert.ok(dark(part(stopped, 2)), 'a fixture blackout remains dark');
   assert.ok(dark(part(stopped, 3)) && dark(part(stopped, 4)), 'no foreground leaks outside the scope');
   assert.ok(dark(e.draw(1000, { programmePlaying: false, running: false, masterBlackout: true })), 'global Blackout still wins');
-});
-
-test('voices and sequence clips take the scope per fixture', () => {
-  const table = { revision: 0, lanes: [{ id: 'l', kind: 'shared', name: 'l', mute: false, solo: false }],
-    clips: [{ id: 'gap', laneId: 'l', fixtureIds: null, startBeat: 0, lengthBeats: 4, loopBeats: 4, spec: hdGap, seed: [1, 2, 3, 4], mute: false }] };
-  const pad = { id: 'pad', spec: validateSpec(bundleSpec({ patternId: 'p', lengthBeats: 4, table }, false), { internal: true }),
-    targets: null, tier: 'voice', launchSeq: 1, startedAtMs: 0, untilMs: null, anchorBeat: 0, seed: [1, 2, 3, 4] };
-  const voiced = engine({ background: { ...fixed, fixtures: 'selected', selected: [2] } }).draw(500, { voices: [pad] });
-  assert.ok(lit(part(voiced, 2)), 'the selected lamp fills the pad gap');
-  for (const id of [0, 1, 3, 4]) assert.ok(dark(part(voiced, id)), `fixture ${id} keeps the pad's own black`);
-
-  const e = engine({ background: { ...fixed, fixtures: 'wash' } });
-  e.renderer.setSequence({ revision: 1, lanes: table.lanes, clips: table.clips });
-  const sequenceTransport = { startBeat: 0, generation: 0, loop: null };
-  const clipped = e.draw(0, { sequenceRevision: 1, sequenceTransport });
-  for (const id of [0, 1, 2, 3]) assert.ok(lit(part(clipped, id)), `the clip's gap fills lamp ${id}`);
-  assert.ok(dark(part(clipped, 4)), 'the bar keeps the clip gap black');
 });
 
 test('the rehearsal preview applies the same scope as the renderer', () => {

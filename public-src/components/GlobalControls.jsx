@@ -10,34 +10,31 @@ export function controlStatus(c, ready, pending) {
   if (c.ready === false) return 'Renderer starting — Stop, Disarm and Blackout remain available';
   if (c.heldUnavailable || c.fault) return c.heldUnavailable || c.fault;
   if (pending) return 'Applying…';
-  return `${c.paused ? 'Timeline paused' : c.playing ? 'Playing' : 'Stopped'}${c.frozen ? ' · Frozen' : ''}${c.blackout ? ' · Blackout' : ''} · ${c.armed ? 'Armed' : 'Disarmed'}`;
+  return `${c.playing ? 'Playing' : 'Stopped'}${c.frozen ? ' · Frozen' : ''}${c.blackout ? ' · Blackout' : ''} · ${c.armed ? 'Armed' : 'Disarmed'}`;
 }
 
-/** What the programme plays, in words: the selected picture, the Auto show or the loaded sequence by its name. */
-export function programmeName(programme, sequence) {
-  if (programme === 'auto') return 'Auto show';
-  if (programme === 'sequence') return sequence?.loaded?.name ? `sequence ${sequence.loaded.name}` : 'sequence';
-  return 'selected picture';
+/** What the programme plays, in words: the selected picture or the Auto show. */
+function programmeName(programme) {
+  return programme === 'auto' ? 'Auto show' : 'selected picture';
 }
 
 /**
- * The header's one play button: Stop whenever Stop would clear something (a programme playing or paused, or a
- * layer only Stop clears, such as pads over a stopped programme), otherwise Play, named for what it starts.
+ * The header's one play button: Stop whenever Stop would clear something (a programme playing, or a layer only
+ * Stop clears, such as pads over a stopped programme), otherwise Play, named for what it starts.
  */
-export function playButton(c, sequence) {
-  const name = programmeName(c?.programme ?? 'look', sequence);
+export function playButton(c) {
+  const name = programmeName(c?.programme ?? 'look');
   const keeps = 'Background and global controls keep their settings.';
-  if (c?.paused) return { stops: true, label: `Stop ${name}`, title: `The timeline is paused; Resume timeline is in the Sequence view. Stop ends it and clears pads. ${keeps}` };
   if (c?.playing) return { stops: true, label: `Stop ${name}`, title: `Stop ${name}: stops the programme and clears pads. ${keeps}` };
   if (c?.layers) return { stops: true, label: 'Stop and clear pads', title: `Nothing plays, but pads or another layer only Stop clears are on. Stop clears them. ${keeps}` };
   return { stops: false, label: `Play ${name}`, title: `Play ${name}. Freeze, Blackout and output permission keep their settings.` };
 }
 
 /** Auto show on or off, and one Play/Stop button; switching never starts or stops playback. */
-function PlayControl({ c, sequence, ready, pending }) {
+function PlayControl({ c, ready, pending }) {
   const blocked = !ready || pending || c?.ready === false;
   const auto = c?.programme === 'auto';
-  const play = playButton(c, sequence);
+  const play = playButton(c);
   return (
     <div class={`global-play${play.stops ? ' playing' : ''}`}>
       <button type="button" role="switch" class="btn global-control global-auto" aria-checked={auto} aria-label="Auto show" disabled={blocked}
@@ -58,7 +55,7 @@ function PlayControl({ c, sequence, ready, pending }) {
 }
 
 export function GlobalControls() {
-  const { control: c, masterDimmer, sequence } = pick(['control', 'masterDimmer', 'sequence']);
+  const { control: c, masterDimmer } = pick(['control', 'masterDimmer']);
   const ready = connectedSig.value && c?.version === 1;
   const pending = controlPending.value > 0 || c?.pending;
   const [dim, onDim, commitDim] = useDraft(masterDimmer ?? 255, (value) => send({ masterDimmer: value }));
@@ -78,7 +75,7 @@ export function GlobalControls() {
       onClick={() => takeControl(action)}>{label}</button>
   );
   return <div class="global-controls" role="group" aria-label="Global show controls">
-    <PlayControl c={c} sequence={sequence} ready={ready} pending={pending} />
+    <PlayControl c={c} ready={ready} pending={pending} />
     {button(c?.blackout ? <><span class="global-blackout-state" aria-hidden="true"><span class="global-blackout-dot">● </span>Blackout</span>{' '}<span>Restore</span></> : 'Blackout',
       c?.blackout ? 'restore' : 'blackout', c?.blackout, !c?.blackout,
       'Blackout darkens every output. Restore reveals the current picture without changing playback or Freeze.',

@@ -11,8 +11,8 @@ export function attachControlRoutes(app: Express): void {
   app.post('/api/control', asyncHandler(async (req, res) => {
     res.json({ ok: true, control: await control.execute(req.body ?? {}, requestOrigin(req)) });
   }));
-  app.post(['/api/play', '/api/stop', '/api/auto/start', '/api/auto/stop', '/api/sequence/play',
-    '/api/sequence/stop', '/api/outputs/arm', '/api/outputs/toggle', '/api/blackout/toggle', '/api/blackout/off'],
+  app.post(['/api/play', '/api/stop', '/api/auto/start', '/api/auto/stop', '/api/outputs/arm', '/api/outputs/toggle',
+    '/api/blackout/toggle', '/api/blackout/off'],
   () => requireExplicitTransport());
   app.post('/api/outputs/disarm', asyncHandler(async (req, res) => {
     res.json({ ok: true, control: await control.execute({ action: 'disarm' }, requestOrigin(req)), armed: false });

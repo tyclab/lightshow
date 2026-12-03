@@ -7,7 +7,6 @@ import { NowPlaying, PlayingVoices } from './NowPlaying.jsx';
 import { Pads } from './Pads.jsx';
 import { StrobePad } from './StrobePad.jsx';
 import { PaletteStrip } from './PaletteStrip.jsx';
-import { Transport } from './Transport.jsx';
 import { Matrix } from './Matrix.jsx';
 import { SubTabs, SubPanel, useSubTab } from './setup/SubTabs.jsx';
 import { AudioMeters } from './AudioMeters.jsx';
@@ -114,7 +113,6 @@ export function Perform() {
   return (
     <div class="perform-view">
       <StrobesOff perform />
-      <Transport />
       <div class="perform-body">
         <div class="perform-controls">
           <SubTabs view="perform" tabs={INSTRUMENTS} tab={tab} setTab={setTab} label="Instruments" />

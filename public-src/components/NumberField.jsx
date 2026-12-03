@@ -23,27 +23,20 @@ export function createTextDraft() {
   };
 }
 
-// The live status redraws this view many times a second; the text being typed
+// The live state redraws the editor many times a second; the text being typed
 // stays until blur or Enter commits it.
-export function Field({ value, parse = (t) => t, onCommit, ...rest }) {
+export function NumberField({ label, value, step = 1, min, max, onChange }) {
   const draft = useMemo(createTextDraft, []);
   const [, redraw] = useState(0);
-  const done = () => { draft.commit(parse, onCommit); redraw((n) => n + 1); };
-  return (
-    <input {...rest} value={draft.shown(value)}
-      onFocus={() => draft.focus(value)}
-      onInput={(e) => { draft.input(e.currentTarget.value); redraw((n) => n + 1); }}
-      onBlur={done}
-      onKeyDown={(e) => { if (e.key === 'Enter') done(); }} />
-  );
-}
-
-export function NumberField({ label, value, step = 1, min, max, onChange }) {
+  const done = () => { draft.commit(parseNumber, onChange); redraw((n) => n + 1); };
   return (
     <label class="seq-field">
       <span>{label}</span>
-      <Field type="number" value={value} step={step} min={min} max={max} parse={parseNumber} onCommit={onChange} />
+      <input type="number" step={step} min={min} max={max} value={draft.shown(value)}
+        onFocus={() => draft.focus(value)}
+        onInput={(e) => { draft.input(e.currentTarget.value); redraw((n) => n + 1); }}
+        onBlur={done}
+        onKeyDown={(e) => { if (e.key === 'Enter') done(); }} />
     </label>
   );
 }
-

@@ -232,5 +232,5 @@ test('health routes expose liveness and detailed status', async (t) => {
   assert.equal(typeof h.counts.effects, 'number');
   assert.ok(h.counts.effects > 0);
   assert.equal(h.counts.voices, 0);
-  assert.deepEqual(h.counts.sequence, { loaded: 0, playing: 0 });
+  assert.deepEqual(Object.keys(h.counts), ['effects', 'voices']);
 });

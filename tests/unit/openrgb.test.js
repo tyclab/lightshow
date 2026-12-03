@@ -25,7 +25,6 @@ import { showStore } from '../../src/server/show-store.ts';
 import { stopEngine } from '../../src/server/engine.ts';
 import { checkOpenRgb } from '../../src/server/preflight.ts';
 import { createApplier } from '../../src/server/apply.ts';
-import { Sequencer } from '../../src/server/sequencer.ts';
 import { settings } from '../../src/server/settings.ts';
 import * as output from '../../src/server/output.ts';
 import { startLogging, releaseConsole } from '../../src/server/log.ts';
@@ -1011,7 +1010,7 @@ test('Arm answers at once while OpenRGB is slow to describe its devices, and lea
   const applier = createApplier({
     midi: { close() {}, connect() { return true; }, setControlFeedback() {} }, applyPatch() {}, broadcast() {},
   });
-  const deps = { applier, integrations: { broadcast() {}, sequence: { sequencer: new Sequencer({ resolve: () => null }) } } };
+  const deps = { applier, integrations: { broadcast() {} } };
   installControlRuntime(t, deps);
   attachRoutes(app, deps);
   const listener = await new Promise((r) => { const l = app.listen(0, '127.0.0.1', () => r(l)); });

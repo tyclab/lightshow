@@ -76,7 +76,7 @@ test('GET /api/state/live answers every live key, no catalogue and no rig data; 
     assert.deepEqual(rig.filter((key) => key in live), [], 'no rig data: HA reads none of it');
     // What HA's sensor.lightshow and its attribute sensors read.
     const ha = ['armed', 'bpm', 'pattern', 'palette', 'masterDimmer', 'masterBlackout', 'running', 'energyOverride', 'tempoMode',
-      'voices', 'pads', 'paletteOverride', 'safety', 'clock', 'audio', 'sequence'];
+      'voices', 'pads', 'paletteOverride', 'safety', 'clock', 'audio'];
     assert.deepEqual(ha.filter((key) => !(key in live)), [], 'every key HA reads');
     assert.ok(['source', 'bpm'].every((key) => key in live.clock) && ['mode', 'listening'].every((key) => key in live.audio));
     assert.ok(Number.isFinite(live.rigRevision), 'but the revision that moves with it');
