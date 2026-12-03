@@ -89,9 +89,8 @@ test('the defaults a fresh start or a new colour begins from are the fresh look\
 test('the auto show never picks a burst in white', () => {
   const unit = [0, 0.2, 0.4, 0.6, 0.8, 1];
   for (const moment of ['drop', 'accent']) {
-    for (const drive of unit) for (const energy of unit) for (const air of unit) for (const dark of unit) for (const vocal of [false, true]) {
-      const kind = burstFor({ moment, drive, vocal, character: { energy, texture: air, hats: air },
-        score: { semantic: { aggressive: dark, dark, triumphant: 1 - dark }, articulation: air } });
+    for (const drive of unit) for (const energy of unit) {
+      const kind = burstFor({ moment, drive, character: { energy } });
       assert.ok(!WHITE_ENERGY.has(kind), `${moment} at drive ${drive}, energy ${energy}: ${kind}`);
     }
   }

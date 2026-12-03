@@ -110,7 +110,7 @@ test('events, status and the envelope for lining a track up', () => {
     c.live.handleLine(state({ t: i, captured: i + 0.035, flux: i, rms: i / 100 }));
     c.advance(1000);
   }
-  c.live.handleLine(JSON.stringify({ type: 'event', event: { t: 5, type: 'DROP', confidence: 0.45, intensity: 0.8, duration: 0, effect: 'flash' } }));
+  c.live.handleLine(JSON.stringify({ type: 'event', event: { t: 5, type: 'DROP', confidence: 0.45, intensity: 0.8, duration: 0 } }));
   c.live.handleLine('not json');
   assert.deepStrictEqual(events, ['DROP']);
   assert.deepStrictEqual([statuses[0].backend, statuses[0].device, statuses[0].listening], ['soundcard', 'Speakers', false]);

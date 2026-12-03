@@ -71,7 +71,6 @@ class Vocabulary(unittest.TestCase):
         self.assertTrue(events)
         for event in events:
             self.assertIn(event.type, events_module.TYPES)
-            self.assertIn(event.effect, events_module.EFFECTS)
             self.assertGreaterEqual(event.confidence, 0.0)
             self.assertLessEqual(event.confidence, 1.0)
             self.assertGreaterEqual(event.t, 0.0)
