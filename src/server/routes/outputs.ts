@@ -49,12 +49,13 @@ export function attachOutputRoutes(app: Express, ctx: RouteContext): void {
 
   app.get('/api/hue/status', (_req, res) => {
     const config = output.getHueConfig();
+    // Both lists are the bridge sessions', so each bridge has its status.
     const live = new Map(output.getHueStatus().map((s) => [s.id, s]));
     res.json({
       ok: true,
       latencyMs: config.latencyMs,
       bridges: config.bridges.map((b) => {
-        const session = live.get(b.id);
+        const session = live.get(b.id)!;
         return {
           id: b.id,
           label: b.label,
@@ -63,10 +64,13 @@ export function attachOutputRoutes(app: Express, ctx: RouteContext): void {
           paired: !!(b.username && b.clientKey),
           applicationId: b.applicationId,
           area: b.entertainmentId,
-          configured: !!session?.configured,
-          stream: session ? session.status : 'idle',
-          lastError: session ? session.error : null,
-          occupiedBy: session ? session.occupiedBy : null,
+          configured: session.configured,
+          stream: session.status,
+          lastError: session.error,
+          occupiedBy: session.occupiedBy,
+          state: session.state,
+          reason: session.reason,
+          fix: session.fix,
         };
       }),
     });

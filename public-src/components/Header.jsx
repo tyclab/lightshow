@@ -9,6 +9,7 @@ import { BRAND, PRODUCT } from '../brand.js';
 import { controlPending } from '../control.js';
 import { autoStatus } from '../auto-status.js';
 import { useDismiss } from '../popover.js';
+import { hueStateWords, hueSummary } from '../hue-state.js';
 
 // The themes, and what each is for. `system` follows the device's setting.
 const THEMES = [
@@ -71,26 +72,30 @@ function BpmPill({ bpm, running, source }) {
   );
 }
 
-// Another app streaming an area on a bridge leaves the lightshow's Hue lamps without the show: say so
-// before and while armed, one tap from the bridge's card.
-export function HuePill({ bridges }) {
-  const list = Array.isArray(bridges) ? bridges : [];
-  const held = list.filter((b) => b.occupiedBy);
-  if (held.length) {
-    const what = held.map((b) => b.problem).join('\n');
+// The bridges' state in one pill; while the show cannot reach a bridge's lamps it warns and leads to the bridge's card.
+function HuePill({ hue }) {
+  if (!hue) {
     return (
-      <a class="stat-pill alert" href="./#rig/outputs" data-hue="held" title={what} aria-label={`Hue busy: ${what}`}>
+      <div class="stat-pill" data-hue="none" title="Hue: no bridge is on and set up (Rig → Outputs)">
         <span class="label">Hue</span>
-        <span>busy</span>
-      </a>
+        <span>—</span>
+      </div>
     );
   }
+  if (!hue.warned.length) {
+    return (
+      <div class="stat-pill" data-hue="fine" title={hue.title}>
+        <span class="label">Hue</span>
+        <span>{hue.words}</span>
+      </div>
+    );
+  }
+  const states = [...new Set(hue.warned.map((b) => b.state))];
   return (
-    <div class="stat-pill" data-hue={list.length ? 'free' : 'none'}
-      title={list.length ? 'Hue: no other app streams to the bridges' : 'Hue: no bridge is on and set up (Rig → Outputs)'}>
+    <a class="stat-pill alert" href="./#rig/outputs" data-hue="warn" title={hue.title}>
       <span class="label">Hue</span>
-      <span>{list.length ? 'free' : '—'}</span>
-    </div>
+      <span>{states.length === 1 ? hueStateWords(states[0]) : 'not ready'}</span>
+    </a>
   );
 }
 
@@ -101,6 +106,7 @@ export function StatusDetails() {
   const energy = s.energyOverride;
   const auto = autoStatus(s);
   const ready = connected && s.control?.version === 1;
+  const hue = hueSummary(s.hue);
   return (
     <div class="status-details-body">
       <p class="status-details-show">{controlStatus(s.control ?? {}, ready, controlPending.value > 0 || s.control?.pending)}</p>
@@ -124,17 +130,22 @@ export function StatusDetails() {
           <span class="label">Auto</span>
           <span>{auto.id === 'playing' ? 'by ear' : 'off'}</span>
         </div>
-        <HuePill bridges={s.hue} />
+        <HuePill hue={hue} />
         <div class="stat-pill conn" title={connected ? 'Connected' : 'Disconnected'}>
           <div class={`status-dot ${connected ? 'connected' : ''}`} />
           <span>{connected ? 'Online' : 'Offline'}</span>
         </div>
       </div>
+      {hue && hue.warned.map((b) => <p key={b.id} class="status-details-hue">{b.reason} {b.fix}</p>)}
     </div>
   );
 }
 
-/** BPM and the connection without a tap; the rest of the status one tap away. A bridge held by another app shows on the chip. */
+/**
+ * BPM, the connection and the Hue bridges without a tap; the rest of the status one tap away. The Hue line names
+ * each bridge the show cannot reach with its reason; it is one line under the others whatever it reads, cut to the
+ * chip's width, so the chip keeps its box.
+ */
 function StatusChip() {
   const connected = connectedSig.value;
   const s = pick(['bpm', 'running', 'hue']);
@@ -142,16 +153,19 @@ function StatusChip() {
   const trigger = useRef(null);
   const panel = useRef(null);
   useDismiss(open, () => setOpen(false), trigger, panel);
-  const held = (Array.isArray(s.hue) ? s.hue : []).some((b) => b.occupiedBy);
+  const hue = hueSummary(s.hue);
+  const warns = !!hue && hue.warned.length > 0;
   return (
-    <div class="header-status">
-      <button ref={trigger} type="button" class={`status-chip${held ? ' alert' : ''}${s.running ? ' live' : ''}`} aria-expanded={open}
-        aria-controls={open ? 'status-details' : undefined} title="Status details" onClick={() => setOpen(!open)}>
-        <span class={`status-dot ${connected ? 'connected' : ''}`} aria-hidden="true" />
-        <span class="status-chip-bpm">{formatBpm(s.bpm, true)}</span>
-        <span class="status-chip-unit">BPM</span>
-        <span class="status-chip-conn">{connected ? 'Online' : 'Offline'}</span>
-        {held && <span class="status-chip-alert">Hue busy</span>}
+    <div class={`header-status${hue ? ' has-hue' : ''}`}>
+      <button ref={trigger} type="button" class={`status-chip${warns ? ' alert' : ''}${s.running ? ' live' : ''}`} aria-expanded={open}
+        aria-controls={open ? 'status-details' : undefined} title={warns ? hue.title : 'Status details'} onClick={() => setOpen(!open)}>
+        <span class="status-chip-main">
+          <span class={`status-dot ${connected ? 'connected' : ''}`} aria-hidden="true" />
+          <span class="status-chip-bpm">{formatBpm(s.bpm, true)}</span>
+          <span class="status-chip-unit">BPM</span>
+          <span class="status-chip-conn">{connected ? 'Online' : 'Offline'}</span>
+        </span>
+        {hue && <span class={`status-chip-hue${warns ? ' warn' : ''}`}>Hue {hue.words}</span>}
         <span class="sr-only">: status details</span>
       </button>
       {open && <div ref={panel} id="status-details" class="header-popover status-details" role="group" aria-label="Status details">

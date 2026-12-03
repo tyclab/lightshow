@@ -1,16 +1,19 @@
 import { messageOf } from '../errors.ts';
 import {
-  REST_TIMEOUT_MS, AREAS_PATH, bridgeRequest, describeClipError, setStreaming, isForeign, occupantOf, occupiedProblem,
+  REST_TIMEOUT_MS, bridgeRequest, faultOf, readAreas, setStreaming, isForeign, occupantOf, occupiedProblem,
   ownership, isConfigured,
 } from './hue-clip.ts';
-import type { HueBridgeConfig, HueState, HueOccupant, ClipList, ClipChannel, ClipEntertainmentConfig } from './hue-clip.ts';
+import type { HueBridgeConfig, HueFault, HueState, HueStreamConfig, HueOccupant, ClipList, ClipChannel, ClipEntertainmentConfig } from './hue-clip.ts';
+import { hueBridgeState, hueFaultState } from './hue-state.ts';
+import type { HueBridgeState, HueWatch } from './hue-state.ts';
 import type { HueLight } from '../types/rig.ts';
 import type { HueStreamStatus } from './hue-stream.ts';
 import { isArmed, onArmedChange } from './armed.ts';
 
-export type { HueBridgeConfig, HueState, HueOccupant, HueStreamStatus };
+export type { HueBridgeConfig, HueState, HueOccupant, HueStreamStatus, HueBridgeState };
 
-export interface HueStatus {
+/** A bridge for whoever asks: `state`, `reason` and `fix` are the one truth (hue-state.ts), `status` and `error` the stream's own. */
+export interface HueStatus extends HueBridgeState {
   id: string;
   label: string;
   status: HueState;
@@ -22,8 +25,8 @@ export interface HueStatus {
   occupiedBy: HueOccupant | null;
 }
 
-/** What /api/state carries per enabled, set-up bridge, so the header and HA see a held bridge. */
-export interface HueLiveStatus {
+/** What /api/state carries per enabled, set-up bridge, for the header and Home Assistant; `problem` is set while held. */
+export interface HueLiveStatus extends HueBridgeState {
   id: string;
   label: string;
   status: HueState;
@@ -405,11 +408,15 @@ class HueSession {
   private identityError: string | null = null;
   private identityRetryAt = 0;
   private identityDelay = RETRY_BASE_MS;
-  private stream: { status: HueState; error: string | null } = { status: IDLE, error: null };
+  private stream: { status: HueState; error: string | null; fault: HueFault | null } = { status: IDLE, error: null, fault: null };
   private readonly sink: () => ApplicationIdSink | null;
   private occupant: HueOccupant | null = null;
   private occupantAt = 0;
-  private watching = false;
+  private reading: Promise<void> | null = null;
+  // What the last read of the area list found, armed or not, and whether it showed the stream's failure to be over.
+  private watch: HueWatch = { read: 'pending' };
+  private refuted = false;
+  private retry = 0;
   private watchFailures = 0;
   private watchNextAt = 0;
   private readonly areaSink: () => AreaSink | null;
@@ -445,6 +452,15 @@ class HueSession {
     return this.stream;
   }
 
+  /** The one state every reader shows. */
+  private bridgeState(): HueBridgeState {
+    return hueBridgeState({
+      label: this.name, enabled: !!this.config.enabled, configured: this.isConfigured(), armed: this.armed,
+      watch: this.watch, occupant: this.occupant, unverified: !!this.identityError, stream: this.stream,
+      refuted: this.refuted, unresolved: darkLamps(this.id),
+    });
+  }
+
   getStatus(): HueStatus {
     const { status, error } = this.state();
     return {
@@ -457,6 +473,7 @@ class HueSession {
       entertainmentId: this.config.entertainmentId,
       error,
       occupiedBy: this.occupant ? { ...this.occupant } : null,
+      ...this.bridgeState(),
     };
   }
 
@@ -467,6 +484,7 @@ class HueSession {
       status: this.state().status,
       occupiedBy: this.occupant ? { ...this.occupant } : null,
       problem: this.occupant ? occupiedProblem(this.name, this.occupant) : null,
+      ...this.bridgeState(),
     };
   }
 
@@ -483,18 +501,33 @@ class HueSession {
 
   // Read-only: reports another app's stream and never stops it. The selected area goes to the area sink when it
   // was not handed on since the last arm, ended session or change of the bridge, and whenever its grouping differs.
-  async checkArea(force = false): Promise<void> {
+  checkArea(force = false): Promise<void> {
     if (!this.config.enabled || !this.isConfigured()) {
       this.occupant = null;
-      return;
+      return Promise.resolve();
     }
-    if (this.watching) {
+    if (this.reading) {
       // The read under way may have left before what asks for this one: it is read again right after.
       if (force) this.again = true;
-      return;
+      return this.reading;
     }
-    if (!force && Date.now() < this.watchNextAt) return;
-    this.watching = true;
+    if (!force && Date.now() < this.watchNextAt) return Promise.resolve();
+    const reading = this.readArea().finally(() => {
+      this.reading = null;
+      if (this.again) {
+        this.again = false;
+        void this.checkArea(true);
+      }
+    });
+    this.reading = reading;
+    return reading;
+  }
+
+  /** The read under way, or one now whatever the back-off says: the pre-show check asks before it answers. */
+  read(): Promise<void> { return this.reading ?? this.checkArea(true); }
+
+  // Never throws. What it finds is the bridge's state for every reader, armed or not.
+  private async readArea(): Promise<void> {
     const config = { ...this.config };
     const epoch = this.areaEpoch;
     const identity = config.applicationId || this.resolvedApplicationId;
@@ -502,29 +535,53 @@ class HueSession {
       && this.config.entertainmentId === config.entertainmentId && !!this.config.enabled;
     const current = () => same() && epoch === this.areaEpoch;
     try {
-      const parsed = await bridgeRequest(config.host, { path: AREAS_PATH, key: config.username }) as ClipList<ClipEntertainmentConfig>;
-      const error = describeClipError(parsed);
-      if (error) throw new Error(error);
-      if (!Array.isArray(parsed?.data)) throw new Error('invalid area list');
+      const parsed = await readAreas(config.host, config.username);
       this.watchFailures = 0;
       this.watchNextAt = 0;
       const area = parsed.data.find((a) => a && typeof a.id === 'string' && isForeign(a, config, identity));
-      if (same()) this.noteOccupant(area ? occupantOf(area) : null);
       const selected = parsed.data.find((a) => a && a.id === config.entertainmentId);
+      if (same()) {
+        this.noteOccupant(area ? occupantOf(area) : null);
+        this.noteWatch(selected ? { read: 'ok', own: selected.status === 'active' && selected.active_streamer?.rid === identity }
+          : { read: 'area-missing' });
+        this.refute();
+      }
       if (current()) await this.followSelected(config, selected || null, current);
     } catch (err) {
       this.watchFailures++;
       this.watchNextAt = Date.now() + Math.min(RETRY_MAX_MS, AREA_WATCH_MS * 2 ** this.watchFailures);
       // An unreadable bridge is not a held one; the stream reports its own failure.
-      if (same()) this.noteOccupant(null);
-      if (current()) this.areaFailed(`could not read the entertainment area: ${messageOf(err)}`);
-    } finally {
-      this.watching = false;
-      if (this.again) {
-        this.again = false;
-        void this.checkArea(true);
+      if (same()) {
+        this.noteOccupant(null);
+        this.noteWatch({ read: 'failed', fault: faultOf(err) ?? 'bridge-error', error: messageOf(err) });
       }
+      if (current()) this.areaFailed(`could not read the entertainment area: ${messageOf(err)}`);
     }
+  }
+
+  // Logged once when a read starts to fail and once when it is fine again. Armed with the area not handed on,
+  // areaFailed says the failure, so it is not said twice.
+  private noteWatch(next: HueWatch): void {
+    const was = this.watch;
+    this.watch = next;
+    const kind = (watch: HueWatch) => (watch.read === 'failed' ? watch.fault : watch.read);
+    if (kind(was) === kind(next)) return;
+    if (next.read === 'failed' || next.read === 'area-missing') {
+      const said = next.read === 'failed' ? hueFaultState(this.name, next.fault, next.error) : hueFaultState(this.name, 'area-missing');
+      if (this.fresh || !this.armed) console.warn(`[hue] ${said.reason}`);
+    } else if (was.read === 'failed') console.log(`[hue] ${this.name}: the bridge answers again`);
+    else if (was.read === 'area-missing') console.log(`[hue] ${this.name}: the bridge has the picked entertainment area again`);
+  }
+
+  // A stream refused for another app's hold, or left with a release it could not make, waits on its retry timer
+  // (2 s to 60 s). When this read shows the hold or the session gone, that failure is over: it is no longer said,
+  // and armed the sender tries again at its next frame.
+  private refute(): void {
+    if (this.stream.status !== FAILED || this.refuted || this.watch.read !== 'ok') return;
+    const over = this.stream.fault === 'held' ? !this.occupant : this.stream.fault === 'release-failed' && !this.watch.own;
+    if (!over) return;
+    this.refuted = true;
+    if (this.armed) this.retry++;
   }
 
   // Never throws: the list was read, so a failure here says nothing about who holds the bridge.
@@ -615,7 +672,7 @@ class HueSession {
 
   /** Armed with the area not handed on yet: read it, backing off from 2 s to 60 s while that fails. */
   awaitArea(): void {
-    if (!this.armed || this.fresh || this.watching || !this.config.enabled || !this.isConfigured()) return;
+    if (!this.armed || this.fresh || this.reading || !this.config.enabled || !this.isConfigured()) return;
     if (Date.now() < this.areaRetryAt || !this.areaSink()) return;
     void this.checkArea(true);
   }
@@ -647,16 +704,18 @@ class HueSession {
     }
     if (moved || previous.enabled !== this.config.enabled) {
       this.area = null;
+      this.watch = { read: 'pending' };
+      this.refuted = false;
       this.unread();
     }
     return { ...this.config };
   }
 
   /** What a sender streams with, once the bridge is on, set up and its application identity is known. */
-  streamConfig(): HueBridgeConfig | null {
+  streamConfig(): HueStreamConfig | null {
     const identity = this.config.applicationId || this.resolvedApplicationId;
     if (!this.config.enabled || !this.isConfigured() || !identity) return null;
-    return { ...this.config, applicationId: identity };
+    return { ...this.config, applicationId: identity, retry: this.retry };
   }
 
   // DTLS needs the application id; one paired before it was stored is looked up here, never by a sender.
@@ -699,7 +758,10 @@ class HueSession {
   applyStream(report: HueStreamStatus): void {
     const was = this.stream.status;
     const ended = live(was) && (!live(report.status) || (was === 'streaming' && report.status === 'connecting'));
-    this.stream = { status: report.status, error: report.error };
+    const fault = report.fault ?? null;
+    // The sender reports every bridge whenever one of them changes: only a report that differs is news of this one.
+    if (was !== report.status || this.stream.error !== report.error || this.stream.fault !== fault) this.refuted = false;
+    this.stream = { status: report.status, error: report.error, fault };
     if (ended) this.sessionEnded();
     if (report.at > this.occupantAt) this.noteOccupant(report.occupiedBy, report.at);
   }
@@ -712,7 +774,8 @@ class HueSession {
 
   resetStream(): void {
     const ended = live(this.stream.status);
-    this.stream = { status: IDLE, error: null };
+    this.stream = { status: IDLE, error: null, fault: null };
+    this.refuted = false;
     if (ended) this.sessionEnded();
   }
 }
@@ -724,6 +787,11 @@ function setApplicationIdSink(fn: ApplicationIdSink | null): void { onApplicatio
 
 let onArea: AreaSink | null = null;
 function setAreaSink(fn: AreaSink | null): void { onArea = fn; }
+
+/** Which of a bridge's lamps in the patch its area resolves to no channel, by label: the patch's side says (hue-sections.ts). */
+export type DarkLampSource = (bridge: string) => readonly string[];
+let darkLamps: DarkLampSource = () => [];
+function setDarkLampSource(fn: DarkLampSource | null): void { darkLamps = fn || (() => []); }
 
 // Every arm passes each bridge's area through a fresh read before its lamps stream.
 onArmedChange(() => { for (const session of sessions.values()) session.noteArmed(isArmed()); });
@@ -742,6 +810,8 @@ function configureBridges(list: readonly HueBridgeConfig[]): void {
       const created = new HueSession(bridge, () => onApplicationId, () => onArea);
       sessions.set(bridge.id, created);
       created.noteArmed(isArmed());
+      // Paired or switched on between two rounds of the watch: read now, not up to 10 s later.
+      if (areaWatch) void created.checkArea();
     }
   }
 }
@@ -758,13 +828,21 @@ function liveStatusAll(): HueLiveStatus[] {
   return listSessions().filter((s) => s.getConfig().enabled && s.isConfigured()).map((s) => s.liveStatus());
 }
 
+/** A bridge's status after a fresh read of it. */
+async function readBridge(id: string): Promise<HueStatus | null> {
+  const session = sessions.get(id);
+  if (!session) return null;
+  await session.read();
+  return session.getStatus();
+}
+
 /**
  * The bridges a sender may stream to. With `resolve` (armed), an enabled, set-up bridge whose application id is
  * not known yet is looked up, with backoff, and joins once it is; disarmed, a failed lookup is forgotten.
  * Armed, a bridge whose area was not read since the arm is read, with backoff as well.
  */
-function streamConfigs({ resolve = false }: { resolve?: boolean } = {}): HueBridgeConfig[] {
-  const out: HueBridgeConfig[] = [];
+function streamConfigs({ resolve = false }: { resolve?: boolean } = {}): HueStreamConfig[] {
+  const out: HueStreamConfig[] = [];
   for (const session of sessions.values()) {
     if (resolve) session.awaitArea();
     const config = session.streamConfig();
@@ -856,6 +934,7 @@ export {
   fetchApplicationId,
   setApplicationIdSink,
   setAreaSink,
+  setDarkLampSource,
   listEntertainmentConfigs,
   fetchLampNames,
   nameChannel,
@@ -876,6 +955,7 @@ export {
   getConfigs,
   getStatusAll,
   liveStatusAll,
+  readBridge,
   streamConfigs,
   applyStreamStatus,
   resetStreamStatus,

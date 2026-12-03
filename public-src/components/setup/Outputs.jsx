@@ -4,6 +4,7 @@ import { pick, connectedSig, toast } from '../../state.js';
 import { settingsSig, loadSettings, saveSettings, networkInterfaces, post, at } from '../../setup-state.js';
 import { footprintOf, hasNoAddress } from '../../../src/shared/placement.ts';
 import { identify } from '../../rig-ui.js';
+import { hueStateWords } from '../../hue-state.js';
 import { SettingsSection } from './Section.jsx';
 import { ARTNET, SACN, HUE } from './specs.js';
 import { HardwareSettings } from './Hardware.jsx';
@@ -541,8 +542,6 @@ function OpenRgb() {
 
 // ── Philips Hue ──────────────────────────────────────────────────────────────
 
-/** What a lamp can show, as the bridge reports it (server/hue.ts). */
-
 /**
  * Change one bridge's entry: the list is saved back through the settings as
  * any setting is. The keys come to the page blank and go back blank, which
@@ -556,11 +555,11 @@ async function saveBridge(id, patch) {
 }
 
 /**
- * One bridge: its name, whether it is on, the area it streams, and the
- * area's lamps with Add and Identify. `patched` is channel → fixture label
- * for the lamps of this bridge already in the patch.
+ * One bridge: its name, whether it is on, its state as the live state has it,
+ * the area it streams, and the area's lamps with Add and Identify. `patched`
+ * is the fixtures of this bridge already in the patch.
  */
-function HueBridge({ bridge, live, patched, onChanged, onPair, notify }) {
+export function HueBridge({ bridge, live, patched, onChanged, onPair, notify }) {
   const [areas, setAreas] = useState(null);         // /api/hue/:bridge/areas: the list, or { error }
   const [lamps, setLamps] = useState(null);         // /api/hue/:bridge/lamps: { area, lamps } or { error }
   const [area, setArea] = useState(bridge.area);
@@ -568,15 +567,20 @@ function HueBridge({ bridge, live, patched, onChanged, onPair, notify }) {
   const [busy, setBusy] = useState(false);
   useEffect(() => { setArea(bridge.area); }, [bridge.area]);
   useEffect(() => { setLabel(bridge.label); }, [bridge.label]);
+  // The bridge's state is the server's (hue-state.ts): live for a bridge that is on and set up, else as its settings
+  // have it. While the show cannot reach the bridge its reason says why: the lists' own errors would say it twice,
+  // and the lists are read again once the reason is gone.
+  const state = live ? live.state : bridge.state;
+  const reason = live ? live.reason : null;
   useEffect(() => {
     if (!bridge.paired) { setAreas(null); return; }
     getJson(`api/hue/${bridge.id}/areas`).then((res) => setAreas(res.ok ? res.areas || [] : { error: res.error }));
-  }, [bridge.id, bridge.paired]);
+  }, [bridge.id, bridge.paired, !reason]);
   // The lamps of the area being streamed to: read again when another is picked.
   useEffect(() => {
     if (!bridge.paired || !bridge.area) { setLamps(null); return; }
     getJson(`api/hue/${bridge.id}/lamps`).then((res) => setLamps(res.ok ? res : { error: res.error }));
-  }, [bridge.id, bridge.paired, bridge.area]);
+  }, [bridge.id, bridge.paired, bridge.area, !reason]);
 
   const save = async (patch) => {
     setBusy(true);
@@ -623,30 +627,20 @@ function HueBridge({ bridge, live, patched, onChanged, onPair, notify }) {
   const options = Array.isArray(areas) ? areas : [];
   const known = options.some((a) => a.id === area);
   const areaId = `hue-area-${bridge.id}`;
-  // The live state follows the bridge between page loads; /api/hue/status is read once.
-  const stream = live ? live.status : bridge.stream;
-  const held = live ? live.occupiedBy : bridge.occupiedBy;
   return (
     <div class="hue-bridge" data-bridge={bridge.id}>
       <div class="discovery-head hue-bridge-head">
         <input class="hue-bridge-label" type="text" maxLength={64} value={label} aria-label={`Name of the bridge at ${bridge.host}`}
           onInput={(e) => setLabel(e.target.value)} />
         <span class="mono">{bridge.host}</span>
-        <span class={`setting-help ${stream === 'failed' ? 'setting-note warn' : ''}`}>
-          {bridge.paired ? 'paired' : 'not paired'} · stream: {stream}{bridge.lastError && !held ? ` — ${bridge.lastError}` : ''}
-        </span>
+        <span class="setting-help" data-hue-state={state}>{bridge.paired ? 'paired' : 'not paired'} · {hueStateWords(state)}</span>
         <label class="hue-bridge-enabled">
           <input type="checkbox" checked={!!bridge.enabled} disabled={busy} onChange={(e) => save({ enabled: e.target.checked })} /> Enabled
         </label>
         <button type="button" class="btn sm" title="Press the round button on the bridge, then this" onClick={() => onPair(bridge.host)}>Pair again</button>
         <button type="button" class="btn sm danger" onClick={forget}>Forget</button>
       </div>
-      {held && (
-        <p class="setting-help setting-note warn hue-held" role="status">
-          Area "{held.area}" is streaming from another app (a Sync Box, the Hue app or another controller){held.streamer ? `, app ${held.streamer.slice(0, 8)}` : ''}.
-          The lightshow cannot stream to this bridge until it stops, and starts by itself once the area is free.
-        </p>
-      )}
+      {reason && <p class="setting-help setting-note warn hue-reason" role="status">{reason} {live.fix}</p>}
       <div class="inline-form">
         <label for={areaId}>Entertainment area</label>
         <select id={areaId} value={area} disabled={!bridge.paired} onChange={(e) => setArea(e.target.value)}>
@@ -659,9 +653,9 @@ function HueBridge({ bridge, live, patched, onChanged, onPair, notify }) {
         </select>
         <button type="button" class="btn sm active" disabled={busy || !dirty}
           onClick={() => save({ label: label.trim() || bridge.host, entertainmentId: area })}>Apply</button>
-        {areas && areas.error && <span class="setting-help setting-note warn">{areas.error}</span>}
+        {!reason && areas && areas.error && <span class="setting-help setting-note warn">{areas.error}</span>}
       </div>
-      {lamps && lamps.error && <p class="setting-help setting-note warn">{lamps.error}</p>}
+      {!reason && lamps && lamps.error && <p class="setting-help setting-note warn">{lamps.error}</p>}
       {lamps && lamps.area && (
         <>
           <div class="discovery-head">

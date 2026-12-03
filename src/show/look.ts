@@ -1,36 +1,26 @@
 // The live director's helpers (live-director.ts): which looks an automatic show may pick, which to pick for what
 // is playing, and the burst a drop or an accent gets.
 
-import { blend, unit } from './score.ts';
 import { V2_PRESETS } from '../shared/effects/v2/presets.ts';
 import { requiresAcknowledgement } from '../shared/effects/registry.ts';
-import type { Reading, Score } from './score.ts';
 
-export type Character = Partial<Reading>;
+/** What is playing, each level 0 to 1: the director reads it off the live bands (live-director.ts onReading). */
+export interface Character {
+  kick?: number;
+  bassline?: number;
+  vocal?: number;
+  hats?: number;
+  texture?: number;
+  energy?: number;
+  pulse?: number;
+}
 
 /** The energy effect a burst plays (presets.ts ENERGY_EFFECTS): never one in white, which plays only when picked. */
-export type BurstKind = 'color-strobe' | 'uv-wash' | 'kill' | 'glow';
+export type BurstKind = 'color-strobe' | 'kill' | 'glow';
 
-const SUBGENRE_PATTERNS: Record<string, string[]> = {
-  edm:       ['pairs', 'runner', 'ensemble', 'split', 'stack-up', 'random-flash', 'hit', 'sections', 'comet', 'burst', 'drums'],
-  dubstep:   ['random-flash', 'stack-up', 'split', 'pairs', 'ensemble', 'hit', 'sections', 'burst', 'drums'],
-  trance:    ['ribbon', 'sparkle', 'wave', 'twinkle', 'runner', 'ensemble', 'sections', 'gradient', 'plasma', 'stems'],
-  disco:     ['ping-pong', 'chase', 'sparkle', 'pairs', 'sections', 'split', 'comet', 'drums'],
-  hiphop:    ['pairs', 'split', 'ensemble', 'stack-up', 'runner', 'sections', 'burst', 'drums', 'stems'],
-  pop:       ['ping-pong', 'wave', 'ensemble', 'sparkle', 'pairs', 'split', 'gradient', 'comet', 'stems'],
-  funk:      ['ping-pong', 'pairs', 'runner', 'chase', 'ensemble', 'sections', 'split', 'comet', 'drums', 'stems'],
-  rock:      ['chase', 'runner', 'pairs', 'ping-pong', 'stack-up', 'ensemble', 'comet', 'drums', 'stems'],
-  metal:     ['stack-up', 'split', 'random-flash', 'runner', 'pairs', 'hit', 'burst', 'drums'],
-  country:   ['wave', 'chase', 'runner', 'ping-pong', 'fade', 'ribbon', 'gradient', 'stems'],
-  reggae:    ['wave', 'fade', 'ribbon', 'chase', 'ping-pong', 'pairs', 'gradient', 'stems'],
-  latin:     ['ping-pong', 'runner', 'chase', 'pairs', 'wave', 'ensemble', 'comet', 'drums'],
-  jazz:      ['ribbon', 'solid', 'fade', 'wave', 'twinkle', 'sparkle', 'plasma', 'gradient'],
-  classical: ['ribbon', 'solid', 'fade', 'wave', 'twinkle', 'gradient'],
-  folk:      ['ribbon', 'solid', 'fade', 'wave', 'twinkle', 'gradient'],
-  ambient:   ['ribbon', 'solid', 'fade', 'wave', 'twinkle', 'sparkle', 'plasma', 'gradient'],
-};
+const unit = (v: number | undefined, fallback = 0): number => (Number.isFinite(v) ? Math.max(0, Math.min(1, v as number)) : fallback);
 
-const RHYTHMIC = new Set(['chase', 'chase-rev', 'runner', 'pairs', 'ping-pong',
+const RHYTHMIC = new Set(['chase', 'runner', 'pairs', 'ping-pong',
   'split', 'sections', 'stack-up', 'random-flash', 'hit', 'color-cycle', 'comet', 'burst', 'drums']);
 const FLOWY = new Set(['solid', 'fade', 'wave', 'sparkle', 'twinkle', 'gradient', 'plasma']);
 
@@ -63,57 +53,35 @@ for (const id of [...RHYTHMIC]) for (const spatial of SPATIAL_MATCH[id] ?? []) R
 for (const id of [...FLOWY]) for (const spatial of SPATIAL_MATCH[id] ?? []) FLOWY.add(spatial);
 
 function goldenStep(index: number, length: number): number {
-  if (!length) return 0;
-  if (length === 2) return index & 1;
   return Math.round(index * length * 0.618033988749895) % length;
 }
 
-function pickPattern({ character, available, score = null, seed = 0, drive = 0.5,
-  dance = 0.5, pixels = false, usable, pictures = null, avoid = null }: {
-  character?: Character | null;
+function pickPattern({ character: c, available, seed = 0, drive = 0.5, dance = 0.5, pixels = false, usable }: {
+  character: Character;
   available: ReadonlySet<string>;
-  score?: Score | null;
   seed?: number;
   drive?: number;
   dance?: number;
   pixels?: boolean;
   usable?: ReadonlySet<string>;
-  pictures?: ReadonlySet<string> | null;
-  avoid?: ReadonlySet<string> | null;
 }): string {
   available = new Set([...available].filter((id) => automaticPattern(id, usable)));
-  const c: Character = character || {};
   const low = unit(c.kick) * 0.6 + unit(c.bassline) * 0.4;
   const voice = unit(c.vocal);
   const air = unit(c.texture) * 0.6 + unit(c.hats) * 0.4;
   const energy = unit(c.energy, 0.4);
   const pulse = unit(c.pulse, 0.4);
 
-  const genrePool = new Set([...blend(score ? score.subgenre : {}, SUBGENRE_PATTERNS).keys()]);
-  for (const id of [...genrePool]) for (const spatial of SPATIAL_MATCH[id] ?? []) genrePool.add(spatial);
-  const trust = unit(score && score.genreTrust);
-
-  const pictured = (pixelPool: string[]) => (pixels ? pixelPool : pictures ? pixelPool.filter((p) => pictures.has(p)) : []);
-  const pickFrom = (pool: string[], pixelPool: string[] = []): string => {
-    let filtered = [...pool, ...pictured(pixelPool)].filter((p) => available.has(p));
+  const pickFrom = (pool: string[], pixelPool: string[]): string => {
+    let filtered = [...pool, ...(pixels ? pixelPool : [])].filter((p) => available.has(p));
     const spatial = [...pool, ...pixelPool].flatMap((p) => SPATIAL_MATCH[p] ?? []).filter((p) => available.has(p));
     if (spatial.length) filtered = [...new Set(spatial)];
-    if (trust >= 0.25 && genrePool.size) {
-      const biased = filtered.filter((p) => genrePool.has(p));
-      if (biased.length) filtered = biased;
-    }
     if (dance >= 0.55) {
       const rhythmic = filtered.filter((p) => !FLOWY.has(p));
       if (rhythmic.length) filtered = rhythmic;
     } else if (dance <= 0.3) {
       const flowy = filtered.filter((p) => !RHYTHMIC.has(p));
       if (flowy.length) filtered = flowy;
-    }
-    if (avoid && avoid.size) {
-      const fresh = filtered.filter((p) => !avoid.has(p));
-      const wide = [...pool, ...pictured(pixelPool)].filter((p) => available.has(p) && !avoid.has(p));
-      if (fresh.length) filtered = fresh;
-      else if (wide.length) filtered = wide;
     }
     if (!filtered.length) {
       return available.has('ribbon') ? 'ribbon'
@@ -149,32 +117,11 @@ function pickPattern({ character, available, score = null, seed = 0, drive = 0.5
   return pickFrom(['chase', 'runner', 'ping-pong', 'pairs', 'ensemble', 'ribbon', 'wave', 'color-cycle'], ['comet', 'gradient', 'stems']);
 }
 
-function burstFor({ moment = 'accent', character, score, drive,
-  headroom = true, vocal = false }: {
-  moment?: 'accent' | 'drop';
-  character?: Character | null;
-  score?: Score | null;
-  drive: number;
-  headroom?: boolean;
-  vocal?: boolean;
-}): BurstKind {
-  const c: Character = character || {};
-  const semantic: Record<string, number> = (score && score.semantic) || {};
-  const energy = unit(c.energy);
-  const articulation = unit(score && score.articulation, 0.5);
-  const aggressive = Math.max(unit(semantic.aggressive), unit(semantic.dark));
-
+// An accent's pick is the dark unless the passage is quiet; the director plays the glow in its place (live-director.ts).
+function burstFor({ moment, character, drive }: { moment: 'accent' | 'drop'; character: Character; drive: number }): BurstKind {
+  const energy = unit(character.energy);
   if (moment === 'drop') return drive < 0.45 || energy < 0.3 ? 'glow' : 'color-strobe';
-
-  if (drive < 0.32 || energy < 0.3) return 'glow';
-  if (vocal) return drive >= 0.75 && energy > 0.65 ? 'kill' : 'glow';
-  if (articulation >= 0.5) return 'kill';
-  if (aggressive > 0.55 && drive >= 0.5) return 'uv-wash';
-  // Compressed masters need contrast from darkness rather than another bright accent.
-  if (!headroom) return drive >= 0.55 ? 'kill' : 'glow';
-  if (drive < 0.45) return 'glow';
-  if (drive < 0.6) return 'kill';
-  return 'color-strobe';
+  return drive < 0.32 || energy < 0.3 ? 'glow' : 'kill';
 }
 
 export {
