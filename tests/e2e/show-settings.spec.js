@@ -111,6 +111,20 @@ test('the keyboard opens a tile\'s settings: Tab from the tile to its pencil, En
   await expect(tile(page, ids[ids.indexOf('v2.aurora') + 1])).toBeFocused();
 });
 
+test('a digit pressed in the open sheet is no shortcut of the page under it: the view and the draft stay', async ({ page }) => {
+  await open(page, 'show');
+  await pencil(page, 'v2.chase').click();
+  const step = sheet(page).getByLabel('Step', { exact: true });
+  await step.fill('0.25');
+  // From a button of the sheet: a key in a field is the field's own on any view.
+  await sheet(page).getByRole('button', { name: 'Close' }).focus();
+  await page.keyboard.press('7');
+  await expect(page.locator('#panel-show')).toBeVisible();
+  await expect(page).toHaveURL(/#show$/);
+  await expect(sheet(page)).toBeVisible();
+  await expect(step).toHaveValue('0.25');
+});
+
 test('a tile whose effect has no settings has no edit action, and a long press on it is a tap', async ({ page, request }) => {
   await open(page, 'show');
   await expect(pencils(page)).toHaveCount(WITH_SETTINGS);
