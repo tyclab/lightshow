@@ -69,9 +69,8 @@ export function assess(inputs: HealthInputs): { status: HealthStatus; problems: 
     problems.push({ level: 'warn', what: `${errors.count} error${errors.count === 1 ? '' : 's'} logged in the last ten minutes.${last}` });
   }
   for (const board of inputs.wled || []) if (board.problem) problems.push({ level: 'warn', what: `${board.problem}.` });
-  for (const bridge of inputs.hue || []) if (inputs.armed !== false && bridge.enabled && bridge.configured && bridge.status === 'failed') {
-    problems.push({ level: 'warn', what: `Hue ${bridge.label || bridge.id}: ${bridge.error || 'The entertainment stream failed.'}` });
-  }
+  // Each bridge's own sentence (hue-state.ts); disarmed, nothing goes to its lamps anyway.
+  for (const bridge of inputs.hue || []) if (inputs.armed !== false && bridge.reason) problems.push({ level: 'warn', what: bridge.reason });
   // Disarmed explains a dark rig without marking a healthy engine as degraded.
   if (inputs.armed === false) problems.push({ level: 'info', what: 'The outputs are disarmed: nothing goes out to the rig until they are armed.' });
   if (supervisor.restarts > 0) {

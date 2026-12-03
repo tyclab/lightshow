@@ -6,10 +6,13 @@ import { dtls } from 'node-dtls-client';
 
 export const AREA = '0123abcd-1234-5678-9abc-def012345678';
 export const PAIRED = {
-  id: 'b1', label: 'PartyLounge', enabled: true, host: '10.0.0.2', username: 'user',
+  id: 'b1', label: 'Lounge', enabled: true, host: '10.0.0.2', username: 'user',
   clientKey: 'aabb', applicationId: 'app-id', entertainmentId: AREA,
 };
 export const RED = [{ id: 0, r: 255, g: 0, b: 0 }];
+/** A key the bridge does not know, as two bridge models answered one on 2026-12-03: 403 with this page, not JSON. */
+export const KEY_REFUSED = { status: 403, headers: { 'content-type': 'text/html' },
+  raw: '<html><head><title>hue personal wireless lighting</title></head><body><div class="error">Oops, there appears to be no lighting here</div></body></html>' };
 /** Our area, active: channels 0–9, each lighting a lamp of its own. */
 export const OURS = { data: [{ id: AREA, status: 'active', active_streamer: { rid: 'app-id', rtype: 'auth_v1' },
   channels: Array.from({ length: 10 }, (_, id) => ({ channel_id: id, members: [{ service: { rid: `lamp-${id}`, rtype: 'entertainment' }, index: 0 }] })) }] };
@@ -25,12 +28,14 @@ export function fakeBridge(t, { put = () => ({ status: 200, body: { data: [{ rid
       const call = { method: options.method, host: options.host, path: options.path, body: payload ? JSON.parse(payload) : undefined };
       calls.push(call);
       const reply = options.method === 'PUT' ? put(call) : area(call);
+      // `error`: the request gets no answer (Node's own error, as `connect EHOSTUNREACH host:443`); `raw`: a body that is not JSON.
+      if (reply.error) { setImmediate(() => req.emit('error', reply.error)); return; }
       const respond = () => {
         const res = new EventEmitter();
         res.statusCode = reply.status;
         res.headers = reply.headers || {};
         onResponse(res);
-        res.emit('data', Buffer.from(JSON.stringify(reply.body)));
+        res.emit('data', Buffer.from(reply.raw ?? JSON.stringify(reply.body)));
         res.emit('end');
       };
       if (reply.defer) reply.defer(respond); else setImmediate(respond);

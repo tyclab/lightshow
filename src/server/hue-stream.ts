@@ -1,7 +1,7 @@
 import { dtls } from 'node-dtls-client';
 import { messageOf } from '../errors.ts';
-import { setStreaming, occupantOf, ownership, busyMessage, isConfigured } from './hue-clip.ts';
-import type { HueBridgeConfig, HueOccupant, HueState, ClipEntertainmentConfig } from './hue-clip.ts';
+import { HueError, faultOf, setStreaming, occupantOf, ownership, busy, isConfigured } from './hue-clip.ts';
+import type { HueBridgeConfig, HueFault, HueOccupant, HueState, ClipEntertainmentConfig } from './hue-clip.ts';
 import type { HueChannelColour } from '../shared/hue-frame.ts';
 
 // Open and close Entertainment sessions around DTLS streaming so the bridge releases the area afterwards.
@@ -70,11 +70,15 @@ const FAILED: HueState = 'failed';
 const RETRY_BASE_MS = 2000;
 const RETRY_MAX_MS = 60000;
 
-/** What the streaming thread reports per bridge; `at` is when `occupiedBy` was last observed (0: never). */
+/**
+ * What the streaming thread reports per bridge; `fault` is why it failed, with `error` its words; `at` is when
+ * `occupiedBy` was last observed (0: never).
+ */
 export interface HueStreamStatus {
   id: string;
   status: HueState;
   error: string | null;
+  fault: HueFault | null;
   occupiedBy: HueOccupant | null;
   at: number;
 }
@@ -104,6 +108,7 @@ class HueStreamer {
   private sequence = 0;
   private lastSentAt = 0;
   private lastError: string | null = null;
+  private lastFault: HueFault | null = null;
   private retryAt = 0;
   private retryDelay = RETRY_BASE_MS;
   private sessionConfig: OwnedSession | null = null;
@@ -136,7 +141,15 @@ class HueStreamer {
   isConfigured(): boolean { return isConfigured(this.config); }
 
   getStatus(): HueStreamStatus {
-    return { id: this.id, status: this.status, error: this.lastError, occupiedBy: this.occupant ? { ...this.occupant } : null, at: this.occupantAt };
+    return { id: this.id, status: this.status, error: this.lastError, fault: this.lastFault,
+      occupiedBy: this.occupant ? { ...this.occupant } : null, at: this.occupantAt };
+  }
+
+  /** What the last failure was refused for ended, as the area watch saw: the next frame tries again, from the base delay. */
+  retryNow(): void {
+    if (this.status !== FAILED) return;
+    this.retryAt = 0;
+    this.retryDelay = RETRY_BASE_MS;
   }
 
   /** The next open stops a session this application may still hold before it starts one. */
@@ -165,6 +178,7 @@ class HueStreamer {
       this.retryDelay = RETRY_BASE_MS;
       this.retryAt = 0;
       this.lastError = null;
+      this.lastFault = null;
     }
     if (moved || !this.config.enabled) {
       this.occupant = null;
@@ -196,7 +210,7 @@ class HueStreamer {
         // Retry failed cleanup of an inactive owner using its captured credentials.
         // A failed configured duplicate remains exclusive to its existing session.
         await owner.stop();
-      } else throw new Error('this physical bridge is already managed by another configured bridge');
+      } else throw new HueError('duplicate-host', 'this physical bridge is already managed by another configured bridge');
     }
   }
 
@@ -220,7 +234,7 @@ class HueStreamer {
     if (!current()) return;
     // The main thread resolves the identity and sends only bridges that have one.
     const identity = config.applicationId;
-    if (!identity) throw new Error('could not verify the application identity; pair this bridge again');
+    if (!identity) throw new HueError('identity-unknown', 'could not verify the application identity; pair this bridge again');
     const restart = this.reclaim;
     this.reclaim = false;
     const opened = await this.openSession(config, identity, current, restart);
@@ -233,7 +247,7 @@ class HueStreamer {
     this.noteOccupant(before.kind === 'occupied' ? before.area : null);
     if (before.kind === 'occupied') {
       this.sessionConfig = null;
-      throw new Error(busyMessage(before.area));
+      throw busy(before.area);
     }
     if (restart) {
       if (before.kind === 'owned') await setStreaming(config.host, config.username, config.entertainmentId, false);
@@ -253,9 +267,9 @@ class HueStreamer {
     this.noteOccupant(after.kind === 'occupied' ? after.area : null);
     if (after.kind === 'occupied') {
       this.sessionConfig = null;
-      throw new Error(busyMessage(after.area));
+      throw busy(after.area);
     }
-    if (after.kind !== 'owned') throw new Error('could not verify Entertainment ownership after start');
+    if (after.kind !== 'owned') throw new HueError('bridge-error', 'could not verify Entertainment ownership after start');
     return { before: before.kind, startedAt };
   }
 
@@ -274,7 +288,7 @@ class HueStreamer {
         timeout: HANDSHAKE_TIMEOUT_MS,
       });
     } catch (err) {
-      this.fail(`could not open the stream socket: ${messageOf(err)}`);
+      this.fail(`could not open the stream socket: ${messageOf(err)}`, 'handshake-failed');
       return;
     }
 
@@ -286,6 +300,7 @@ class HueStreamer {
       settled('connected');
       this.status = STREAMING;
       this.lastError = null;
+      this.lastFault = null;
       this.retryDelay = RETRY_BASE_MS;
       console.log(`[hue] ${this.name}: streaming to ${config.host}, area ${config.entertainmentId}`);
       this.onChange();
@@ -304,23 +319,27 @@ class HueStreamer {
         this.track(this.openSession(config, identity, current, true).then((next) => {
           if (next) this.handshake(config, identity, attempt + 1, next);
         }).catch((error) => {
-          if (current()) this.fail(messageOf(error));
+          if (current()) this.failed(error);
         }));
         return;
       }
-      this.fail(err.message);
+      this.fail(err.message, this.broke());
     });
 
     pending.on('close', () => {
       if (this.socket !== pending) return;
-      if (this.status === STREAMING || this.status === CONNECTING) this.fail('the bridge closed the stream');
+      if (this.status === STREAMING || this.status === CONNECTING) this.fail('the bridge closed the stream', this.broke());
     });
 
     this.socket = pending;
   }
 
-  private recordFailure(message: string): void {
+  /** What a socket that ended means: a stream that ran was lost, one that never ran did not get through its handshake. */
+  private broke(): HueFault { return this.status === STREAMING ? 'stream-lost' : 'handshake-failed'; }
+
+  private recordFailure(message: string, fault: HueFault): void {
     this.lastError = message;
+    this.lastFault = fault;
     console.warn(`[hue] ${this.name}: ${message}`);
     this.status = FAILED;
     this.retryAt = Date.now() + this.retryDelay;
@@ -353,20 +372,24 @@ class HueStreamer {
     return release;
   }
 
-  private fail(message: string): void {
-    this.recordFailure(message);
+  private fail(message: string, fault: HueFault): void {
+    this.recordFailure(message, fault);
     this.closeSocket();
     const epoch = this.connectEpoch;
     void this.releaseAfter(this.connecting).catch(err => {
-      if (this.connectEpoch === epoch) this.recordFailure(`could not release the session: ${messageOf(err)}`);
+      if (this.connectEpoch === epoch) this.recordFailure(`could not release the session: ${messageOf(err)}`, 'release-failed');
     });
   }
+
+  /** A failure on the way to a session: its own fault, or the bridge's error when it names none. */
+  private failed(err: unknown): void { this.fail(messageOf(err), faultOf(err) ?? 'bridge-error'); }
 
   async stop(): Promise<void> {
     const epoch = ++this.connectEpoch;
     const was = this.status;
     this.status = IDLE;
     this.lastError = null;
+    this.lastFault = null;
     this.retryDelay = RETRY_BASE_MS;
     this.retryAt = 0;
     this.closeSocket();
@@ -374,7 +397,7 @@ class HueStreamer {
     try {
       await this.releaseAfter(this.connecting);
     } catch (err) {
-      if (this.connectEpoch === epoch) this.recordFailure(`could not release the session: ${messageOf(err)}`);
+      if (this.connectEpoch === epoch) this.recordFailure(`could not release the session: ${messageOf(err)}`, 'release-failed');
       throw err;
     }
   }
@@ -409,7 +432,7 @@ class HueStreamer {
       if (!this.connecting && !this.releasing) {
         const epoch = this.connectEpoch + 1;
         this.track(this.connect().catch((err) => {
-          if (this.connectEpoch === epoch && this.status === CONNECTING) this.fail(messageOf(err));
+          if (this.connectEpoch === epoch && this.status === CONNECTING) this.failed(err);
         }));
       }
       return false;
@@ -426,10 +449,10 @@ class HueStreamer {
     const sending = this.socket;
     try {
       sending.send(buildStreamMessage(this.config.entertainmentId, slots, this.sequence), (err) => {
-        if (err && this.socket === sending && this.status === STREAMING) this.fail(`send failed: ${err.message}`);
+        if (err && this.socket === sending && this.status === STREAMING) this.fail(`send failed: ${err.message}`, 'stream-lost');
       });
     } catch (err) {
-      this.fail(`send failed: ${messageOf(err)}`);
+      this.fail(`send failed: ${messageOf(err)}`, 'stream-lost');
       return false;
     }
     return true;

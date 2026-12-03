@@ -364,38 +364,103 @@ test('each Hue bridge and orphaned lamp receives a preflight result', async () =
   assert.ok(checks[2].detail);
 });
 
-// A Sync Box or the Hue app streaming another area on the bridge refuses the
-// lightshow's start: before the show, preflight names that area.
-test('a Hue bridge another app is streaming to warns and names the area', async (t) => {
-  const { default: https } = await import('node:https');
-  const { EventEmitter } = await import('node:events');
-  const hue = await import('../../src/server/hue.ts');
-  const areas = { data: [
-    { id: PAIRED.entertainmentId, metadata: { name: 'Lounge area' }, status: 'inactive', channels: [{ channel_id: 0, members: [{ service: { rid: 'bulb' }, index: 0 }] }] },
-    { id: 'tv', metadata: { name: 'TV Couch' }, status: 'active', active_streamer: { rid: 'sync-box' }, channels: [] },
-  ] };
-  t.mock.method(console, 'warn', () => {});
-  t.mock.method(https, 'request', (options, onResponse) => {
-    const req = new EventEmitter();
-    req.write = () => {};
-    req.destroy = () => {};
-    req.end = () => setImmediate(() => {
-      const res = new EventEmitter();
-      res.statusCode = 200;
-      res.headers = {};
-      onResponse(res);
-      res.emit('data', Buffer.from(JSON.stringify(options.path.endsWith('/entertainment_configuration') ? areas : { data: [] })));
-      res.emit('end');
-    });
-    return req;
+// What keeps the show from a bridge's lamps is one truth (hue-state.ts): the check reads the bridge afresh and
+// says it in the words the header and the bridge's card use, each cause with the fix that fits it.
+
+import * as hueBridges from '../../src/server/hue.ts';
+import { KEY_REFUSED, fakeBridge, settle } from '../helpers/hue-fakes.js';
+
+const IDENTIFIED = { ...PAIRED, applicationId: 'app-id' };
+const LOUNGE = { id: PAIRED.entertainmentId, metadata: { name: 'Lounge area' }, status: 'inactive', channels: [{ channel_id: 0, members: [{ service: { rid: 'bulb' }, index: 0 }] }] };
+const TV = { id: 'tv', metadata: { name: 'TV Couch' }, status: 'active', active_streamer: { rid: 'sync-box' }, channels: [] };
+const areas = (...list) => (call) => ({ status: 200, body: call.path.endsWith('/entertainment_configuration') ? { data: list } : { data: [] } });
+const stream = (fault, error) => () => hueBridges.applyStreamStatus([{ id: 'b1', status: 'failed', fault, error, occupiedBy: null, at: 0 }]);
+
+// [state, the bridge's answers, what else is so, the check's status, the cause it names, the fix that fits]
+const HUE_STATES = [
+  ['unreachable', () => ({ error: new Error('connect EHOSTUNREACH 10.0.0.9:443') }), null, 'WARN', /the bridge does not answer \(connect EHOSTUNREACH/, /has power and is on this network/],
+  ['key-refused', () => KEY_REFUSED, null, 'FAIL', /the bridge refuses the lightshow's key/, /Pair the bridge again/],
+  ['bridge-error', () => ({ status: 503, body: { errors: [{ description: 'unavailable' }] } }), null, 'WARN', /answered with an error \(unavailable\)/, /asks the bridge again by itself/],
+  ['area-missing', areas({ ...LOUNGE, id: 'another-area' }), null, 'FAIL', /no longer has the entertainment area picked for it/, /Pick the area again/],
+  ['held', areas(LOUNGE, TV), null, 'WARN', /another app streams area "TV Couch" on it/, /Stop that sync \(a Sync Box's light sync.*joins by itself once it is free/],
+  ['identity-unknown', areas(LOUNGE), async () => { hueBridges.streamConfigs({ resolve: true }); await settle(); }, 'FAIL', /application identity on the bridge could not be verified/, /Pair the bridge again/],
+  ['duplicate-host', areas(LOUNGE), stream('duplicate-host', 'this physical bridge is already managed by another configured bridge'), 'FAIL', /another entry with the same address already streams/, /Forget one of them/],
+  ['handshake-failed', areas(LOUNGE), stream('handshake-failed', 'The DTLS handshake timed out'), 'WARN', /did not complete the stream handshake \(The DTLS handshake timed out\)/, /tries again by itself.*UDP port 2100/],
+  ['stream-lost', areas(LOUNGE), stream('stream-lost', 'the bridge closed the stream'), 'WARN', /the stream to the bridge was lost \(the bridge closed the stream\)/, /joins again by itself/],
+  ['release-failed', areas({ ...LOUNGE, status: 'active', active_streamer: { rid: 'app-id' } }), stream('release-failed', 'could not release the session: unavailable'), 'WARN',
+    /last session on the bridge could not be released/, /releases the session before its next stream/],
+];
+
+for (const [state, area, also, status, cause, fix] of HUE_STATES) {
+  test(`a Hue bridge that is ${state} is named with that cause and the fix that fits it`, async (t) => {
+    t.mock.method(console, 'warn', () => {});
+    t.mock.method(console, 'log', () => {});
+    t.after(() => hueBridges.streamConfigs());
+    fakeBridge(t, { area: (call) => (call.path === '/auth/v1' ? { status: 200, body: {}, headers: {} } : area(call)) });
+    const bridge = state === 'identity-unknown' ? PAIRED : IDENTIFIED;
+    const [check, said] = await withHue([bridge], async () => {
+      if (also) await also();
+      const checks = await checkHue();
+      return [checks[0], output.getHueStatus()[0]];
+    }, [lamp(90, 0)]);
+    assert.strictEqual(said.state, state, 'the bridge\'s one state');
+    assert.strictEqual(check.status, STATUSES[status]);
+    assert.strictEqual(check.detail, said.reason, 'in the words every reader gets');
+    assert.strictEqual(check.fix, said.fix);
+    assert.match(check.detail, /^The show cannot reach the lamps of Hue bridge "Lounge": /);
+    assert.match(check.detail, cause);
+    assert.match(check.fix, fix);
+    // Each used to be "Cannot reach … check the bridge is powered" or "close the Hue app's sync", whatever the cause.
+    if (state !== 'unreachable') assert.doesNotMatch(check.fix, /powered|has power/);
+    if (state !== 'held') assert.doesNotMatch(check.fix, /Hue app's sync|Stop that sync/);
   });
-  const [check] = await withHue([PAIRED], async () => {
-    await hue.checkAreas();
-    return checkHue();
-  }, [lamp(90, 0)]);
+}
+
+// Before doors a Sync Box often still holds the bridge; a lamp that must be patched again is the row's news then.
+test('a held Hue bridge does not hide a lamp its area no longer has', async (t) => {
+  t.mock.method(console, 'warn', () => {});
+  t.mock.method(console, 'log', () => {});
+  fakeBridge(t, { area: areas(LOUNGE, TV) });
+  const [check, said] = await withHue([IDENTIFIED], async () => {
+    const checks = await checkHue();
+    return [checks[0], output.getHueStatus()[0]];
+  }, [lamp(90, 0), lamp(91, 7)]);
+  assert.strictEqual(said.state, 'held');
   assert.strictEqual(check.status, STATUSES.WARN);
-  assert.match(check.detail, /"TV Couch" on "Lounge" is streaming from another app/);
-  assert.match(check.fix, /Sync Box/);
+  assert.match(check.detail, /"Lamp 91" is on channel #7, which "Lounge area" does not have/);
+  assert.match(check.fix, /Remove those lamps and add them again/);
+});
+
+test('a Hue bridge that is ready, or streaming, passes with its lamps named', async (t) => {
+  t.mock.method(console, 'log', () => {});
+  fakeBridge(t, { area: areas(LOUNGE) });
+  for (const [streamed, state] of [[null, 'ready'], [{ id: 'b1', status: 'streaming', fault: null, error: null, occupiedBy: null, at: 0 }, 'streaming']]) {
+    const [check, said] = await withHue([IDENTIFIED], async () => {
+      if (streamed) hueBridges.applyStreamStatus([streamed]);
+      const checks = await checkHue();
+      return [checks[0], output.getHueStatus()[0]];
+    }, [lamp(90, 0)]);
+    assert.strictEqual(said.state, state);
+    assert.strictEqual(check.status, STATUSES.OK);
+    assert.match(check.detail, /^"Lounge area" on "Lounge" at 10\.0\.0\.9: Lamp 90\.$/);
+  }
+});
+
+// The watch backs off to a read a minute while a bridge does not answer; the check asks at once.
+test('the Hue check reads the bridge afresh, also inside the area watch\'s back-off', async (t) => {
+  t.mock.method(console, 'warn', () => {});
+  t.mock.method(console, 'log', () => {});
+  let answers = false;
+  fakeBridge(t, { area: (call) => (answers ? areas(LOUNGE)(call) : { error: new Error('connect EHOSTUNREACH 10.0.0.9:443') }) });
+  const statuses = await withHue([IDENTIFIED], async () => {
+    await hueBridges.checkAreas();
+    const first = (await checkHue())[0].status;
+    answers = true;
+    await hueBridges.checkAreas();
+    const backedOff = output.getHueStatus()[0].state;
+    return [first, backedOff, (await checkHue())[0].status, output.getHueStatus()[0].state];
+  }, [lamp(90, 0)]);
+  assert.deepStrictEqual(statuses, [STATUSES.WARN, 'unreachable', STATUSES.OK, 'ready']);
 });
 
 // ── Engine ──────────────────────────────────────────────────────────────────

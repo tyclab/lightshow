@@ -1,6 +1,7 @@
 import { hueChannels } from '../shared/hue-lamp.ts';
 import { state } from './state.ts';
 import { settings, defaultHueBridgeId } from './settings.ts';
+import { REGROUPED_FIX } from './hue-state.ts';
 import type { EntertainmentArea, HueChannelMember } from './hue.ts';
 import type { Fixture, HueMember, HueOutput } from '../types/rig.ts';
 
@@ -144,8 +145,6 @@ export function describeMembers(members: readonly HueMember[], area: Pick<Entert
   }).join(' + ');
 }
 
-export const REGROUPED_FIX = 'The area was changed in the Hue app. Remove those lamps and add them again from Rig → Outputs → Philips Hue.';
-
 /** Why a lamp stays dark: what it was patched for and where the area has those lamps and segments now. */
 export function describeDark(label: string, output: Pick<HueOutput, 'channels'>, result: Extract<SectionResolution, { ok: false }>,
   area: Pick<EntertainmentArea, 'name' | 'channels'>): string {
@@ -177,6 +176,8 @@ export function describeDark(label: string, output: Pick<HueOutput, 'channels'>,
 // a disarmed one.
 interface ReadArea { index: AreaIndex; area: EntertainmentArea; named: boolean; label: string }
 const known = new Map<string, ReadArea | 'unread'>();
+// Per bridge, the labels of its lamps that resolved to no channel when its area was last followed.
+const dark = new Map<string, string[]>();
 let resolved = new WeakMap<object, SectionResolution>();
 const reported = new Map<number, { bridge: string; line: string }>();
 let onPatched: (() => void) | null = null;
@@ -217,6 +218,7 @@ const numbers = (list: readonly number[]) => list.map((n) => `#${n}`).join(', ')
  */
 function follow(bridge: string, { index, area, named, label }: ReadArea): boolean {
   const result = followArea(state.fixtures, bridge, index, fallbackBridge());
+  dark.set(bridge, state.fixtures.filter((f) => result.results.get(f.id)?.ok === false).map((f) => f.label));
   const after = new Map((named ? result.fixtures : state.fixtures).map((f) => [f.id, f]));
   for (const [id, entry] of result.results) {
     const output = after.get(id)?.output;
@@ -254,6 +256,9 @@ function follow(bridge: string, { index, area, named, label }: ReadArea): boolea
   return true;
 }
 
+/** A bridge's lamps in the patch that its area, as last read, resolves to no channel: what its state names. */
+export function darkHueLamps(bridge: string): readonly string[] { return dark.get(bridge) ?? []; }
+
 const mark = () => {
   followed = { fixtures: state.fixtures, count: state.fixtures.length };
   stale = false;
@@ -261,7 +266,10 @@ const mark = () => {
 
 /** A bridge's area as just read: its lamps follow it, and with the lamps' names (`named`) the patch is updated. */
 export function noteHueArea(bridge: string, label: string, area: EntertainmentArea | 'unread' | 'forgotten', named = true): void {
-  if (area === 'forgotten') known.delete(bridge);
+  if (area === 'forgotten') {
+    known.delete(bridge);
+    dark.delete(bridge);
+  }
   if (area === 'unread') known.set(bridge, area);
   if (typeof area === 'string') return;
   const entry = { index: indexArea(area.channels), area, named, label: label || bridge };
@@ -293,6 +301,7 @@ export function followHuePatch(): void {
 
 export function _resetHueSections(): void {
   known.clear();
+  dark.clear();
   resolved = new WeakMap();
   reported.clear();
   followed = null;

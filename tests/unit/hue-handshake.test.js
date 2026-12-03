@@ -29,8 +29,8 @@ test('a stalled handshake reopens its owned Entertainment session before retryin
   assert.ok(lines.some((l) => /timed out.*try 2 of 5/.test(l)), 'the lost try is logged');
   // Each try says how long after its start it settled and what the area was before it.
   assert.deepStrictEqual(lines.filter((l) => / handshake try /.test(l)), [
-    '[hue] PartyLounge: handshake try 1 timed out after 1000 ms (ownership before: owned)',
-    '[hue] PartyLounge: handshake try 2 connected after 80 ms (ownership before: owned)',
+    '[hue] Lounge: handshake try 1 timed out after 1000 ms (ownership before: owned)',
+    '[hue] Lounge: handshake try 2 connected after 80 ms (ownership before: owned)',
   ]);
   assert.strictEqual(session.sendFrame(RED), true, 'frames flow');
   await session.stop();
@@ -46,7 +46,7 @@ test('a handshake try on an area that was free logs that, and its time', async (
   session.sendFrame(RED);
   await until(t, () => session.getStatus().status === 'streaming', 1000);
   assert.deepStrictEqual(lines.filter((l) => / handshake try /.test(l)),
-    ['[hue] PartyLounge: handshake try 1 connected after 30 ms (ownership before: available)']);
+    ['[hue] Lounge: handshake try 1 connected after 30 ms (ownership before: available)']);
   await session.stop();
 });
 
@@ -66,7 +66,7 @@ test('a bridge that answers no handshake falls back to the backoff after five tr
   assert.strictEqual(sockets.length, 5);
   assert.deepStrictEqual(actions(calls), Array.from({ length: 5 }, () => ['start', 'stop']).flat());
   assert.deepStrictEqual(lines.filter((l) => / handshake try /.test(l)),
-    [1, 2, 3, 4, 5].map((n) => `[hue] PartyLounge: handshake try ${n} timed out after 1000 ms (ownership before: owned)`), 'the last try too');
+    [1, 2, 3, 4, 5].map((n) => `[hue] Lounge: handshake try ${n} timed out after 1000 ms (ownership before: owned)`), 'the last try too');
   assert.strictEqual(session.sendFrame(RED), false);
   await settle();
   assert.strictEqual(sockets.length, 5, 'backing off: the next frame starts nothing');

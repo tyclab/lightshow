@@ -22,6 +22,7 @@ function createHueWire({ onStatus = () => {}, reclaim = false }: {
   const streamers = new Map<string, HueStreamer>();
   const retiring = new Map<string, HueStreamer>();
   const keys = new WeakMap<HueStreamer, string>();
+  const retries = new WeakMap<HueStreamer, number>();
   const owners = new Map<string, HueStreamer>();
   let reclaiming = reclaim;
   let reported = '';
@@ -63,6 +64,10 @@ function createHueWire({ onStatus = () => {}, reclaim = false }: {
       streamers.set(bridge.id, streamer);
     }
     keys.set(streamer, key);
+    // The main thread's area watch saw what this stream was refused for end: no wait for its retry timer.
+    const retry = bridge.retry ?? 0;
+    if (retries.has(streamer) && retries.get(streamer) !== retry) streamer.retryNow();
+    retries.set(streamer, retry);
     return streamer;
   }
 
