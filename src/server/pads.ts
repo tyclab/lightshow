@@ -91,23 +91,6 @@ function refusal(label: string, issues: PadIssue[]): ValidationError {
 
 const isRecord = (value: unknown): value is Record<string, unknown> => !!value && typeof value === 'object' && !Array.isArray(value);
 
-// What a deck saved before 2026-12-02 may still hold: pads that played a pattern of the Sequence view's shelf or
-// dropped one into the sequence, and the id of a named pad layout, which were kept in the sequencer's file.
-const PATTERN_KINDS = new Set(['pattern', 'sequencePattern']);
-
-/** Such a deck keeps every other pad: a pattern pad is emptied and named in a note, the layout's id is dropped. */
-function withoutPatterns(doc: unknown): string[] {
-  if (!isRecord(doc)) return [];
-  delete doc.activeLayoutId;
-  const notes: string[] = [];
-  for (const pad of Array.isArray(doc.pads) ? doc.pads as unknown[] : []) {
-    if (!isRecord(pad) || !isRecord(pad.content) || !PATTERN_KINDS.has(String(pad.content.kind))) continue;
-    notes.push(`emptied pad ${String(pad.bank)}:${String(pad.slot)} (${String(pad.label)}), which played the pattern ${String(pad.content.id)}: patterns went with the Sequence view`);
-    Object.assign(pad, { label: 'Empty', content: null });
-  }
-  return notes;
-}
-
 export class PadStore extends JsonStore {
   declare _layout: readonly PadEntry[];
   declare _listeners: (() => void)[];
@@ -124,7 +107,7 @@ export class PadStore extends JsonStore {
   // Shapes only: a preset deleted since, or a fixture gone, leaves the pad
   // assigned (refused at launch), rather than costing the whole layout.
   load(): this {
-    const saved = this.readMigrated(fileSchema, withoutPatterns);
+    const saved = this.readValid(fileSchema);
     if (saved) this._layout = deepFreeze(ordered(saved.pads));
     return this;
   }

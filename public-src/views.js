@@ -23,11 +23,10 @@ export const PANELS = {
   settings: [{ id: 'show', label: 'Show' }, { id: 'midi', label: 'MIDI' }, { id: 'check', label: 'Check' }, { id: 'system', label: 'System' }],
 };
 
-/** The digits of the former views: three are panels now and open their panel, whichever its view remembers; 6 was the Sequence view's. */
+/** The digits of the three former views that are panels now: each opens its panel, whichever its view remembers. */
 export const FORMER_KEYS = [
   { key: '4', id: 'rig', sub: 'room' },
   { key: '5', id: 'sources', sub: 'auto' },
-  { key: '6', id: 'show', sub: null },
   { key: '0', id: 'settings', sub: 'check' },
 ];
 
@@ -47,14 +46,12 @@ const ALIASES = {
   manual: 'effects', matrix: 'perform/matrix', stage: 'rig/room', auto: 'sources/auto', timeline: 'sources/auto',
   preflight: 'settings/check',
 };
-// A view that is gone, and the view every address of it opens: the Sequence view (2026-12-02) opens Show, where what plays is chosen.
-const GONE = { sequence: 'show' };
 
 export function resolveRoute(hash) {
   const path = String(hash || '').replace(/^#/, '');
   const [head, ...tail] = path.split('/');
   const alias = ALIASES[head];
-  const canonical = GONE[head] ?? (alias?.includes('/') ? [alias] : [alias || head, ...tail]).filter(Boolean).join('/');
+  const canonical = (alias?.includes('/') ? [alias] : [alias || head, ...tail]).filter(Boolean).join('/');
   const [view, sub] = canonical.split('/');
   return VIEW_IDS.includes(view) ? { view, sub: sub || null, canonical } : null;
 }

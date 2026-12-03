@@ -26,19 +26,9 @@ test('every former hash, sub-hash and alias opens its place', () => {
   assert.equal(resolveRoute(''), null);
 });
 
-// 2026-12-02, "Delete Sequence": the view is gone. What plays is chosen on Show, where its shelf sent a leaving
-// operator ("Use selected picture"), so its address, its digit and a stored last view of it open Show.
-test('the Sequence view\'s address, whatever followed it, and a stored last view of it open Show', () => {
-  assert.ok(!VIEWS.some((view) => view.id === 'sequence'), 'no Sequence view');
-  for (const address of ['#sequence', '#sequence/patterns', '#sequence/anything/else', 'sequence']) {
-    const route = resolveRoute(address);
-    assert.deepEqual([route?.view, route?.sub, route?.canonical], ['show', null, 'show'], address);
-  }
-});
-
-test('each of the ten digits opens a place: six views, the panels three former views became, and Show for the Sequence view\'s 6', () => {
+test('each digit of a view or of a former view\'s panel opens its place, and 6 opens none', () => {
   const opens = { 1: ['show', null], 2: ['effects', null], 3: ['perform', null], 4: ['rig', 'room'], 5: ['sources', 'auto'],
-    6: ['show', null], 7: ['rig', null], 8: ['sources', null], 9: ['settings', null], 0: ['settings', 'check'] };
+    7: ['rig', null], 8: ['sources', null], 9: ['settings', null], 0: ['settings', 'check'] };
   for (const [key, [id, sub]] of Object.entries(opens)) {
     assert.deepEqual(viewShortcut({ key }), { id, sub }, key);
     assert.ok(VIEWS.some((view) => view.id === id), `${key} opens a view that exists`);
@@ -46,6 +36,7 @@ test('each of the ten digits opens a place: six views, the panels three former v
       assert.equal(viewShortcut({ key, ...patch }), null);
     }
   }
+  assert.equal(viewShortcut({ key: '6' }), null);
   for (const { id, sub } of FORMER_KEYS) {
     if (sub) assert.ok(PANELS[id].some((panel) => panel.id === sub), `${id} has no panel ${sub}`);
   }

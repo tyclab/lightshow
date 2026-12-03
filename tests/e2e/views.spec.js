@@ -130,7 +130,7 @@ test('Show\'s room starts in the top half of a tablet, under a header that never
   expect(await page.locator('.global-controls').evaluate((e) => e.scrollWidth - e.clientWidth)).toBeLessThanOrEqual(0);
 });
 
-// G7 (Show v3 fixes): Setup holds four entries in three groups (five until the Sequence view went, 2026-12-02). The former Stage, Auto Show and Preflight views are
+// G7 (Show v3 fixes): Setup holds four entries in three groups. The former Stage, Auto Show and Preflight views are
 // panels (Rig's Room, Music's Auto show, Settings' Check), Sources is named Music, and every address and digit that
 // opened a view opens its place.
 
@@ -148,8 +148,6 @@ const PLACES = [
   ['stage', 'rig/room', 'rig', 'Room', ROOM],
   ['auto', 'sources/auto', 'sources', 'Auto show', AUTO], ['auto/show', 'sources/auto', 'sources', 'Auto show', AUTO],
   ['auto/timeline', 'sources/auto', 'sources', 'Auto show', AUTO], ['timeline', 'sources/auto', 'sources', 'Auto show', AUTO],
-  // The Sequence view is gone: its address, and whatever followed it, opens Show.
-  ['sequence', 'show', 'show', null, '.show-body'], ['sequence/patterns', 'show', 'show', null, '.show-body'],
   ['rig/plan', 'rig/plan', 'rig', 'Plan & patch', '.rig-plan'], ['rig/room', 'rig/room', 'rig', 'Room', ROOM],
   ['rig/profiles', 'rig/profiles', 'rig', 'Profiles', null], ['rig/outputs', 'rig/outputs', 'rig', 'Outputs', '#hardware-title'],
   ['sources/live', 'sources/live', 'sources', 'Live input', null], ['sources/auto', 'sources/auto', 'sources', 'Auto show', AUTO],
@@ -211,23 +209,6 @@ test('G7: the strip has Show and Perform, and the Setup menu four entries in thr
     await page.locator('body').press(key);
     await expect(page.locator(`#panel-${id}`), `${name} on ${key}`).toBeVisible();
   }
-});
-
-// 2026-12-02, "Delete Sequence": what plays is chosen on Show, so the view's digit and a stored last view of it open Show.
-test('the Sequence view\'s digit 6 and a stored last view of it open Show, and the menu offers no Sequence', async ({ page }) => {
-  await open(page, 'rig');
-  await page.locator('body').press('6');
-  await expect(page.locator('#panel-show'), '6').toBeVisible();
-  await expect(page).toHaveURL(/#show$/);
-  await page.getByRole('navigation', { name: 'Views' }).getByRole('button', { name: /^Setup/ }).click();
-  await expect(page.getByRole('menu', { name: 'Setup' }).getByRole('menuitem', { name: 'Sequence' })).toHaveCount(0);
-  await page.keyboard.press('Escape');
-  await page.evaluate(() => localStorage.setItem('lightshow.mode', 'sequence'));
-  await page.goto('about:blank');
-  await page.goto('/');
-  await expect(page.locator('#panel-show'), 'a stored last view').toBeVisible();
-  await expect(page).toHaveURL(/#show$/);
-  expect(await page.evaluate(() => localStorage.getItem('lightshow.mode')), 'and the stored view is the one shown').toBe('show');
 });
 
 test('G7: every old hash, sub-hash and alias opens its place on a fresh load and a reload', async ({ page }) => {

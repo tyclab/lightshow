@@ -891,10 +891,10 @@ test('the Colours card gives way to one line while the picture sets the colours'
 
 test('shortcut help derives every view chord from the navigation', () => {
   const items = ui.SHORTCUTS.flatMap((group) => group.items).filter((item) => item.view);
-  // G7: the digits of the former Stage, Auto Show and Preflight views name the panel they open; the Sequence view's 6 names Show.
+  // G7: the digits of the former Stage, Auto Show and Preflight views name the panel they open.
   assert.deepStrictEqual(items.map((item) => [item.keys[0], item.view, item.panel ?? null, item.what]), [
     ['1', 'show', null, 'Show view'], ['2', 'effects', null, 'Effect settings view'], ['3', 'perform', null, 'Perform view'],
-    ['4', 'rig', 'room', 'Rig view, Room'], ['5', 'sources', 'auto', 'Music view, Auto show'], ['6', 'show', null, 'Show view'],
+    ['4', 'rig', 'room', 'Rig view, Room'], ['5', 'sources', 'auto', 'Music view, Auto show'],
     ['7', 'rig', null, 'Rig view'], ['8', 'sources', null, 'Music view'], ['9', 'settings', null, 'Settings view'],
     ['0', 'settings', 'check', 'Settings view, Check'],
   ]);
