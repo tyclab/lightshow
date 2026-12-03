@@ -99,14 +99,16 @@ test('a legacy favourite retains its layout mapping and can be unpinned without 
   await page.addInitScript(() => localStorage.setItem('lightshow.effects.favourites', JSON.stringify(['ldj.GrooveWave', 'v2.grooveWave'])));
   await open(page, 'effects');
   await page.getByLabel('Search effects').fill('Groove Wave');
-  const pad = page.locator('.effects-deck .effect-pad');
-  await expect(pad).toHaveCount(1);
-  await expect(pad).toHaveAttribute('data-id', 'v2.grooveWave.2d');
-  await pad.locator('.effect-pad-tap').click();
+  const row = page.locator('.effects-catalogue .effect-row');
+  await expect(row).toHaveCount(1);
+  await expect(row.locator('.pattern-btn')).toHaveAttribute('data-id', 'v2.grooveWave.2d');
+  const star = row.getByRole('button', { name: 'Favourite Groove Wave', exact: true });
+  await expect(star).toHaveAttribute('aria-pressed', 'true');
+  await row.locator('.pattern-btn').click();
   await until(request, (s) => s.pattern === 'v2.grooveWave.2d');
-  await pad.getByRole('button', { name: 'Favourite Groove Wave', exact: true }).click();
-  await expect(pad).toHaveCount(0);
-  await expect(page.locator('.effects-catalogue .pattern-btn')).toHaveCount(1);
+  await star.click();
+  await expect(star).toHaveAttribute('aria-pressed', 'false');
+  await expect(row).toHaveCount(1);
   expect(await page.evaluate(() => JSON.parse(localStorage.getItem('lightshow.effects.favourites')))).toEqual([]);
 });
 

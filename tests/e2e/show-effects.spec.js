@@ -54,10 +54,12 @@ test('a look starred in Effect settings leads Show\'s one list, every effect is 
   await expect(star.first()).toHaveAttribute('aria-pressed', 'true');
   await page.goto('/#show');
   const effects = box(page), list = effects.getByRole('list', { name: 'Effects', exact: true });
+  // A tile's own button: beside it stands its pencil where the effect has settings (show-settings.spec.js).
+  const tileButtons = list.locator('.contained-row');
   await expect(effects.getByRole('list')).toHaveCount(1);
-  await expect(list.locator('button').first()).toHaveAttribute('data-effect', 'v2.aurora');
-  await expect(list.locator('button')).toHaveCount(LISTED);
-  const ids = await list.locator('button').evaluateAll((buttons) => buttons.map((button) => button.dataset.effect));
+  await expect(tileButtons.first()).toHaveAttribute('data-effect', 'v2.aurora');
+  await expect(tileButtons).toHaveCount(LISTED);
+  const ids = await tileButtons.evaluateAll((buttons) => buttons.map((button) => button.dataset.effect));
   expect(new Set(ids).size, 'each effect once').toBe(LISTED);
   // Every row but the last is full: no tile starts a new row while the one before it has room.
   const tiles = await list.locator('li').evaluateAll((items) => items.map((item) => { const r = item.getBoundingClientRect(); return [Math.round(r.left), Math.round(r.top)]; }));
@@ -66,13 +68,13 @@ test('a look starred in Effect settings leads Show\'s one list, every effect is 
   for (const [, top] of tiles) perRow.set(top, (perRow.get(top) || 0) + 1);
   const counts = [...perRow.values()];
   expect(counts.slice(0, -1).every((count) => count === columns), `rows of ${columns}: ${counts.join(' ')}`).toBe(true);
-  await list.locator('button').first().click();
+  await tileButtons.first().click();
   await until(page.request, (s) => s.pattern === 'v2.aurora');
   await effects.getByRole('searchbox', { name: 'Search effects' }).fill('aurora');
-  await expect(list.locator('button')).toHaveCount(1);
+  await expect(tileButtons).toHaveCount(1);
   await effects.getByRole('button', { name: 'Clear', exact: true }).click();
-  await expect(list.locator('button').first()).toHaveAttribute('data-effect', 'v2.aurora');
-  await expect(list.locator('button')).toHaveCount(LISTED);
+  await expect(tileButtons.first()).toHaveAttribute('data-effect', 'v2.aurora');
+  await expect(tileButtons).toHaveCount(LISTED);
 });
 
 test('keyboard browsing reaches both ends and selecting keeps the global controls unchanged', async ({ page, request }) => {

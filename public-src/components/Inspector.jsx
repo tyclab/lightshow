@@ -85,6 +85,11 @@ function findPreset(id, lib, patterns = []) {
   return row ? { source: 'pattern', ...row } : null;
 }
 
+/** What the editor edits is a spec: a classic pattern, drawn by its own code, has none and so no settings. */
+const hasSettings = (preset) => !!preset?.spec;
+/** Does the editor have settings for this effect? An edit action is offered where it does, on Show and in Effect settings. */
+export const effectHasSettings = (id, lib, patterns = []) => hasSettings(findPreset(id, lib, patterns));
+
 /** The family whose kinds include this one. */
 export function familyOf(kind, families = []) {
   return families.find((f) => f.kinds.some((k) => k.kind === kind || k.kind === kind?.replace(/^compat\./, ''))) || null;
@@ -459,7 +464,7 @@ export function Inspector({ id, onSelect, onPlay, onClose, stage = false }) {
   const preset = id ? findPreset(id, lib, s.patterns || []) : null;
   // The draft follows the preset: a new id or a save from anywhere starts it afresh.
   const key = preset ? `${preset.source}:${preset.id}:${preset.updatedAt || ''}` : null;
-  const base = useMemo(() => (preset && preset.spec ? { name: preset.name, spec: clone(preset.spec) } : null), [key]);
+  const base = useMemo(() => (hasSettings(preset) ? { name: preset.name, spec: clone(preset.spec) } : null), [key]);
   const [edits, setEdits] = useState({ key: null, draft: null });
   const [naming, setNaming] = useState(false);
   const [copyName, setCopyName] = useState('');
@@ -492,17 +497,13 @@ export function Inspector({ id, onSelect, onPlay, onClose, stage = false }) {
     );
   }
   if (!draft) {
-    // A pattern row: one of the upstream patterns or the fork's own looks, drawn by its own code.
-    const modelled = preset.preset ? findPreset(preset.preset, lib) : null;
+    // A pattern row, drawn by its own code. No edit action opens the editor on one (effectHasSettings).
     return (
       <div class="card effect-inspector">
         {title}
         <div class="effect-inspector-head"><strong>{preset.name}</strong></div>
         {preset.desc && <p class="effect-inspector-desc">{preset.desc}</p>}
         <p class="effect-inspector-desc">This classic effect has no editable settings.</p>
-        {modelled && onSelect && (
-          <button type="button" class="btn sm" onClick={() => onSelect(modelled.id)}>Open {modelled.name}, the preset it was modelled on</button>
-        )}
       </div>
     );
   }

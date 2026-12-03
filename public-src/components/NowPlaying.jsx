@@ -9,18 +9,11 @@ export function NowPlaying() {
 }
 
 export function PictureLayers() {
-  const focusBackground = () => {
-    const card = document.querySelector('.background-controls');
-    if (card) { card.scrollIntoView({ block: 'nearest', behavior: 'smooth' }); card.focus({ preventScroll: true }); }
-  };
   return <div class="picture-layers" role="group" aria-label="Picture layers">
-    {pictureLayers(pick(PICTURE_LAYER_FIELDS)).map((layer) => layer.id === 'background'
-      ? <button key={layer.id} type="button" class="picture-layer picture-layer-link" data-layer={layer.id} onClick={focusBackground} aria-label={`${layer.name}: ${layer.value}. Edit background lighting`}>
+    {pictureLayers(pick(PICTURE_LAYER_FIELDS)).map((layer) => (
+      <span key={layer.id} class="picture-layer" data-layer={layer.id} title={layer.title || undefined}>
         <span class="picture-layer-name">{layer.name}:</span> {layer.value}
-      </button>
-      : <span key={layer.id} class="picture-layer" data-layer={layer.id} title={layer.title || undefined}>
-        <span class="picture-layer-name">{layer.name}:</span> {layer.value}
-      </span>)}
+      </span>))}
   </div>;
 }
 

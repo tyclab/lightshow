@@ -21,8 +21,8 @@ test.afterEach(async ({ request }) => {
 for (const view of ['effects']) {
   test(`at phone width the ${view} view keeps the chip, its pencil and the picture layers inside the Effects card`, async ({ page, request }) => {
     const { fixtures, patterns } = await state(request);
-    // The longest wording the background layer has.
-    await set(request, { background: { ...FOLLOW, mode: 'fixed', fixtures: 'selected', selected: fixtures.map((f) => f.id) } });
+    // The longest wording the background layer has, and an effect with settings: the chip carries its pencil.
+    await set(request, { pattern: 'v2.aurora', background: { ...FOLLOW, mode: 'fixed', fixtures: 'selected', selected: fixtures.map((f) => f.id) } });
     await page.setViewportSize({ width: 390, height: 844 });
     await open(page, view);
     const card = page.locator('.card.effects');
@@ -46,7 +46,7 @@ for (const view of ['effects']) {
     const strip = await layers.boundingBox();
     expect(strip.y).toBeGreaterThanOrEqual(chip.y + chip.height - 0.5);
     expect(strip.y + strip.height).toBeLessThanOrEqual(search.y + 0.5);
-    await card.locator('.effects-now').getByRole('button', { name: `Edit ${nameOf(patterns, 'chase')}`, exact: true }).click({ trial: true });
+    await card.locator('.effects-now').getByRole('button', { name: `Edit ${nameOf(patterns, 'v2.aurora')}`, exact: true }).click({ trial: true });
   });
 }
 
