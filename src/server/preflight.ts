@@ -16,7 +16,10 @@ import { isArmed } from './armed.ts';
 import { engineStatus } from './engine.ts';
 import { MIN_UNIVERSE, MAX_UNIVERSE } from './sacn.ts';
 import { listEntertainmentConfigs } from './hue.ts';
-import { REGROUPED_FIX, describeDark, followArea, indexArea } from './hue-sections.ts';
+import { faultOf } from './hue-clip.ts';
+import { REGROUPED_FIX, hueFaultState } from './hue-state.ts';
+import type { HueBridgeState } from './hue-state.ts';
+import { describeDark, followArea, indexArea } from './hue-sections.ts';
 import { wledClient } from './wled.ts';
 import { runsOf, pixelWidth } from './ddp-routes.ts';
 import { OPENRGB_PORT, matchSameName, openrgbClient } from './openrgb.ts';
@@ -418,8 +421,8 @@ async function checkOpenRgb(client: Pick<OpenRgbClient, 'discover'> = openrgbCli
 }
 
 /**
- * Philips Hue: is the bridge there, does the area still exist, and is every
- * Hue lamp in the patch one of its channels?
+ * Philips Hue: can the show reach each bridge's lamps, and is every Hue lamp
+ * in the patch one of its area's channels?
  *
  * The last question is the one worth asking before doors. A lamp is patched
  * as a channel of the area, and an area rebuilt in the Hue app, or another one
@@ -458,7 +461,16 @@ async function checkHue(): Promise<Check[]> {
   return checks;
 }
 
-/** One bridge: there, its area still there, every lamp of it one of the area's channels. */
+// What only the operator can put right in the settings will not work on the night; the rest heals by itself.
+const HUE_FAILS = new Set(['key-refused', 'area-missing', 'identity-unknown', 'duplicate-host']);
+// With these the area cannot be read, so the lamps cannot be checked against it.
+const HUE_UNREAD = new Set(['unreachable', 'key-refused', 'bridge-error', 'area-missing']);
+
+/**
+ * One bridge, after a fresh read, in the words every other reader of it gets (hue-state.ts): what keeps its area
+ * from being read, then every lamp of it one of the area's channels, then what else keeps the show from it. A
+ * bridge another app still holds before doors must not hide a lamp that has to be patched again.
+ */
 async function checkHueBridge(bridge: Settings['hue']['bridges'][number], lamps: typeof state.fixtures, listAreas = listEntertainmentConfigs): Promise<Check> {
     const id = `hue:${bridge.id}`;
     const name = bridge.label || bridge.id;
@@ -510,25 +522,18 @@ async function checkHueBridge(bridge: Settings['hue']['bridges'][number], lamps:
             seen.set(channel, lamp.label);
         }
     }
+    const said = ({ state, reason, fix }: HueBridgeState): Check => ({ id, label, status: HUE_FAILS.has(state) ? FAIL : WARN, detail: reason!, fix });
+    const bridgeNow = await output.readHueBridge(bridge.id);
+    if (bridgeNow && HUE_UNREAD.has(bridgeNow.state)) return said(bridgeNow);
     let areas;
     try {
         areas = await listAreas(bridge.host, bridge.username);
     }
     catch (err) {
-        return {
-            id, label, status: WARN,
-            detail: `Cannot reach "${name}" at ${bridge.host} — ${messageOf(err)}`,
-            fix: 'Check the bridge is powered and on this network, and that its IP has not changed.',
-        };
+        return said(hueFaultState(name, faultOf(err) ?? 'bridge-error', messageOf(err)));
     }
     const area = areas.find((a) => a.id === bridge.entertainmentId);
-    if (!area) {
-        return {
-            id, label, status: FAIL,
-            detail: `"${name}" at ${bridge.host} has no entertainment area ${bridge.entertainmentId} any more.`,
-            fix: 'It was probably renamed or rebuilt in the Hue app. Pick the area again in Rig → Outputs → Philips Hue.',
-        };
-    }
+    if (!area) return said(hueFaultState(name, 'area-missing'));
     // A lamp streams to the channels its recorded members are on now; one whose members are not exactly one
     // channel each, or an older one whose numbers the area lacks or another lamp lights, stays dark. The bridge's
     // lamps are resolved as one patch, as the stream resolves them.
@@ -557,21 +562,8 @@ async function checkHueBridge(bridge: Settings['hue']['bridges'][number], lamps:
             fix: 'Remove those lamps and add them again from Rig → Outputs → Philips Hue.',
         };
     }
-    const live = output.getHueStatus().find((s) => s.id === bridge.id);
-    if (live?.occupiedBy) {
-        return {
-            id, label, status: WARN,
-            detail: `"${live.occupiedBy.area}" on "${name}" is streaming from another app, so "${area.name}" gets nothing from the show until it stops.`,
-            fix: 'Stop that sync (a Sync Box\'s light sync, the Hue app or another controller); the lightshow starts by itself once the area is free.',
-        };
-    }
-    if (live && live.status === 'failed') {
-        return {
-            id, label, status: WARN,
-            detail: `"${area.name}" on "${name}" is set up correctly, but the last stream attempt failed — ${live.error}.`,
-            fix: 'A bridge only allows one entertainment stream at a time. Close the Hue app\'s sync or any other tool streaming to it.',
-        };
-    }
+    // Lamps the area no longer resolves were named one by one above, each with what it was patched for.
+    if (bridgeNow?.reason && bridgeNow.state !== 'lamps-unresolved') return said(bridgeNow);
     const streamed = new Set(lamps.flatMap(now));
     const left = (area.lamps || []).filter((l) => !l.channels.some((ch) => streamed.has(ch))).length;
     return {

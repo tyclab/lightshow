@@ -1,7 +1,7 @@
 import { state, universeOf, activeUniverses } from './state.ts';
 import { getProfile } from './profiles.ts';
 import { hueRoutes } from './hue-routes.ts';
-import { followHuePatch, noteHueArea, sectionChannels } from './hue-sections.ts';
+import { darkHueLamps, followHuePatch, noteHueArea, sectionChannels } from './hue-sections.ts';
 import { createHueWire } from './hue-wire.ts';
 import { DEFAULT_WIRES, createTransmitter, sacnUniverseFor as mapSacnUniverse } from './transmit.ts';
 import { createDiscovery, interfaces, isBroadcastTarget } from './artnet-nodes.ts';
@@ -48,6 +48,8 @@ function getHueConfig(): HueOutputConfig {
 
 // A lamp streams to the channels its recorded members are on in the area as last read.
 hue.setAreaSink(({ bridge, label, area, named }) => noteHueArea(bridge, label, area, named));
+// And a bridge's state names the lamps of it that resolved to none.
+hue.setDarkLampSource(darkHueLamps);
 
 // This thread's sender streams Hue only while this thread renders; its status reaches hue.ts directly.
 const hueWire = createHueWire({ onStatus: hue.applyStreamStatus });
@@ -132,6 +134,8 @@ function seedArtnet(destinations: readonly ArtnetDestination[]): void {
 }
 
 export const getHueStatus = () => hue.getStatusAll();
+/** One bridge's status after a fresh read of it, or null for a bridge the settings do not hold. */
+export const readHueBridge = (id: string) => hue.readBridge(id);
 export const startHueAreaWatch = () => hue.startAreaWatch();
 
 export {

@@ -22,17 +22,19 @@ test('a server doing well is ok, with nothing to say', () => {
   assert.deepEqual(assess(fine), { status: 'ok', problems: [] });
 });
 
-test('an enabled Hue bridge failure degrades health while the other streams', () => {
-  const failed = { id: 'b1', label: 'Lounge', status: 'failed', enabled: true, configured: true, error: 'TV Couch is already in use' };
+// The bridge's own state and sentence (hue-state.ts): health derives none.
+test('a Hue bridge the show cannot reach degrades health while armed, in the sentence every reader gets', () => {
+  const reason = 'The show cannot reach the lamps of Hue bridge "Lounge": the bridge refuses the lightshow\'s key.';
+  const refused = { id: 'b1', label: 'Lounge', status: 'idle', enabled: true, configured: true, error: null, state: 'key-refused', reason, fix: 'Pair the bridge again.' };
   const assessBridges = (patch = {}, armed = true) => assess({ ...fine, armed,
-    hue: [{ ...failed, ...patch }, { ...failed, id: 'b2', status: 'streaming', error: null }] });
+    hue: [{ ...refused, ...patch }, { ...refused, id: 'b2', status: 'streaming', state: 'streaming', reason: null, fix: null }] });
   const result = assessBridges();
   assert.equal(result.status, 'degraded');
-  assert.deepEqual(result.problems, [{ level: 'warn', what: 'Hue Lounge: TV Couch is already in use' }]);
-  for (const patch of [{ enabled: false }, { configured: false }, { status: 'streaming' }, { status: 'idle' }]) {
-    assert.equal(assessBridges(patch).status, 'ok');
+  assert.deepEqual(result.problems, [{ level: 'warn', what: reason }]);
+  for (const state of ['off', 'not-set-up', 'checking', 'ready', 'connecting', 'streaming']) {
+    assert.equal(assessBridges({ state, reason: null, fix: null }).status, 'ok', state);
   }
-  assert.equal(assessBridges({}, false).status, 'ok', 'disarmed outputs do not imply failure');
+  assert.equal(assessBridges({}, false).status, 'ok', 'disarmed, a dark rig is not a degraded server');
 });
 
 for (const [name, patch, status, levels] of [

@@ -10,7 +10,7 @@ import { openrgbKey, openrgbHostKey, openrgbPixels } from './openrgb-routes.ts';
 import type { OpenRgbRoute } from './openrgb-routes.ts';
 import { hueChannelColours } from '../shared/hue-frame.ts';
 import type { HueChannelColour, HueRoute } from '../shared/hue-frame.ts';
-import type { HueBridgeConfig } from './hue-clip.ts';
+import type { HueStreamConfig } from './hue-clip.ts';
 import type { ArtDmxTarget } from './artnet.ts';
 import type { ArtRoutes } from './artnet-nodes.ts';
 import type { SacnTarget } from './sacn.ts';
@@ -28,7 +28,7 @@ export interface ArtnetOutput {
 export type SacnOutput = Settings['sacn'];
 
 /** A bridge this sender may stream to: enabled, set up, its application identity known. */
-export type HueStreamConfig = HueBridgeConfig;
+export type { HueStreamConfig };
 
 export interface HueOutput {
   bridges: HueStreamConfig[];

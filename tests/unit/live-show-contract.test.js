@@ -29,6 +29,8 @@ import { settings } from '../../src/server/settings.ts';
 import * as output from '../../src/server/output.ts';
 import { showStore } from '../../src/server/show-store.ts';
 import { PATTERNS } from '../../src/server/presets.ts';
+import * as hue from '../../src/server/hue.ts';
+import { PAIRED, fakeBridge, quiet } from '../helpers/hue-fakes.js';
 import { SPATIAL_AUTO_PATTERNS } from '../../src/show/look.ts';
 
 showStore.scheduleSave = () => {};
@@ -286,12 +288,46 @@ test('every route Home Assistant calls answers with the shape it reads, after it
 
   const now = await live();
   for (const key of ['armed', 'bpm', 'pattern', 'palette', 'masterDimmer', 'masterBlackout', 'running', 'energyOverride',
-    'tempoMode', 'voices', 'pads', 'paletteOverride', 'safety', 'clock', 'audio', 'picture']) assert.ok(key in now, key);
+    'tempoMode', 'voices', 'pads', 'paletteOverride', 'safety', 'clock', 'audio', 'picture', 'hue']) assert.ok(key in now, key);
   assert.ok('source' in now.clock && 'bpm' in now.clock);
   assert.ok('mode' in now.audio && 'listening' in now.audio);
   const effects = await ok('GET', '/api/effects');
   for (const key of ['builtin', 'user']) assert.ok(Array.isArray(effects.effects?.[key] ?? effects[key]), `effects.${key}`);
   assert.ok(Array.isArray((await ok('GET', '/api/state')).pads.layout), 'state.pads.layout');
+});
+
+// A Home Assistant sensor on /api/state/live reads, per Hue bridge that is on and set up, whether the show can reach
+// its lamps and why not. Nothing in an entry moves while its state lasts: the recorder writes a row per change.
+test('the live state names each Hue bridge\'s state and reason beside the fields it had', async (t) => {
+  quiet(t);
+  const s = await serve(t);
+  const before = output.getHueConfig();
+  t.after(() => output.configureHue(before));
+  const areas = { data: [
+    { id: PAIRED.entertainmentId, metadata: { name: 'Lounge area' }, status: 'inactive', channels: [] },
+    { id: 'tv-area', metadata: { name: 'TV Couch' }, status: 'active', active_streamer: { rid: 'sync-box-app-id', rtype: 'auth_v1' } },
+  ] };
+  let held = true;
+  fakeBridge(t, { area: (call) => ({ status: 200, body: call.path.endsWith('/entertainment_configuration') ? { data: held ? areas.data : areas.data.slice(0, 1) } : { data: [] } }) });
+  output.configureHue({ bridges: [PAIRED, { ...PAIRED, id: 'b2', label: 'Off', enabled: false }] });
+  const live = async () => {
+    await hue.checkAreas();
+    return (await s.call('GET', '/api/state/live')).body.hue;
+  };
+
+  const [bridge, ...others] = await live();
+  assert.deepEqual(others, [], 'a bridge that is off is not listed');
+  assert.deepEqual(Object.keys(bridge), ['id', 'label', 'status', 'occupiedBy', 'problem', 'state', 'reason', 'fix']);
+  assert.deepEqual([bridge.id, bridge.label, bridge.status, bridge.state], ['b1', 'Lounge', 'idle', 'held']);
+  assert.deepEqual(bridge.occupiedBy, { areaId: 'tv-area', area: 'TV Couch', streamer: 'sync-box-app-id' });
+  assert.match(bridge.problem, /^Hue bridge "Lounge": area "TV Couch" is streaming from another app/);
+  assert.equal(bridge.reason, 'The show cannot reach the lamps of Hue bridge "Lounge": another app streams area "TV Couch" on it '
+    + '(a Sync Box, the Hue app or another controller; app sync-box).');
+  assert.match(bridge.fix, /^Stop that sync /);
+  assert.deepEqual(await live(), [bridge], 'the same while it lasts');
+
+  held = false;
+  assert.deepEqual(await live(), [{ id: 'b1', label: 'Lounge', status: 'idle', occupiedBy: null, problem: null, state: 'ready', reason: null, fix: null }]);
 });
 
 // README: content edits cannot start the show or release Blackout; the transport fields of a patch are refused.
