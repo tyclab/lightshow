@@ -969,7 +969,7 @@ input[type=range]::-moz-range-thumb {
   padding: 4px 0 8px;
   background: var(--card);
 }
-.effects-catalogue button {
+.effects-catalogue button, .effects-hidden button {
   scroll-margin-top: calc(var(--effects-height, 0px) + 8px);
 }
 /* What is on stage, always in sight above the search. */
@@ -983,7 +983,6 @@ input[type=range]::-moz-range-thumb {
   border-radius: var(--radius);
   background: var(--wash-blue);
 }
-/* The name takes the chip's free width, so the pencil stands at its end whatever the effect is called. */
 .effects-now .now-playing { flex: 1; min-width: 0; overflow-wrap: anywhere; }
 /* The picture's layers under the chip: one muted line, wrapping between layers on a phone.
    Each rule sits left of its layer; the one opening a line falls outside the clip. */
@@ -1083,6 +1082,11 @@ input[type=range]::-moz-range-thumb {
 .effect-mapping { display: block; font-size: 10px; color: var(--muted); }
 .effect-row-desc { display: block; margin-top: 3px; font-size: 11px; font-weight: 400; line-height: 1.4; color: var(--muted); }
 .effects-empty { margin: 8px 0; font-size: 12px; color: var(--muted); }
+/* The effects no picker offers, listed by family to be judged on the lamps. */
+.effects-hidden { margin-top: .86rem; }
+.effects-hidden-note { margin: 0 0 .57rem; font-size: .86rem; line-height: 1.45; color: var(--muted); }
+.effects-family { margin-bottom: .86rem; }
+.effects-family-title { padding: .29rem 0 .43rem; font-size: .86rem; font-weight: 700; color: var(--text-2); }
 
 /* The inspector: the settings a family can take, nothing else, in a sheet
    over the page (the Rig view's .inspector is another panel). */

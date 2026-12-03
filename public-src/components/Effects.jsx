@@ -16,7 +16,8 @@ import { REACTIVE_TAGS, SOURCES, TAG_AXES, TAG_NOTES, TAGS } from '../../src/sha
  * every look in one list, A to Z, each with the tags its code states. A plain
  * tap puts a row on stage and nothing else; where the editor has settings for
  * it, its pencil, or a long press, opens the inspector in a sheet over the
- * page. A star puts a look at the head of Show's list.
+ * page. A star puts a look at the head of Show's list. Under the list, the
+ * effects no picker offers, by family, to be judged on the lamps.
  */
 
 // One chip per tag, but the three narrow reactions fold into Reactive; each stays a badge on its rows.
@@ -133,6 +134,20 @@ export function quickDeck(rows, favourites = []) {
   const pinned = favourites.flatMap((id) => (byId.has(id) ? [byId.get(id)] : []));
   const rest = rows.filter((r) => !favourites.includes(r.id));
   return [...pinned, ...rest.filter((r) => r.user), ...rest.filter((r) => r.party && !r.user)];
+}
+
+/** A ported effect no picker offers: `retired`, and no hidden twin or variant of a listed effect, which that effect's own row plays. */
+const hiddenEffect = (row) => !!row.retired && !row.variantOf;
+
+/**
+ * The hidden effects by family, in the families' order and A to Z in each, to be judged on the lamps (the operator,
+ * 2026-12-02: "Show for judging"). A family the page does not know keeps its rows, under its id.
+ */
+export function hiddenByFamily(rows, families) {
+  const hidden = rows.filter(hiddenEffect);
+  const stray = [...new Set(hidden.map((row) => row.family))].filter((id) => !families.some((family) => family.id === id));
+  return [...families, ...stray.map((id) => ({ id, name: String(id) }))]
+    .map(({ id, name }) => ({ id, name, rows: byName(hidden.filter((row) => row.family === id)) })).filter((group) => group.rows.length);
 }
 
 /** The catalogue's utility family (strobes, Blinder, UV Wash, Kill, Glow, strobe overlays): Show leaves it to pads, cues and the API. */
@@ -278,7 +293,7 @@ export function EditButton({ row, onEdit, name = row.name, class: className = 'e
 /** The pencil's box where the effect has no settings: the star and the name keep their place from row to row. */
 const NoEdit = () => <span class="effect-edit absent" aria-hidden="true" />;
 
-/** A catalogue row: the pattern button, with the star and, where the effect has settings, the pencil beside. */
+/** A catalogue row: the pattern button, with the star where one is offered and, where the effect has settings, the pencil beside. */
 function Row({ row, active, onBars, onPanels, favourite, canEdit, onTap, onEdit, onToggleFavourite }) {
   const press = usePress(() => onTap(row), () => onEdit(row.id));
   const where = [onBars && 'the bars', onPanels && 'the panels'].filter(Boolean).join(' and ');
@@ -294,7 +309,7 @@ function Row({ row, active, onBars, onPanels, favourite, canEdit, onTap, onEdit,
           <TagBadges row={row} />
         </span>
       </button>
-      <Star row={row} on={favourite} onToggle={onToggleFavourite} />
+      {onToggleFavourite && <Star row={row} on={favourite} onToggle={onToggleFavourite} />}
       {canEdit ? <EditButton row={row} onEdit={onEdit} /> : <NoEdit />}
     </div>
   );
@@ -312,11 +327,15 @@ export function Effects() {
   const acknowledged = !!(s.safety && s.safety.photosensitivityAcknowledged);
 
   const { allRows, rows, playingId, savedPins, pins, familyId } = catalogueOf(s, lib, families, favourites);
+  // The search and the chips go over both lists: All effects, and the hidden effects under it.
+  const judged = allRows.filter(hiddenEffect);
   const query = q.trim().toLowerCase();
-  const found = rows.filter((r) => matchesSearch(r, query, families));
+  const found = [...rows, ...judged].filter((r) => matchesSearch(r, query, families));
   const visible = filterByChips(found, filters);
   const counts = chipCounts(found, filters);
-  const list = byName(visible);
+  const list = byName(visible.filter((row) => !hiddenEffect(row)));
+  const hidden = hiddenByFamily(visible, families);
+  const hiddenShown = hidden.reduce((n, group) => n + group.rows.length, 0);
   const toggleChip = (id) => { filtersSig.value = filters.includes(id) ? filters.filter((x) => x !== id) : [...filters, id]; };
 
   const tap = (row) => tapRow(row, acknowledged, setConfirm);
@@ -356,7 +375,6 @@ export function Effects() {
       <div class="effects-tools">
         <div class="effects-now" role="status" aria-live="polite">
           <NowPlaying />
-          {playing && canEdit(playing.id) ? <EditButton row={playing} onEdit={editEffect} /> : <NoEdit />}
         </div>
         <PictureLayers />
         <input class="effects-search" type="search" aria-label="Search effects" placeholder="Search effects" value={q} onInput={(e) => setQ(e.target.value)} />
@@ -407,6 +425,21 @@ export function Effects() {
               onClick={() => send({ pixelMap: m.id })}>{m.name}</button>
           ))}
         </div>
+      )}
+      {judged.length > 0 && (
+        <section class="effects-hidden" aria-label="Hidden effects">
+          <div class="effects-list-title">Hidden effects <span class="effects-list-count">{hiddenShown === judged.length ? judged.length : `${hiddenShown} of ${judged.length}`}</span></div>
+          <p class="effects-hidden-note">Not offered on Show. Listed here to be judged on the lamps.</p>
+          {hiddenShown === 0 && <p class="effects-empty">Nothing matches.</p>}
+          {hidden.map((group) => (
+            <div key={group.id} class="effects-family" role="group" aria-label={group.name}>
+              <div class="effects-family-title">{group.name} <span class="effects-list-count">{group.rows.length}</span></div>
+              <div class="pattern-grid">
+                {group.rows.map((row) => <Row key={row.id} {...rowProps(row)} onToggleFavourite={null} />)}
+              </div>
+            </div>
+          ))}
+        </section>
       )}
     </div>
     <Strobe />

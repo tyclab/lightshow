@@ -890,13 +890,16 @@ test('voice stop uses the visible voice identifier', async () => {
   } finally { globalThis.fetch = realFetch; }
 });
 
-test('the current catalogue hides compatibility rows while saved rich effects remain editable', () => {
+test('the current catalogue keeps compatibility rows out of All effects, lists them as hidden, and saved rich effects remain editable', () => {
   givenLibrary({ patterns: ui.CURRENT_CATALOGUE.filter((p) => !p.legacy).map((p) => ({
     id: p.id, name: p.name, app: p.app, family: p.family, retired: p.retired, rapidFlash: ui.requiresAcknowledgement(p.spec),
   })) });
-  const html = ui.html(ui.h(ui.Effects, {}));
-  assert.ok(rowOf(html, 'v2.chase'));
-  assert.equal(rowOf(html, 'ldj.StrobeCycle'), null);
+  const [all, hidden] = ui.html(ui.h(ui.Effects, {})).split('<section class="effects-hidden"');
+  assert.ok(rowOf(all, 'v2.chase'));
+  assert.equal(rowOf(all, 'ldj.StrobeCycle'), null);
+  // The operator, 2026-12-02, "Show for judging": no picker offers them, Effect settings lists them apart (hidden-effects.test.js).
+  assert.ok(rowOf(hidden, 'ldj.StrobeCycle'));
+  assert.equal(rowOf(hidden, 'v2.chase'), null);
   const migrated = { ...USER_PRESET, id: 'migrated', spec: { ...USER_PRESET.spec, kind: 'compat.hd.positionChase' } };
   ui.librarySig.value = { ...ui.librarySig.value, user: [migrated] };
   const inspector = ui.html(ui.h(ui.Inspector, { id: 'migrated' }));

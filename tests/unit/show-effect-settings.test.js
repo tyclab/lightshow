@@ -152,13 +152,6 @@ test('Effect settings offers the pencil on a row with settings only, and keeps i
     assert.match(row, /<span class="effect-edit absent" aria-hidden="true"><\/span>/, `${id}: the pencil's box, so the star keeps its column`);
     assert.match(row, /aria-label="Favourite [^"]+"/, `${id}: still starred here`);
   }
-  // The chip of the playing effect: its pencil while that effect has settings.
-  const chip = (markup) => /<div class="effects-now"[^>]*>(.*?)<\/div>/s.exec(markup)[1];
-  assert.match(chip(html), /aria-label="Edit Aurora"/);
-  given({ pattern: 'chase' });
-  const classic = chip(ui.html(ui.h(ui.Effects, {})));
-  assert.doesNotMatch(classic, /aria-label="Edit /);
-  assert.match(classic, /<span class="effect-edit absent" aria-hidden="true"><\/span>/, 'the chip keeps the pencil\'s box: nothing moves as the effect changes');
 });
 
 test('Effect settings has one list: no deck of pads over it and no second list of voices', () => {
