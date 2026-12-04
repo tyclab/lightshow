@@ -557,14 +557,11 @@ main.mode-show { --show-top: .71rem; --show-bottom: 3rem; padding-block: var(--s
   --show-list-floor: calc(4 * var(--show-tile) + 3 * var(--show-tile-gap) + 2 * var(--show-list-pad) + 2 * var(--hairline));
   container: show / inline-size;
   display: flex; flex-direction: column; gap: var(--show-gap);
-  /* The window's share; the safety notice, toolbar and pads take theirs inside it and the stage canvas gets what is left.
-     The open colour editor adds its height, published as the bars' heights are: the page grows by it. */
-  min-height: calc(100dvh - var(--header-height, 0rem) - var(--views-height, 0rem) - var(--show-top) - var(--show-bottom)
-    + var(--show-editor-height, 0rem));
+  min-height: calc(100dvh - var(--header-height, 0rem) - var(--views-height, 0rem) - var(--show-top) - var(--show-bottom));
 }
 /* A finger: a tile's pencil is as wide as the tile is tall. */
 @media (pointer: coarse) { .show-view { --show-edit: var(--show-tile); } }
-/* The open editor makes the page scroll: the scrollbar's room is taken with the click, before the editor is measured. */
+/* Opening the editor keeps the width when the page begins to scroll. */
 html:has(.show-fold-toggle[aria-expanded="true"]) { scrollbar-gutter: stable; }
 
 .contained-effects { min-width: 0; display: flex; flex-direction: column; }
@@ -620,8 +617,7 @@ html:has(.show-fold-toggle[aria-expanded="true"]) { scrollbar-gutter: stable; }
 .contained-empty strong { display: block; color: var(--text); font-weight: 600; }
 .contained-help { margin: .57rem 0 0; font-size: .72rem; line-height: 1.5; color: var(--muted); }
 
-/* One column: Stage, Effects, Palettes, Edit colours, Background. The stage and the effects list each take two fifths of
-   the window above their floors; the palette list keeps its four rows. */
+/* The room keeps the whole width. Effects and colours follow it, stacked on a narrow view. */
 .show-body { flex: 1 1 auto; display: grid; gap: var(--show-gap); grid-template-columns: minmax(0, 1fr); align-content: start; }
 .show-main, .show-side, .show-colours { display: flex; flex-direction: column; gap: var(--show-gap); min-width: 0; }
 .show-body .card { margin: 0; }
@@ -654,9 +650,11 @@ html:has(.show-fold-toggle[aria-expanded="true"]) { scrollbar-gutter: stable; }
 .show-palettes .band-palettes { display: flex; flex-direction: column; gap: .43rem; }
 .show-palettes .band-search { padding: .43rem .71rem; background: var(--card); color: var(--text); border: var(--hairline) solid var(--border-hi);
   border-radius: var(--radius-sm); font: inherit; }
-.show-palettes .band-palette-list { --show-palette-floor: calc(4 * var(--show-tile) + 3 * var(--show-tile-gap));
+.show-palettes .band-palette-list { --show-palette-floor: calc(2 * var(--show-tile) + var(--show-tile-gap));
   height: var(--show-palette-floor); min-height: var(--show-palette-floor); max-height: none; gap: var(--show-tile-gap); align-content: start;
   grid-template-columns: repeat(auto-fill, minmax(min(100%, max(var(--show-palette-min), calc((100% - var(--show-tile-gap)) / 2))), 1fr)); }
+.show-palettes .band-palette { min-height: var(--show-tile); padding: .57rem .86rem 1rem; border-radius: calc(var(--show-tile) / 2); font: inherit; font-weight: 600; }
+.show-palettes .band-palette-strip { left: .71rem; right: .71rem; bottom: .29rem; height: .43rem; border-radius: .21rem; }
 .show-palettes .band-manage { align-self: start; }
 
 /* Edit colours: one button folds the wheel and the colour order together. */
@@ -676,20 +674,14 @@ html:has(.show-fold-toggle[aria-expanded="true"]) { scrollbar-gutter: stable; }
   .show-colours .band-sequence { grid-template-columns: minmax(17.5rem, 1fr) minmax(14.3rem, 17.86rem); }
 }
 
-/* Two columns, one row as tall as the window: the stage over the effects, Palettes, the fold and Background beside
-   them. Of the height the floors leave, the stage takes one part and the effects two; the palette list takes what the
-   right column leaves, so both columns end on one line. The sentence form keeps its card at its content. The height an
-   open colour editor adds to the page goes to the effects list: the stage and the palettes keep theirs. */
+/* Below the room, effects and colours share a row. An open colour editor grows that row, leaving the room and the
+   compact palette list their height. A picture's short status cards keep their content height. */
 @container show (min-width: 68.75em) {
-  .show-body { align-content: stretch; grid-template-columns: minmax(0, 1.6fr) minmax(21rem, 1fr); grid-template-rows: 1fr; }
-  .show-room { flex: 1 1 auto; }
-  .show-room .stage3d-view { flex: 1 1 auto; }
-  .show-room .stage3d-wrap { flex: 1 1 0; height: auto; min-height: max(var(--show-stage-min), 33.333cqi); }
-  .show-main > .contained-effects { flex: 2 1 auto; }
-  .show-body .contained-scroll { flex: 1 1 0; height: auto; min-height: calc(var(--show-list-floor) + var(--show-editor-height, 0rem)); }
-  .show-colours, .show-colours > .card:first-child { flex: 1 1 auto; }
-  .show-palettes .band-palettes, .show-palettes .band-palette-list { flex: 1 1 0; height: auto; }
-  .show-body.picture .contained-effects, .show-body.picture .show-colours, .show-body.picture .show-colours > .card { flex: none; }
+  .show-body { grid-template-columns: minmax(0, 1.6fr) minmax(21rem, 1fr); }
+  .show-room { grid-column: 1 / -1; }
+  .show-main > .contained-effects { flex: 1 1 auto; }
+  .show-body .contained-scroll { flex: 1 1 0; height: auto; }
+  .show-body.picture .contained-effects { flex: none; }
 }
 
 /* =============================================================
