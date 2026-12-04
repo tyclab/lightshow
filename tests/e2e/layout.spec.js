@@ -1,12 +1,9 @@
 import { test, expect } from '@playwright/test';
 import { open, reset, set } from './helpers.js';
 
-// The Show layout (docs/agents/header.md): the stage over the effects on the left, Palettes, the "Edit colours" fold
-// and Background on the right, at 68.75em of the view's own width; stacked below it. Sizes come from CSS alone: in the
-// app's 14px font the preview is never flatter than 3:1 of its width nor lower than 15rem, a list never shorter than
-// four rows of tiles, and the page scrolls when those floors do not fit. "fit": the page needs no scroll there.
-const SHOW_SIZES = [[320, 844], [390, 844], [768, 1024], [1100, 900], [1280, 720], [1440, 900], [1701, 1370, 'fit'], [1920, 1080],
-  [2560, 1440, 'fit']];
+// The room has the full width; effects and compact palettes follow it, side by side where they fit.
+const SHOW_SIZES = [[320, 844], [390, 844], [768, 1024], [1100, 900], [1280, 720], [1440, 900], [1701, 1370], [1920, 1080],
+  [2560, 1440]];
 
 /** Twice the page's text: what a reader who needs larger text sets. */
 const largeText = (page) => page.addStyleTag({ content: 'html, body { font-size: 28px !important; }' });
@@ -40,10 +37,11 @@ const showLayout = (page) => page.evaluate(() => {
   const columns = getComputedStyle(grid).gridTemplateColumns.split(' ').length;
   const rowGap = parseFloat(getComputedStyle(grid).rowGap) || 0;
   return {
-    room: rect('.show-room'), effects: rect('.contained-effects'), palettes: rect('.show-palettes'), fold: rect('.show-fold'),
+    body: rect('.show-body'), room: rect('.show-room'), effects: rect('.contained-effects'), palettes: rect('.show-palettes'), fold: rect('.show-fold'),
     background: rect('.background-controls'), wrap: rect('.show-room .stage3d-wrap'), outside, columns,
     rem: parseFloat(getComputedStyle(document.documentElement).fontSize),
-    fourRows: 4 * tile.height + 3 * rowGap, list: list.clientHeight, listScrolls: list.scrollHeight > list.clientHeight,
+    fourRows: 4 * tile.height + 3 * rowGap, list: list.clientHeight,
+    paletteList: rect('.show-palettes .band-palette-list'),
     twoColumns: view.clientWidth >= 68.75 * parseFloat(getComputedStyle(view).fontSize),
     scrollHeight: document.documentElement.scrollHeight, scrollWidth: document.documentElement.scrollWidth,
   };
@@ -56,12 +54,14 @@ function expectArrangement(m, label = '') {
   expect(m.wrap.h, `${label} the preview keeps 15rem`).toBeGreaterThanOrEqual(15 * m.rem - 0.5);
   expect(m.wrap.h, `${label} the preview is never flatter than 3:1`).toBeGreaterThanOrEqual(m.wrap.w / 3 - 0.5);
   expect(m.list, `${label} the effects list keeps four rows of tiles`).toBeGreaterThanOrEqual(m.fourRows - 0.5);
-  expect(m.listScrolls, label).toBe(true);
+  expect(Math.abs(room.w - m.body.w), `${label} the room uses the full width`).toBeLessThan(1);
+  expect(m.paletteList.h, `${label} palettes stay compact`).toBeLessThan(3 * 3.15 * m.rem);
   if (m.twoColumns) {
     expect(Math.abs(effects.x - room.x), `${label} the effects under the stage`).toBeLessThan(1);
     expect(effects.y, label).toBeGreaterThanOrEqual(room.bottom);
-    expect(palettes.x, `${label} Palettes right of the stage`).toBeGreaterThanOrEqual(room.right);
-    expect(Math.abs(palettes.y - room.y), `${label} Palettes at the top`).toBeLessThan(1);
+    expect(palettes.x, `${label} Palettes right of the effects`).toBeGreaterThanOrEqual(effects.right);
+    expect(palettes.y, `${label} Palettes below the stage`).toBeGreaterThanOrEqual(room.bottom);
+    expect(Math.abs(palettes.y - effects.y), `${label} effects and palettes start together`).toBeLessThan(1);
     expect(fold.y, label).toBeGreaterThanOrEqual(palettes.bottom);
     expect(background.y, label).toBeGreaterThanOrEqual(fold.bottom);
     expect(Math.abs(background.bottom - effects.bottom), `${label} both columns end on one line`).toBeLessThan(1);
@@ -82,7 +82,7 @@ async function openShow(page, request, width, height, { text = 1 } = {}) {
 
 test.beforeEach(async ({ request }) => { await reset(request); });
 
-test('Show puts the stage over the effects and the palettes over the fold and Background', async ({ page, request }) => {
+test('Show gives the room the full width above effects and compact palettes', async ({ page, request }) => {
   for (const [width, height, twoColumns] of [[1440, 900, true], [390, 844, false]]) {
     await openShow(page, request, width, height);
     const m = await showLayout(page);
@@ -93,16 +93,14 @@ test('Show puts the stage over the effects and the palettes over the fold and Ba
   }
 });
 
-for (const [width, height, holds] of SHOW_SIZES) {
+for (const [width, height] of SHOW_SIZES) {
   test(`Show scales with the window and keeps every control in its card at ${width}×${height}`, async ({ page, request }) => {
     await openShow(page, request, width, height);
     const m = await showLayout(page);
     expectArrangement(m);
     expect(m.scrollWidth).toBeLessThanOrEqual(width);
     expect(m.twoColumns).toBe(width - 24 >= 68.75 * m.rem);
-    if (holds === 'fit') expect(m.scrollHeight, 'no page scroll').toBeLessThanOrEqual(height);
-    // A taller Background reaches the layout without a script, an open fold through its published height: the columns
-    // still end on one line.
+    // Both lower columns grow with the controls, without taking room from the stage.
     await page.getByRole('region', { name: 'Background lighting' }).getByRole('button', { name: 'Fixed colour', exact: true }).click();
     await expect(page.getByRole('group', { name: 'Background colour sliders' })).toBeVisible();
     await page.getByRole('region', { name: 'Colour editing', exact: true }).getByRole('button', { name: /^Edit colours/ }).click();
@@ -125,9 +123,6 @@ for (const [width, height] of [[1701, 1370], [2560, 1440], [1440, 900], [390, 84
     const folded = await showLayout(page);
     await toggle.click();
     await expect(page.locator('.show-fold .colour-wheel-disc')).toBeVisible();
-    // The height is published with the frame that draws the editor: read the layout once it is.
-    await expect.poll(() => page.evaluate(() => Math.abs(parseFloat(document.querySelector('.show-view').style.getPropertyValue('--show-editor-height'))
-      - document.querySelector('.show-fold-body').getBoundingClientRect().height))).toBeLessThan(0.5);
     const editor = (await page.locator('.show-fold-body').boundingBox()).height;
     expect(editor).toBeGreaterThan(10 * folded.rem);
     const opened = await showLayout(page);
@@ -144,18 +139,6 @@ for (const [width, height] of [[1701, 1370], [2560, 1440], [1440, 900], [390, 84
     expect(Math.abs((await showLayout(page)).palettes.h - folded.palettes.h), 'folded again').toBeLessThan(1);
   });
 }
-
-test('the published editor height goes when the editor does', async ({ page, request }) => {
-  await openShow(page, request, 1701, 1370);
-  const published = () => page.evaluate(() => document.querySelector('.show-view').style.getPropertyValue('--show-editor-height'));
-  await page.getByRole('region', { name: 'Colour editing', exact: true }).getByRole('button', { name: /^Edit colours/ }).click();
-  await expect.poll(published).toMatch(/^\d/);
-  // An effect with a palette per band shows its Bands card: no editor, nothing published.
-  await set(request, { pattern: 'hd.disco.ambient' });
-  await expect(page.locator('.show-fold')).toHaveCount(0);
-  expect(await published()).toBe('');
-  expect((await showLayout(page)).scrollHeight, 'no page scroll').toBeLessThanOrEqual(1370);
-});
 
 test('the effects grid has one to five columns by width', async ({ page, request }) => {
   for (const [width, columns] of [[390, 1], [560, 2], [768, 3], [1440, 4], [1920, 5]]) {
@@ -176,6 +159,25 @@ test('Show does not scroll sideways at 320 and 390 wide, at 100 % and 200 % text
       expect(m.scrollWidth, `${width} wide, ${text * 100} % text`).toBeLessThanOrEqual(width);
       expect(m.outside, `${width} wide, ${text * 100} % text`).toEqual([]);
     }
+  }
+});
+
+test('the compact palette list shows two whole rows in the page text, at 100 % and 200 % text', async ({ page, request }) => {
+  for (const [width, text] of [[390, 1], [390, 2], [1440, 1], [1440, 2]]) {
+    await openShow(page, request, width, 900, { text });
+    const m = await page.evaluate(() => {
+      const list = document.querySelector('.show-palettes .band-palette-list'), bottom = list.getBoundingClientRect().top + list.clientHeight;
+      const tiles = [...list.querySelectorAll('.band-palette')].map((b) => b.getBoundingClientRect());
+      const tops = [...new Set(tiles.map((r) => Math.round(r.top)))];
+      return { body: parseFloat(getComputedStyle(document.body).fontSize), font: parseFloat(getComputedStyle(list.querySelector('.band-palette')).fontSize),
+        rows: tops.length, whole: tiles.filter((r) => r.bottom <= bottom + 0.5).length / tiles.filter((r) => Math.round(r.top) === tops[0]).length,
+        partial: tiles.some((r) => r.top < bottom - 0.5 && r.bottom > bottom + 0.5) };
+    });
+    const label = `${width} wide, ${text * 100} % text`;
+    expect(m.font, label).toBe(m.body);
+    expect(m.rows, `${label}: more palettes than fit`).toBeGreaterThan(2);
+    expect(m.whole, label).toBe(2);
+    expect(m.partial, `${label}: no cut row`).toBe(false);
   }
 });
 

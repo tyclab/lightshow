@@ -243,14 +243,15 @@ test('the Effects box follows the picture source, the picture, Stop and Freeze, 
     await expect(segment).toHaveAttribute('title', /^Visualizer picture on \d+ lamp cells$/);
     await expect(sentence).toHaveText(painting);
     await expect(effects.locator('.contained-row, input, button, [role="switch"], .contained-current')).toHaveCount(0);
-    // The v3 layout (the operator, 2026-11-14): the sentence stays under the stage, the colours switch over Background.
+    // The short picture cards sit below the full-width room, with the colours switch over Background.
     const card = await effects.boundingBox(), background = await page.locator('.background-controls').boundingBox();
     const colours = await page.locator('.show-colours').boundingBox(), stage = await page.locator('.show-room').boundingBox();
     expect(card.height).toBeLessThan(150);
     expect(colours.height).toBeLessThan(150);
     expect(card.y).toBeGreaterThanOrEqual(stage.y + stage.height);
     expect(card.y - stage.y - stage.height).toBeLessThan(20);
-    expect(colours.x).toBeGreaterThanOrEqual(stage.x + stage.width);
+    expect(colours.x).toBeGreaterThanOrEqual(card.x + card.width);
+    expect(colours.y).toBeGreaterThanOrEqual(stage.y + stage.height);
     expect(background.y - colours.y - colours.height).toBeGreaterThan(0);
     expect(background.y - colours.y - colours.height).toBeLessThan(20);
 
