@@ -102,13 +102,20 @@ test('ordered hd.* effects retain a moving picture inside a strip', () => {
 });
 
 test('macro children keep their own lamp or pixel level', () => {
-  const child = { kind: 'ldj.Popcorn' };
-  const direct = player(16, child);
-  const macro = player(16, { kind: 'macro', params: { steps: [{ effect: child, beats: 4 }], loopBeats: 4 } });
   assert.equal(kindOf('macro').level, undefined);
-  for (let ms = 0; ms < 1500; ms += 25) {
-    const out = macro.at(ms);
-    for (const slots of direct.room.lamps.slots) for (const slot of slots) assert.deepEqual(out[slot], out[slots[0]]);
+  const untagged = (out) => out.map(({ kind: _kind, ...slot }) => slot);
+  // A whole-lamp child and one that draws along the strip: inside a macro each renders as it does drawn on its own.
+  for (const child of [{ kind: 'ldj.Popcorn' }, { kind: 'hd.positionChase', params: { order: 'track' } }]) {
+    const direct = player(16, child);
+    const macro = player(16, { kind: 'macro', params: { steps: [{ effect: child, beats: 4 }], loopBeats: 4 } });
+    let lit = false;
+    for (let ms = 0; ms < 1500; ms += 25) {
+      const out = macro.at(ms), alone = direct.at(ms);
+      assert.equal(Object.keys(out).length, macro.room.n, `${child.kind}: the macro draws every cell at ${ms} ms`);
+      assert.deepEqual(untagged(out), untagged(alone), `${child.kind} at ${ms} ms`);
+      lit ||= alone.some((slot) => slot.level > 0);
+    }
+    assert.ok(lit, `${child.kind} lights something on its own`);
   }
 });
 
