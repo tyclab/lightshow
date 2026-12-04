@@ -77,6 +77,7 @@ function maximumRatio(candidate, reference) {
 }
 
 // The relative check compares only cases both sources measure; a case one side lacks meets the 8 ms target alone.
+// A group in which the sources share no case has no ratio: that is a failure of its own kind, never a pass.
 export function comparePairedMeasurements(pairs, profile = PROFILE) {
   assert.equal(pairs.length, PAIRS, 'eight complete process pairs are required');
   const roles = ['reference', 'candidate'];
@@ -141,9 +142,11 @@ export function comparePairedMeasurements(pairs, profile = PROFILE) {
     const values = result.groups[group];
     values.referenceCpuUs = control.toString();
     values.candidateCpuUs = current.toString();
-    values.ratio = Number(current) / Number(control);
+    values.ratio = control === 0n ? null : Number(current) / Number(control);
     values.ratioLimit = ratioLimit;
-    if (10n * current * current > 13n * control * control && p <= RELATIVE_ALPHA) {
+    if (control === 0n) {
+      result.failures.push({ kind: 'not-compared', group, reason: 'no case is measured by both sources' });
+    } else if (10n * current * current > 13n * control * control && p <= RELATIVE_ALPHA) {
       result.failures.push({ kind: 'relative-cost', group, ratio: values.ratio, limit: ratioLimit, p, alpha: RELATIVE_ALPHA });
     }
   }
