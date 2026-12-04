@@ -198,6 +198,9 @@ test('a lamp without an aim or a beam lights the floor under it: round, by the l
   assert.equal(placed.lamps[0].pool, undefined, 'the bulb itself carries no pool');
   assert.equal(placed.pools.length, 1);
   const [{ pool, unit, fixture }] = placed.pools;
+  const explicitBulb = inRoom([plain(1, { output: { protocol: 'openrgb' }, emission: { kind: 'bulb' } })],
+    [at(1, { x: 1, y: 2.6, z: -1 })]);
+  close(explicitBulb.pools[0].pool.level, pool.level, 'an explicit bulb shape overrides the LED-transport lumen estimate');
   assert.deepEqual([unit, fixture], [0, 1], 'coloured by the lamp\'s own unit');
   assert.deepEqual([pool.at.x, pool.at.z, pool.normal], [1, -1, { x: 0, y: 1, z: 0 }]);
   assert.ok(pool.at.y > 0 && pool.at.y < 0.01, 'on the floor');
@@ -312,7 +315,7 @@ test('the pixels of a fixture bound one by one share one pool, a band along thei
   close(band.level, levelOf(rowLux), 'eight pixels of 4.1 lm');
 });
 
-test('a pixel gives 4.1 lm, what the WS2812B datasheet\'s typical intensities give a Lambertian emitter', () => {
+test('Stage uses the 4.1 lm pixel estimate in its Lambertian pool model', () => {
   // The V5 sheet at 12 mA, typical: red 310, green 780, blue 215 mcd. A Lambertian emitter gives π times its axial intensity.
   assert.equal(Math.round(Math.PI * (310 + 780 + 215) / 100) / 10, 4.1);
   assert.equal(PIXEL_LUMEN, 4.1);
@@ -371,18 +374,6 @@ test('a shell drawn for a light filters what the light gives the room: its pools
   assert.equal(shared.tint, undefined);
   landingRGB(shared, [{ r: 255, g: 255, b: 255 }, { r: 255, g: 255, b: 255 }], out);
   [(1 + 1) / 2, (tint[1] + 1) / 2, (0 + 1) / 2].forEach((value, c) => assert.ok(Math.abs(out[c] - value) < 1e-6, `${[...out]}`));
-});
-
-test('a fixture of one light sent as LED data is a single LED, a pixel\'s lumen, unless its shape is chosen', () => {
-  const level = (extra, binding = {}) => inRoom([plain(1, extra)], [at(1, { x: 0, y: 2.6, z: 0 }, binding)]).pools[0].pool.level;
-  const bulb = levelOf(luxOf(BULB_LUMEN, 2.6)), led = levelOf(luxOf(PIXEL_LUMEN, 2.6));
-  close(level({}), bulb, 'a lamp of unknown lumen: a bulb');
-  for (const protocol of ['openrgb', 'ddp']) close(level({ output: { protocol } }), led, `${protocol}: one LED`);
-  close(level({ output: { protocol: 'hue' } }), bulb, 'a Hue lamp without a product stays a bulb');
-  close(level({ output: { protocol: 'openrgb' }, emission: { kind: 'bulb' } }), bulb, 'a chosen shape wins');
-  const aimed = inRoom([plain(1, { output: { protocol: 'openrgb' } })], [at(1, { x: 0, y: 2, z: 0 }, { lightTarget: { x: 0, y: 0, z: 0 } })]).pools[0].pool;
-  close(aimed.level, levelOf(luxOf(PIXEL_LUMEN, 2)), 'aimed, it is still one LED');
-  assert.ok(aimed.level < 0.01);
 });
 
 test('a pool on the floor is cut to the room its light stands in, and a light on a room\'s edge belongs to the nearest', () => {

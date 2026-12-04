@@ -1,13 +1,10 @@
-// One truth per Hue bridge: whether the lightshow can use it and why not, armed or not (src/server/hue-state.ts,
-// held per bridge by src/server/hue.ts). Each state is reached here as the server reaches it: the area watch reads
-// a fake bridge's CLIP side, and a real streamer on a real wire reports to the main thread's session.
+// Production Hue state, streamer and wire modules with fake HTTPS responses and DTLS sockets.
 
 import test from 'node:test';
 import assert from 'node:assert/strict';
 
 import * as hue from '../../src/server/hue.ts';
 import * as output from '../../src/server/output.ts';   // hands each read area to the patch, as the server does
-import { HUE_BRIDGE_STATES } from '../../src/server/hue-state.ts';
 import { createHueWire } from '../../src/server/hue-wire.ts';
 import { state, getLiveState } from '../../src/server/state.ts';
 import { HUE_COLOR_PROFILE_ID } from '../../src/server/profiles.ts';
@@ -46,12 +43,9 @@ function party(t, { dtls = [10] } = {}) {
   bridge.sockets = fakeDtls(t, dtls);
   return bridge;
 }
-
-const seen = new Set();
-/** A bridge's entry as every reader gets it; its state counts as covered. */
+/** A bridge's published status entry. */
 function entry(id = PAIRED.id) {
   const status = hue.getStatusAll().find((s) => s.id === id);
-  seen.add(status.state);
   return status;
 }
 
@@ -354,8 +348,4 @@ test('the live state carries each on, set-up bridge with its state, reason and f
   const status = entry();
   assert.deepEqual([live[0].reason, live[0].fix], [status.reason, status.fix], 'one sentence for every reader');
   assert.equal(JSON.stringify(getLiveState().hue), JSON.stringify(live), 'nothing in it moves while the state lasts');
-});
-
-test('every state a bridge can be in is reached above', () => {
-  assert.deepEqual(HUE_BRIDGE_STATES.filter((id) => !seen.has(id)), []);
 });

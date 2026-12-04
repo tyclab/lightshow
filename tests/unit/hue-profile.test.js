@@ -130,7 +130,7 @@ test('the name is the product as the bridge gives it, with nothing in front', ()
   assert.strictEqual(hueProfile(areaLamp({ id: 'x', product: '' })).name, 'Hue lamp');
 });
 
-test('a colour lamp that does not tune white has no white dies', () => {
+test('a profile without advertised white-temperature control has no white channels', () => {
   const profile = hueProfile(areaLamp({ id: 'bloom', whites: null }));
   assert.deepStrictEqual(profile.channelMap, { dimmer: 0, red: 1, green: 2, blue: 3, uv: 4 });
   assert.strictEqual(profile.modeName, 'colour (gamut C)');
@@ -149,7 +149,7 @@ test('a lamp that only dims is a dimmer, at the white it says it is', () => {
   assert.deepStrictEqual([unsaid.channelMap, unsaid.hue.whites, unsaid.modeName], [{ dimmer: 0 }, null, 'white']);
 });
 
-test('no Hue lamp claims a strobe channel: the bridge would drop it', () => {
+test('generated Hue profiles expose no strobe channel', () => {
   for (const profile of [HUE_COLOR, HUE_AMBIANCE, HUE_WHITE, HUE_GRADIENT]) {
     assert.ok(!profile.channelList.some((c) => c.attribute === 'strobe'), profile.id);
   }
@@ -181,7 +181,7 @@ test('channels read as a person reads them', () => {
   assert.strictEqual(hueChannelsLabel([3, 7]), 'channels #3, #7');
 });
 
-test('a white\'s colour follows the blackbody curve', () => {
+test('kelvinColour returns peak-normalized RGB from its temperature approximation', () => {
   const tungsten = kelvinColour(2700);
   assert.strictEqual(tungsten.r, 1);
   assert.ok(Math.abs(tungsten.g - 0.65) < 0.02 && Math.abs(tungsten.b - 0.34) < 0.02, JSON.stringify(tungsten));

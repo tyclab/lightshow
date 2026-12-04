@@ -39,8 +39,7 @@ export function hueEmission(fixture: StageFixture, profile?: Profile | null): Em
   return fixture.group === 'floor' ? { kind: 'beam', beamAngle: rule[1].beamAngle } : { ...rule[1] };
 }
 
-// What a lamp gives at full white, in lumen, and per metre of run for a strip: the first row to match the product its
-// bridge names, else the E27 bulb's 806 lm. docs/stage-room.md holds each row's model and source.
+// Name-based Stage lumen defaults; fixture emission.lumen overrides them.
 export const BULB_LUMEN = 806;
 export const STRIP_LUMEN_PER_METRE = 0.6 * BULB_LUMEN;
 // A WS2812B at full white: π × its dies' typical datasheet intensities, as a Lambertian emitter (docs/stage-room.md).

@@ -1,6 +1,4 @@
-// The photosensitivity limit (src/server/flash-limit.ts): with it on, the rig
-// never flashes more than three times a second over its whole area, whatever
-// the look or the strobe asks for; with it off, nothing changes.
+// Software room-flash limits on sampled renderer traces and declared strobe ranges.
 
 import test from 'node:test';
 import assert from 'node:assert';
@@ -79,7 +77,7 @@ test('the first swing counts whichever way it goes', () => {
   }
 });
 
-test('brightness is luminance: white counts in full, blue barely', () => {
+test('the luminance proxy maps full RGB white to 1, blue below 0.1 and dimmer zero to zero', () => {
   assert.ok(Math.abs(lightLuminance({ r: 255, g: 255, b: 255, w: 0 }, 255) - 1) < 1e-9);
   assert.ok(lightLuminance({ r: 0, g: 0, b: 255, w: 0 }, 255) < 0.1);
   assert.strictEqual(lightLuminance({ r: 255, g: 255, b: 255, w: 0 }, 0), 0);

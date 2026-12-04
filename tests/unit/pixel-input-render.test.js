@@ -12,7 +12,7 @@ import { hrtimeMs } from '../../src/server/frame-clock.ts';
 import { SRGB_DECODE, srgbLight } from '../../src/shared/color.ts';
 import { blackPointGain } from '../../src/shared/picture-grade.ts';
 
-// Screen bytes are sRGB; the panel is driven with them as sent, or, with the decode on, with the linear light they stand for.
+// Panel output-buffer values with picture lift disabled or with sRGB conversion enabled.
 const linear = (bytes) => [...bytes].map((v) => Math.round(SRGB_DECODE[v]));
 // One pixel's three bytes through the black point: the peak sets the gain, all three take it.
 const lifted = (bytes, blackPoint, gain = 1) => bytes.map((v) => Math.round(v * blackPointGain(Math.max(...bytes), blackPoint) * gain));

@@ -1,5 +1,4 @@
-// The light a unit's bytes make, for the 3D room and the 2D plot. The engine renders linear light (src/shared/color.ts):
-// a DMX dimmer, an LED driver or a WLED without realtime gamma gives byte / 255, and a Hue lamp is drawn the same way.
+// Preview RGB is normalized by 255, scaled by the supply gain and encoded for the display by lightCss.
 
 const encode = (v) => (v <= 0.0031308 ? v * 12.92 : 1.055 * v ** (1 / 2.4) - 0.055);
 

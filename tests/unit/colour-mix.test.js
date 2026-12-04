@@ -1,7 +1,4 @@
-// `ribbon` crossfades slot A into slot B across the rig. A and B are opposites
-// by design, and averaging them per channel washed the middle of the rig out
-// to grey — on ten of the twenty-four coloured banks it kept under half the
-// saturation of either end. The blend now goes round the colour wheel.
+// Software colour interpolation checked through toLch and ribbon’s output callback.
 
 import test from 'node:test';
 import assert from 'node:assert';
@@ -50,9 +47,6 @@ test('no bank\'s blend loses more colour than the per-channel average did', () =
 });
 
 test('the greyest point of any bank\'s blend keeps at least half its colour', () => {
-  // Measured: the average bottomed out at 0.04 (Green into Magenta). Where the
-  // blend still dips, the short way round the wheel passes colours the RGB dies
-  // cannot make at that brightness, and saturation is given up to keep the hue.
   const worst = Math.min(...pairs.map(({ A, B }) => worstAlong(A, B, colourMixer(A, B))));
   assert.ok(worst >= 0.5, `worst ${worst.toFixed(2)}`);
 });
@@ -96,7 +90,7 @@ test('fading a colour into a neutral white die keeps the colour\'s hue', () => {
   assert.strictEqual(mid.w, 128);
 });
 
-test('ribbon on a rig: the middle lamp is as coloured as the ends', () => {
+test('sampled ribbon output retains at least half the lesser endpoint’s computed Oklab chroma', () => {
   const [a, b] = TETRADS.emeraldCity;
   const colors = [COLOR_PRESETS[a], COLOR_PRESETS[b], COLOR_PRESETS[a], COLOR_PRESETS[b]];
   const ends = Math.min(chromaOf(COLOR_PRESETS[a]), chromaOf(COLOR_PRESETS[b]));
@@ -107,6 +101,5 @@ test('ribbon on a rig: the middle lamp is as coloured as the ends', () => {
       write: (_i, c) => { worst = Math.min(worst, chromaOf(c) / ends); },
     });
   }
-  // The per-channel average left this pair's middle lamp at 4%.
   assert.ok(worst >= 0.5, `the greyest lamp keeps ${(worst * 100).toFixed(0)}%`);
 });

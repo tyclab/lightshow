@@ -1,10 +1,4 @@
-// Hue lamps: patched from the bridge's entertainment area, one fixture per
-// lamp on a profile built from what the bridge says it can show — a section
-// for each channel it renders — with no DMX address. The
-// server places them on universes of its own, renders them there so their
-// channels can read their colour back, and never sends those universes
-// anywhere — nor asks the operator for an address, nor lets them take up DMX
-// channels a fixture could use. Nothing becomes a Hue lamp by hand.
+// Hue profiles render on internal universes: no Art-Net/sACN transmission, with HueStream channels derived from them.
 
 import test from 'node:test';
 import assert from 'node:assert';

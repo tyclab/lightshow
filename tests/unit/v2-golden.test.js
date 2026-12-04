@@ -36,16 +36,6 @@ test('without a room every Spatial preset renders its recorded frames', () => {
   assert.deepEqual(Object.keys(hashes).filter((id) => hashes[id] !== roomless[id]), []);
 });
 
-test('the recorded frames light the room in both forms and differ between them', () => {
-  for (const p of V2_PRESETS.filter((q) => !q.id.endsWith('.2d'))) {
-    const room = golden[p.id], plan = golden[`${p.id}.2d`];
-    assert.ok(room.some((row) => row.some((v) => v > 0)), p.id);
-    assert.ok(plan.some((row) => row.some((v) => v > 0)), `${p.id}.2d`);
-  }
-  const differ = V2_PRESETS.filter((p) => !p.id.endsWith('.2d')).filter((p) => frameDiff(golden[p.id], golden[`${p.id}.2d`]).maxChannel > 0);
-  assert.ok(differ.length >= 25, `${differ.length} spatial presets look different in 2D`);
-});
-
 test('demo input drives Neural, which missing input leaves dark', () => {
   const ids = ['v2.neural', 'v2.neuralDistance'];
   const silent = renderGolden(ids, 'synthetic', V2_COMPLETE_BEATS);

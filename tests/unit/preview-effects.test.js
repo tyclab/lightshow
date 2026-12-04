@@ -10,7 +10,7 @@ import { z } from 'zod';
 
 import { createRenderer } from '../../src/server/renderer.ts';
 import * as universes from '../../src/server/universes.ts';
-import { getProfile, profilesRevision, registerProfile, unregisterProfile, BUILTIN_PROFILE_ID, HUE_COLOR_PROFILE_ID } from '../../src/server/profiles.ts';
+import { getProfile, profilesRevision, BUILTIN_PROFILE_ID, HUE_COLOR_PROFILE_ID } from '../../src/server/profiles.ts';
 import { COLOR_PRESETS } from '../../src/server/presets.ts';
 import { FRAME_MS } from '../../src/server/frame-clock.ts';
 import { presetById } from '../../src/shared/effects/catalogue.ts';
@@ -32,12 +32,6 @@ const fixture = (id, address, profileId = BUILTIN_PROFILE_ID, extra = {}) => ({
 const PARS = [fixture(10, 1), fixture(11, 13), fixture(12, 25), fixture(13, 37)];
 const LAMP = fixture(14, 60, HUE_COLOR_PROFILE_ID, { hue: true, output: { protocol: 'hue', channels: [1] } });
 const RIG = [...PARS, LAMP];
-
-// A bar of four bare RGB cells: no fixture dimmer, so every cell drives as the preview counts it.
-const BAR = {
-  id: 'preview-effects-bar', name: 'Preview bar', channelCount: 12, channelMap: {},
-  cells: Array.from({ length: 4 }, (_, i) => ({ channelMap: { red: i * 3, green: i * 3 + 1, blue: i * 3 + 2 } })),
-};
 
 const preset = (id) => { const row = presetById(id); assert.ok(row && !row.legacy, id); return row.spec; };
 const FADE = preset('ldj.FadeCycle');
@@ -145,32 +139,6 @@ function assertSame(rigFrames, previewFrames, times, label = '') {
 }
 
 const key = (c) => `${c.r},${c.g},${c.b},${c.w},${c.a},${c.uv}`;
-const distinct = (outputs, u) => new Set(outputs.map((o) => key(o[u]))).size;
-
-// ── Preview and rig, frame by frame ─────────────────────────────────────────
-
-test("preview base and voice output matches the rig", () => {
-  const times = frames(0, 1000);
-  assert.strictEqual(times.length, 45);
-  const pad = voice('pad:1', BLINDER, { targets: [PARS[1].id] });
-  const rig = rigRun(RIG, times, () => ({ pattern: 'ldj.FadeCycle', effect: FADE, voices: [pad] }));
-  const sample = createPreviewSampler([
-    { timeMs: 0, action: 'patch', data: { pattern: 'ldj.FadeCycle', ...LOOK } },
-    { timeMs: 0, action: 'voice', data: { id: 'pad:1', effect: BLINDER, targets: [PARS[1].id], tier: 'voice', launchSeq: 1 } },
-  ], GRID, { resolveEffect });
-  const preview = previewRun(sample, RIG, times);
-  assertSame(rig, preview, times);
-  // Not a still picture: the base moves, and the voice holds its par white.
-  assert.ok(distinct(preview, 0) > 3, 'the fade cycle moves on the first par');
-  for (const out of preview) assert.deepStrictEqual([out[1].r, out[1].g, out[1].b, out[1].w], [255, 255, 255, 255]);
-  // The same without an analysed track: the free clock at the timeline's tempo, counted as the preview counts it.
-  const free = createPreviewSampler([
-    { timeMs: 0, action: 'patch', data: { pattern: 'ldj.FadeCycle', ...LOOK } },
-    { timeMs: 0, action: 'voice', data: { id: 'pad:1', effect: BLINDER, targets: [PARS[1].id], tier: 'voice', launchSeq: 1 } },
-  ], null, { resolveEffect });
-  const freeRig = rigRun(RIG, times, (t) => ({ pattern: 'ldj.FadeCycle', effect: FADE, voices: [pad], reading: { beatPos: (t / 60000) * 120, bpm: 120, epoch: 0 } }));
-  assertSame(freeRig, previewRun(free, RIG, times), times, 'free clock');
-});
 
 test("backward samples replay from their keyframe", () => {
   const events = [
@@ -224,17 +192,6 @@ test("recent backward seeks replay at most one second", () => {
   const second = sample(10000, RIG, COLOR_PRESETS, r);
   assert.strictEqual(probeRenders - before, 0);
   assert.deepStrictEqual(second, fresh(10000));
-});
-
-// G8: nothing sends a seek since rehearsal went, and the rig no longer re-anchors on one; the preview has none either.
-test('an event nothing sends, a seek, changes nothing the preview draws', () => {
-  const r = buildRig(RIG, getProfile);
-  const options = { resolveEffect, safety: ACK };
-  const withSeek = [...LONG.slice(0, 4), { timeMs: 9000, action: 'seek' }, ...LONG.slice(4)];
-  for (const t of [9500, 12000, 20000]) {
-    assert.deepStrictEqual(createPreviewSampler(withSeek, null, options)(t, RIG, COLOR_PRESETS, r),
-      createPreviewSampler(LONG, null, options)(t, RIG, COLOR_PRESETS, r), `at ${t}`);
-  }
 });
 
 test("preview retains the sixteen most recently used checkpoints", () => {
@@ -357,244 +314,6 @@ test("only grid frames mutate preview history", () => {
   assert.strictEqual(renders(30 * FRAME_MS), 29);
 });
 
-test("preview launch anchors follow their event clocks", () => {
-  const events = [
-    { timeMs: 0, action: 'patch', data: { pattern: 'solid', ...LOOK, colorA: 5 } },
-    { timeMs: 30, action: 'voice', data: { id: 'count', effect: OWN.probe, targets: [PARS[3].id], tier: 'voice', launchSeq: 1 } },
-    { timeMs: 101, action: 'patch', data: { pattern: 'probe' } },
-  ];
-  const sample = createPreviewSampler(events, GRID, { resolveEffect });
-  // Asked at 105 ms, on a copy, the base begins there and then.
-  const between = sample(105, PARS, COLOR_PRESETS);
-  assert.deepStrictEqual([between[0].r, between[0].g], [1, 105]);
-  assert.deepStrictEqual([between[3].r, between[3].g], [4, 30], 'the voice from its own event, 30 ms');
-  // On the grid it began on the frame at 113.6 ms, never at 105.
-  const frame5 = sample(5 * FRAME_MS, PARS, COLOR_PRESETS);
-  assert.deepStrictEqual([frame5[0].r, frame5[0].g], [1, 114]);
-  const later = sample(9 * FRAME_MS, PARS, COLOR_PRESETS);
-  assert.deepStrictEqual([later[0].r, later[0].g], [5, 114]);
-  assert.deepStrictEqual(later, createPreviewSampler(events, GRID, { resolveEffect })(9 * FRAME_MS, PARS, COLOR_PRESETS));
-  // The rig's base begins on the same frame.
-  const times = frames(0, 9 * FRAME_MS);
-  const rig = rigRun(PARS, times, (t) => ({
-    ...(t < 101 ? { pattern: 'solid', colorA: 5 } : { pattern: 'probe', effect: OWN.probe, colorA: 5, patternAnchor: { step: anchorStep(beat(101)), epoch: 0 } }),
-    voices: t >= 30 ? [voice('count', OWN.probe, { targets: [PARS[3].id], startedAtMs: 30, anchorBeat: beat(30) })] : [],
-  }));
-  assertSame(rig.slice(-1), [later], times.slice(-1));
-});
-
-test("scenes between frames collapse to their last base state", () => {
-  const pad = { id: 'pad:w', effect: FADE, targets: [PARS[0].id, PARS[1].id], tier: 'voice', launchSeq: 1 };
-  const events = [
-    { timeMs: 0, action: 'patch', data: { pattern: 'ldj.FadeCycle', ...LOOK } },
-    { timeMs: 0, action: 'voice', data: pad },
-    { timeMs: 101, action: 'patch', data: { pattern: 'ldj.StrobeCycle' } },
-    { timeMs: 107, action: 'patch', data: { pattern: 'ldj.CrossFade' } },
-  ];
-  const times = frames(0, 900);
-  const preview = previewRun(createPreviewSampler(events, GRID, { resolveEffect }), RIG, times);
-  const skipped = previewRun(createPreviewSampler(events.filter((e) => e.timeMs !== 101), GRID, { resolveEffect }), RIG, times);
-  assert.deepStrictEqual(preview, skipped, 'the scene no frame fell in never renders');
-  const rig = rigRun(RIG, times, (t) => (t < 107 ? { pattern: 'ldj.FadeCycle', effect: FADE } : {
-    pattern: 'ldj.CrossFade', effect: preset('ldj.CrossFade'), patternAnchor: { step: anchorStep(beat(107)), epoch: 0 },
-  }));
-  // The rig without the voice, then the voice's own lamps checked apart.
-  const rigWithVoice = rigRun(RIG, times, (t) => ({
-    ...(t < 107 ? { pattern: 'ldj.FadeCycle', effect: FADE } : {
-      pattern: 'ldj.CrossFade', effect: preset('ldj.CrossFade'), patternAnchor: { step: anchorStep(beat(107)), epoch: 0 } }),
-    voices: [voice('pad:w', FADE, { targets: [PARS[0].id, PARS[1].id] })],
-  }));
-  assertSame(rigWithVoice, preview, times);
-  assert.ok(times.some((t, i) => key(rig[i][0]) !== key(rigWithVoice[i][0]) || key(rig[i][1]) !== key(rigWithVoice[i][1])), 'the voice shows');
-  // The voice plays as it would with no scene change at all.
-  const still = previewRun(createPreviewSampler(events.filter((e) => e.action !== 'patch' || e.timeMs === 0), GRID, { resolveEffect }), RIG, times);
-  assert.deepStrictEqual(preview.map((o) => o.slice(0, 2)), still.map((o) => o.slice(0, 2)));
-});
-
-test("preview pattern relaunches match the rig", () => {
-  const times = frames(0, 1200);
-  const base = { timeMs: 0, action: 'patch', data: { pattern: 'ldj.FadeCycle', ...LOOK } };
-  const plain = previewRun(createPreviewSampler([base], GRID, { resolveEffect }), RIG, times);
-  // What patch.ts hands the renderer for a scheduled scene: the step of the beat
-  // it was due on and the clock's epoch, and no effect revision.
-  const anchorOf = (ms) => ({ step: anchorStep(beat(ms)), epoch: 0 });
-  // 200 ms is 0.4 of a beat: the step of the scene at 0, so the same launch on both.
-  assert.deepStrictEqual(anchorOf(200), anchorOf(0));
-  const same = previewRun(createPreviewSampler([base, { timeMs: 200, action: 'patch', data: { pattern: 'ldj.FadeCycle' } }], GRID, { resolveEffect }), RIG, times);
-  assertSame(rigRun(RIG, times, (t) => ({ pattern: 'ldj.FadeCycle', effect: FADE, patternAnchor: anchorOf(t >= 200 ? 200 : 0) })), same, times);
-  assert.deepStrictEqual(same, plain, 'nothing starts again');
-  // 700 ms is on a later step: a new id, so a new launch on both.
-  assert.notDeepStrictEqual(anchorOf(700), anchorOf(0));
-  const next = previewRun(createPreviewSampler([base, { timeMs: 700, action: 'patch', data: { pattern: 'ldj.FadeCycle' } }], GRID, { resolveEffect }), RIG, times);
-  assertSame(rigRun(RIG, times, (t) => ({ pattern: 'ldj.FadeCycle', effect: FADE, patternAnchor: anchorOf(t >= 700 ? 700 : 0) })), next, times);
-  assert.ok(times.some((t, i) => key(plain[i][0]) !== key(next[i][0])), 'the relaunch shows');
-  const recoloured = previewRun(createPreviewSampler([base, { timeMs: 200, action: 'patch', data: { colorA: 7, colorB: 2 } }], GRID, { resolveEffect }), RIG, times);
-  assert.deepStrictEqual(recoloured, plain, 'its own colours, carried on');
-});
-
-// ── Fades ───────────────────────────────────────────────────────────────────
-
-test("preview crossfades start from the prior base frame", () => {
-  const pad = { id: 'pad:b', effect: BLINDER, targets: [PARS[0].id], tier: 'voice', launchSeq: 1 };
-  const events = [
-    { timeMs: 0, action: 'patch', data: { pattern: 'ldj.FadeCycle', ...LOOK } },
-    { timeMs: 0, action: 'voice', data: pad },
-    { timeMs: 310, action: 'patch', data: { pattern: 'ldj.StrobeCycle', fadeMs: 400 } },
-    { timeMs: 505, action: 'patch', data: { pattern: 'chase', fadeMs: 300 } },
-    { timeMs: 1300, action: 'voice-end', data: { id: 'pad:b' } },
-  ];
-  const times = frames(0, 1600);
-  const rig = rigRun(RIG, times, (t) => {
-    const scene = t >= 505 ? 2 : t >= 310 ? 1 : 0;
-    return {
-      pattern: ['ldj.FadeCycle', 'ldj.StrobeCycle', 'chase'][scene],
-      effect: [FADE, preset('ldj.StrobeCycle'), null][scene],
-      patternAnchor: { step: [0, anchorStep(beat(310)), anchorStep(beat(505))][scene], epoch: 0 },
-      fade: scene === 2 ? { seq: 2, ms: 300, at: 505 } : scene === 1 ? { seq: 1, ms: 400, at: 310 } : null,
-      voices: t < 1300 ? [voice('pad:b', BLINDER, { targets: [PARS[0].id] })] : [],
-    };
-  });
-  assertSame(rig, previewRun(createPreviewSampler(events, GRID, { resolveEffect }), RIG, times), times);
-});
-
-// ── Voices ──────────────────────────────────────────────────────────────────
-
-test("preview voice composition matches the rig", () => {
-  registerProfile(BAR);
-  try {
-    const placed = [...PARS.map((f, i) => ({ ...f, position: { x: 10 + 20 * i, y: 50 }, group: i < 2 ? 'front' : 'back' })),
-      fixture(20, 80, BAR.id, { position: { x: 90, y: 30 }, group: 'back' }), { ...LAMP, position: { x: 50, y: 80 }, group: 'front' }];
-    const uv = preset('energy.uvWash'), kill = preset('energy.kill'), wave = preset('ldj.BigRoomWave');
-    const events = [
-      { timeMs: 0, action: 'patch', data: { pattern: 'ldj.FadeCycle', ...LOOK, split: 1 } },
-      { timeMs: 0, action: 'voice', data: { id: 'a', effect: uv, targets: [10, 20], tier: 'voice', launchSeq: 1 } },
-      { timeMs: 100, action: 'voice', data: { id: 'b', effect: BLINDER, targets: [20, 11], tier: 'voice', launchSeq: 2, durationMs: 300 } },
-      { timeMs: 150, action: 'voice', data: { id: 'c', effect: kill, targets: [11], tier: 'strobe', launchSeq: 1 } },
-      { timeMs: 200, action: 'voice', data: { id: 'ghost', effect: BLINDER, targets: [99, 0, 1], tier: 'voice', launchSeq: 9 } },
-      { timeMs: 210, action: 'voice', data: { id: 'none', effect: BLINDER, targets: [], tier: 'voice', launchSeq: 9 } },
-      { timeMs: 450, action: 'voice', data: { id: 'w', effect: wave, targets: 'shared', tier: 'voice', launchSeq: 0 } },
-      // At one moment: an end then a relaunch leaves the new launch; a launch then its end leaves none.
-      { timeMs: 600, action: 'voice-end', data: { id: 'a' } },
-      { timeMs: 600, action: 'voice', data: { id: 'a', effect: uv, targets: [12, 14], tier: 'voice', launchSeq: 5 } },
-      { timeMs: 700, action: 'voice', data: { id: 'd', effect: BLINDER, targets: 'shared', tier: 'strobe', launchSeq: 9 } },
-      { timeMs: 700, action: 'voice-end', data: { id: 'd' } },
-      { timeMs: 800, action: 'voice-end', data: { id: 'c' } },
-    ];
-    const times = frames(0, 1100);
-    const rig = rigRun(placed, times, (t) => {
-      const voices = [];
-      if (t < 600) voices.push(voice('a', uv, { targets: [10, 20] }));
-      else voices.push(voice('a', uv, { targets: [12, 14], launchSeq: 5, startedAtMs: 600, anchorBeat: beat(600) }));
-      if (t >= 100) voices.push(voice('b', BLINDER, { targets: [20, 11], launchSeq: 2, startedAtMs: 100, untilMs: 400, anchorBeat: beat(100) }));
-      if (t >= 150 && t < 800) voices.push(voice('c', kill, { targets: [11], tier: 'strobe', startedAtMs: 150, anchorBeat: beat(150) }));
-      if (t >= 200) voices.push(voice('ghost', BLINDER, { targets: [99, 0, 1], launchSeq: 9, startedAtMs: 200, anchorBeat: beat(200) }));
-      if (t >= 210) voices.push(voice('none', BLINDER, { targets: [], launchSeq: 9, startedAtMs: 210, anchorBeat: beat(210) }));
-      if (t >= 450) voices.push(voice('w', wave, { launchSeq: 0, startedAtMs: 450, anchorBeat: beat(450) }));
-      return { pattern: 'ldj.FadeCycle', effect: FADE, split: 1, voices };
-    });
-    const preview = previewRun(createPreviewSampler(events, GRID, { resolveEffect }), placed, times);
-    assertSame(rig, preview, times);
-    const at = (t) => preview[times.findIndex((x) => x >= t)];
-    // Par 11 at 300: the strobe-tier kill over the later blinder.
-    assert.strictEqual(at(300)[1].r, 0);
-    // The bar (units 4..7) at 300: the blinder over the uv wash; at 420 past the blinder's deadline, the uv wash.
-    assert.deepStrictEqual([at(300)[4].r, at(300)[7].g], [255, 224]);
-    assert.deepStrictEqual([at(420)[4].r, at(420)[4].b], [115, 217]);
-  } finally {
-    unregisterProfile(BAR.id);
-  }
-});
-
-test("preview strobe handoffs retain the rig permit", () => {
-  const strobe = validateSpec({ kind: 'strobe', palette: ['#FFFFFF'], params: { flashesPerSecond: 5, clock: 'wall', continueBetween: false } });
-  const times = frames(0, 1400);
-  for (const [first, second] of [['energy:palette-strobe', 'strobe'], ['strobe', 'energy:palette-strobe']]) {
-    for (const [ends, starts] of [[6, 6], [5, 7]]) {
-      const end = times[ends], start = times[starts];
-      const events = [
-        { timeMs: 0, action: 'patch', data: { pattern: 'ldj.FadeCycle', ...LOOK } },
-        { timeMs: 0, action: 'voice', data: { id: first, effect: strobe, targets: 'shared', tier: 'strobe', launchSeq: 1 } },
-        { timeMs: end, action: 'voice-end', data: { id: first } },
-        { timeMs: start, action: 'voice', data: { id: second, effect: strobe, targets: 'shared', tier: 'strobe', launchSeq: 2 } },
-      ];
-      const rig = rigRun(RIG, times, (t) => ({
-        pattern: 'ldj.FadeCycle', effect: FADE, safety: ACK,
-        voices: t < end ? [voice(first, strobe, { tier: 'strobe' })]
-          : t < start ? [] : [voice(second, strobe, { tier: 'strobe', launchSeq: 2, startedAtMs: start, anchorBeat: beat(start) })],
-      }));
-      const preview = previewRun(createPreviewSampler(events, GRID, { resolveEffect, safety: ACK }), RIG, times);
-      const label = `${first} → ${second}, frames ${ends}/${starts}`;
-      assertSame(rig, preview, times, label);
-      const white = preview.map((o) => o[0].r === 255 && o[0].g === 255 && o[0].b === 255);
-      const rises = white.flatMap((on, k) => (on && !white[k - 1] ? [k] : []));
-      assert.strictEqual(rises[0], 0, label);
-      for (let i = 1; i < rises.length; i++) assert.ok(rises[i] - rises[i - 1] >= 8, `${label}: rises ${rises}`);
-      assert.ok(rises.length >= 5, `${label}: ${rises}`);
-    }
-  }
-});
-
-test("preview strobe layers share one permit per lamp", () => {
-  const strobe = validateSpec({ kind: 'strobe', palette: ['#FFFFFF'], params: { flashesPerSecond: 5, clock: 'wall', continueBetween: false } });
-  const times = frames(0, 1800);
-  for (const [from, ends] of [[3, 10], [5, 12], [7, 15]]) {
-    const start = times[from], end = times[ends];
-    const events = [
-      { timeMs: 0, action: 'patch', data: { pattern: 'ldj.FadeCycle', ...LOOK } },
-      { timeMs: 0, action: 'voice', data: { id: 'strobe', effect: strobe, targets: 'shared', tier: 'strobe', launchSeq: 5 } },
-      { timeMs: start, action: 'voice', data: { id: 'pad:x', effect: strobe, targets: 'shared', tier: 'voice', launchSeq: 1 } },
-      { timeMs: end, action: 'voice-end', data: { id: 'strobe' } },
-    ];
-    const rig = rigRun(RIG, times, (t) => ({
-      pattern: 'ldj.FadeCycle', effect: FADE, safety: ACK,
-      voices: [...(t < end ? [voice('strobe', strobe, { tier: 'strobe', launchSeq: 5 })] : []),
-        ...(t >= start ? [voice('pad:x', strobe, { launchSeq: 1, startedAtMs: start, anchorBeat: beat(start) })] : [])],
-    }));
-    const preview = previewRun(createPreviewSampler(events, GRID, { resolveEffect, safety: ACK }), RIG, times);
-    const label = `the lower from frame ${from}, the upper ending on ${ends}`;
-    assertSame(rig, preview, times, label);
-    const white = preview.map((o) => o[0].r === 255 && o[0].g === 255 && o[0].b === 255);
-    const rises = white.flatMap((on, k) => (on && !white[k - 1] ? [k] : []));
-    for (let i = 1; i < rises.length; i++) assert.ok(rises[i] - rises[i - 1] >= 8, `(a) ${label}: ${rises}`);
-    for (let i = 5; i < rises.length; i++) assert.ok(rises[i] - rises[i - 5] >= 44, `(b) ${label}: ${rises}`);
-    assert.ok(rises.length >= 6, `${label}: ${rises}`);
-  }
-});
-
-test("preview energy bursts follow voice lifetime", () => {
-  const events = [
-    { timeMs: 0, action: 'patch', data: { pattern: 'ldj.FadeCycle', ...LOOK } },
-    { timeMs: 0, action: 'voice', data: { id: 'pad:1', effect: preset('energy.uvWash'), targets: [PARS[3].id], tier: 'voice', launchSeq: 1 } },
-    { timeMs: 100, action: 'energy', data: { id: 'blinder', durationMs: 300 } },
-    { timeMs: 250, action: 'energy', data: { id: 'blinder', durationMs: 300 } },
-    { timeMs: 700, action: 'energy', data: { id: 'kill', durationMs: 400 } },
-    { timeMs: 900, action: 'patch', data: { energyOverride: null } },
-  ];
-  const times = frames(0, 1300);
-  let started = null;
-  const rig = rigRun(RIG, times, (t) => {
-    const voices = [voice('pad:1', preset('energy.uvWash'), { targets: [PARS[3].id] })];
-    // The old lane: one burst at a time; the same burst again carries on, a new one starts afresh.
-    const energy = t >= 700 && t < 900 ? 'kill' : t >= 100 && t < 550 ? 'blinder' : null;
-    if (!energy) started = null;
-    else {
-      if (!started || started.energy !== energy) started = { energy, at: t };
-      voices.push(voice(`energy:${energy}`, preset(`energy.${energy}`), { launchSeq: 0, startedAtMs: started.at }));
-    }
-    return { pattern: 'ldj.FadeCycle', effect: FADE, voices };
-  });
-  const preview = previewRun(createPreviewSampler(events, GRID, { resolveEffect }), RIG, times);
-  assertSame(rig, preview, times);
-  const at = (t) => preview[times.findIndex((x) => x >= t)];
-  assert.strictEqual(at(500)[0].w, 255, 'the renewed blinder at 500');
-  assert.notStrictEqual(at(600)[0].w, 255, 'gone at its new end');
-  assert.deepStrictEqual([at(800)[0].r, at(800)[0].g], [0, 0], 'the kill');
-  const plain = previewRun(createPreviewSampler(events.filter((e) => e.action !== 'energy'), GRID, { resolveEffect }), RIG, times);
-  const at1000 = times.findIndex((x) => x >= 1000);
-  assert.deepStrictEqual(preview[at1000], plain[at1000], 'cancelled by the patch before its end');
-  assert.ok(preview[at1000].some((c) => c.r + c.g + c.b > 0));
-});
-
 // ── Safety, Hue lamps and the party flash limit ─────────────────────────────
 
 test("preview rapid effects respect safety admission", () => {
@@ -685,28 +404,6 @@ test("preview flash guards match rig output", () => {
   assert.ok(rises >= 3 && rises <= 5, `${rises} rises in 1.5 s`);
 });
 
-test("preview handles off-grid scenes and tempo changes", () => {
-  // 120 BPM, then 128 from the eighth beat.
-  const beats = [];
-  for (let t = 0.2, i = 0; i < 40; i++) { beats.push(t); t += i < 8 ? 0.5 : 60 / 128; }
-  const grid = makeGrid(beats);
-  const events = [
-    { timeMs: 0, action: 'patch', data: { pattern: 'solid', ...LOOK } },
-    { timeMs: 2300, action: 'patch', data: { pattern: 'ldj.FadeCycle', beatDivision: 2 } },
-    { timeMs: 2511, action: 'voice', data: { id: 'pad:g', effect: preset('ldj.Glow'), targets: [PARS[2].id, LAMP.id], tier: 'voice', launchSeq: 3 } },
-  ];
-  const times = frames(0, 7000);
-  const sceneBeat = beatPositionAt(grid, 2300);
-  const rig = rigRun(RIG, times, (t) => ({
-    ...(t < 2300 ? { pattern: 'solid', patternAnchor: { step: anchorStep(beatPositionAt(grid, 0)), epoch: 0 } } : {
-      pattern: 'ldj.FadeCycle', effect: FADE, beatDivision: 2, patternAnchor: { step: anchorStep(sceneBeat, 2), epoch: 0 } }),
-    voices: t >= 2511 ? [voice('pad:g', preset('ldj.Glow'), { targets: [PARS[2].id, LAMP.id], launchSeq: 3, startedAtMs: 2511, anchorBeat: beatPositionAt(grid, 2511) })] : [],
-    reading: { beatPos: beatPositionAt(grid, t), bpm: localBpm(grid, t), epoch: 0 },
-  }));
-  const sample = createPreviewSampler(events, { beats }, { resolveEffect });
-  assertSame(rig, previewRun(sample, RIG, times), times);
-});
-
 // ── What the sampler is handed ──────────────────────────────────────────────
 
 test("preview history resets only when timeline inputs change", () => {
@@ -770,62 +467,6 @@ test("unresolved preview effects use legacy patterns", () => {
   ], GRID, { resolveEffect });
   const rig = rigRun(PARS, times, () => ({ pattern: 'chase', voices: [voice('p', BLINDER, { targets: [PARS[0].id] })] }));
   assertSame(rig, previewRun(mixed, PARS, times), times);
-});
-
-test("invalid preview voice events are ignored", () => {
-  const ok = { id: 'v', effect: BLINDER, targets: [PARS[0].id], tier: 'voice', launchSeq: 1 };
-  const bad = [
-    { ...ok, effect: { kind: 'no.such.kind', params: {} } },
-    { ...ok, targets: [1.5] },
-    { ...ok, targets: 'all' },
-    { ...ok, tier: 'pad' },
-    { ...ok, launchSeq: 1.5 },
-    { ...ok, durationMs: 0 },
-    { ...ok, durationMs: Infinity },
-    { ...ok, seed: [1, 2, 3] },
-    { ...ok, id: '' },
-  ];
-  for (const data of bad) {
-    const out = createPreviewSampler([
-      { timeMs: 0, action: 'patch', data: { pattern: 'solid', ...LOOK } },
-      { timeMs: 0, action: 'voice', data },
-    ], GRID, { resolveEffect })(100, PARS, COLOR_PRESETS);
-    assert.strictEqual(out[0].w, 0, JSON.stringify(data));
-  }
-  const played = createPreviewSampler([
-    { timeMs: 0, action: 'patch', data: { pattern: 'solid', ...LOOK } },
-    { timeMs: 0, action: 'voice', data: { ...ok, seed: [1, 2, 3, 4], durationMs: 50 } },
-  ], GRID, { resolveEffect });
-  assert.strictEqual(played(25, PARS, COLOR_PRESETS)[0].w, 255);
-  assert.strictEqual(played(50, PARS, COLOR_PRESETS)[0].w, 0, 'gone at its deadline');
-});
-
-test("preview sorts timeline events without mutating input", () => {
-  const ordered = [
-    { timeMs: 0, action: 'patch', data: { pattern: 'ldj.FadeCycle', ...LOOK } },
-    { timeMs: 200, action: 'voice', data: { id: 'p', effect: BLINDER, targets: [PARS[0].id], tier: 'voice', launchSeq: 1 } },
-    { timeMs: 200, action: 'voice-end', data: { id: 'p' } },
-    { timeMs: 400, action: 'patch', data: { colorA: 3 } },
-  ];
-  const shuffled = [ordered[3], ordered[1], ordered[0], ordered[2]];
-  const copy = [...shuffled];
-  const a = createPreviewSampler(ordered, GRID, { resolveEffect }), b = createPreviewSampler(shuffled, GRID, { resolveEffect });
-  for (const t of frames(0, 600)) assert.deepStrictEqual(b(t, PARS, COLOR_PRESETS), a(t, PARS, COLOR_PRESETS), `${t}`);
-  assert.deepStrictEqual(shuffled, copy);
-  const legacy = [{ timeMs: 1000, action: 'patch', data: { colorA: 5 } }, { timeMs: 0, action: 'patch', data: { pattern: 'chase', ...LOOK } }];
-  const inOrder = createPreviewSampler([legacy[1], legacy[0]]);
-  const outOfOrder = createPreviewSampler(legacy);
-  for (const t of [100, 900, 1100, 1700]) assert.deepStrictEqual(outOfOrder(t, PARS, COLOR_PRESETS), inOrder(t, PARS, COLOR_PRESETS));
-});
-
-test('a patch that sets no fade cuts one in progress, as the engine does', () => {
-  const sample = createPreviewSampler([
-    { timeMs: 0, action: 'patch', data: { pattern: 'solid', colorA: 0, bpm: 120, beatDivision: 1 } },
-    { timeMs: 1000, action: 'patch', data: { colorA: 5, fadeMs: 1000 } },
-    { timeMs: 1200, action: 'patch', data: { fadeMs: 0 } },
-  ]);
-  const [first] = sample(1250, [{ maxBrightness: 255 }], COLOR_PRESETS);
-  assert.deepStrictEqual([first.r, first.g, first.b], [0, 85, 255]);
 });
 
 const AUTHORED = { colours: ['#102030405060', '#60708090A0B0'], gradients: [

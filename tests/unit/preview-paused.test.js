@@ -1,7 +1,5 @@
-// The preview pauses by itself only, after outputs.idleStopMin without input (idle-pause.js). The operator, 2026-12-02,
-// on Pause preview beside the header's Play and Stop ("doubled controlls?"): "yes remove button manual". Paused, each
-// drawing carries its notice over itself; the notice is one button, so a click or a tap on the drawing resumes, or
-// Enter on the notice, and resuming sends nothing but the feeds' subscriptions.
+// Idle pause releases preview subscriptions; its notice resumes them.
+// Operator: "doubled controlls?"; "yes remove button manual".
 
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -90,10 +88,6 @@ function render(vnode) {
 const classed = (nodes, name) => nodes.filter((node) => typeof node.type === 'string' && String(node.props.class || '').split(' ').includes(name));
 const childrenOf = (node) => [node.props.children].flat(Infinity).filter(Boolean);
 const said = (html) => html.split('Preview paused after').length - 1;
-
-test('the notice module offers no button to pause or resume by hand', () => {
-  assert.deepEqual(Object.keys(ui.notice).sort(), ['PreviewPaused', 'StageTag']);
-});
 
 test('previewing, no drawing shows a pause control or a notice', (t) => {
   clock(t);

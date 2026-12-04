@@ -1,5 +1,4 @@
-// LED bars on the rig: every cell of a bar is a light of its own, driven so
-// that it looks exactly like a par would at the same level.
+// Bar-cell and PAR channel arithmetic on synthetic fixture profiles.
 
 import test from 'node:test';
 import assert from 'node:assert';

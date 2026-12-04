@@ -1,9 +1,5 @@
-// Background "Follow effect" can light the main effect's gaps in its own colour. The operator asked for it three times
-// ("we should make sure we have option follow effect colours", "3rd time i ask") and, asked how bright, answered
-// "i must see it to decide": so the fill is a choice on the card. Off (the default) renders exactly as before; Glow
-// fills a gap at the classic Fade floor (25 of 255) times the Follow level; Full fills it at the level, as Fixed fills
-// with its colour. Either way in proportion to the uncovered share, keeping beds, Keep dark, dark cues, pads, clips,
-// voices and pictures as they were.
+// Follow fills eligible main-effect gaps at the selected level; explicit dark cues and higher layers retain their output.
+// Operator: "we should make sure we have option follow effect colours", "3rd time i ask", "i must see it to decide".
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createRenderer, withInputDefaults } from '../../src/server/renderer.ts';

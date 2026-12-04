@@ -4,7 +4,7 @@ import { readFileSync } from 'node:fs';
 import { addCpuCost, compareMeasurements, MEASUREMENT_FLAGS, relativeLimit, PROFILE, SPATIAL_FRAMES,
   validateMeasurement, workerReceipt } from '../helpers/render-budget.js';
 
-test('the mutation adds real user and system CPU until its fraction is reached', () => {
+test('CPU-cost accounting consumes injected readings until the requested fraction is reached', () => {
   const readings = [{ user: 1000, system: 1000 }, { user: 80, system: 10 }, { user: 170, system: 25 }, { user: 210, system: 90 }];
   let calls = 0;
   const clock = (start) => {
@@ -69,7 +69,7 @@ test('qualification requires actual added CPU in every batch and unchanged contr
 });
 
 const evidence = JSON.parse(readFileSync(new URL('./render-budget-evidence.json', import.meta.url), 'utf8'));
-// The pilot's CPU per frame, with each case's frames as one sample of today's workload holds them.
+// Recorded per-frame CPU means reused as inputs with the current test frame counts.
 const FRAMES = { startup: 20, warm: 400, spatial: SPATIAL_FRAMES };
 const recorded = (job, label) => evidence.cases.map(([id, group], index) => ({ id, group, frames: FRAMES[group], cpu: job.costs[label][index] }));
 
@@ -118,7 +118,7 @@ test('fast references retain the 8 ms floor and all bar cases remain required', 
 const ANCHOR_JOB = { job: 141135691990, node: 'v24.22.3', image: 'ubuntu-26.04 20261122.9.1', roundingMs: 0.01,
   startup: 4.99, warm: [1.37, 1.66, 0.78, 0.60, 1.15, 1.19, 0.61, 0.60, 2.79], slowestSpatial: 4.93 };
 
-test('the machine anchors are the readings of the job they name', () => {
+test('the benchmark profile matches the recorded anchor constants', () => {
   const { job, node, image, roundingMs, startup, warm, slowestSpatial } = ANCHOR_JOB;
   assert.deepEqual(PROFILE.anchorSource, { job, node, image, roundingMs });
   assert.deepEqual(PROFILE.anchorsMs, { startup, warm: warm.reduce((sum, value) => sum + value, 0) / warm.length, spatial: slowestSpatial });

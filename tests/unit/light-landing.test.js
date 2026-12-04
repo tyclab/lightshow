@@ -1,6 +1,4 @@
-// A pool is where a light lands, drawn by the lux it throws there (public-src/stage3d/world.js): a beam's from its
-// lumen and beam angle, any other light's all round, a strip's as a line. The figures are checked against the
-// maker's own where it states them.
+// Stage beam intensity is compared with the EPREL values copied below.
 
 import test from 'node:test';
 import assert from 'node:assert/strict';

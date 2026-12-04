@@ -1,7 +1,4 @@
-// The Hue colours of one frame, derived from the rendered DMX alone: the engine thread's transmitter
-// computes them from the routes it is sent, so they must equal what the main thread read from its own
-// patch before Hue moved there. The oracle below is that main-thread derivation, with the colour mix left
-// unrounded as the stream now carries it.
+// Byte-only Hue channel derivation and routing order; fine levels are covered by frame-levels and hue-stream-levels.
 
 import test from 'node:test';
 import assert from 'node:assert/strict';

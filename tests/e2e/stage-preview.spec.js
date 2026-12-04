@@ -1,8 +1,7 @@
 // The stage follows Play. The operator, 2026-11-17: "the stage shows start on side load, so it runs without play beeing
 // active, toglleing play turns it of. exspected would be to not start stage show on side load, except play is active?"
-// A stage draws the server's feed, so it moves only while the header's Play has the show playing, on every page and after
-// a reload; the effect editor's own stage draws its draft on the demo beat. Puts back the look, Background, the flash
-// limit and the acknowledgement.
+// With Background and independent layers cleared, the live Stage follows programme playback.
+// The effect editor's draft uses its demo beat.
 
 import { test, expect } from '@playwright/test';
 import { control, open, playButton, reset, set, state, until } from './helpers.js';

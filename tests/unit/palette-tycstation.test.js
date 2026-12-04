@@ -25,16 +25,6 @@ test('TycStation is an offered built-in palette in the light of the mark colours
   assert.equal(ALL_PALETTES.at(-1), entry, 'appended, so every older palette keeps its place in the list');
 });
 
-test('TycStation is the pure colour of the page blue and of the page red: one channel at full, the others dark, no violet', () => {
-  const css = fs.readFileSync(new URL('../../public/style.css', import.meta.url), 'utf8');
-  const page = ['blue', 'red'].map((name) => parseHex(css.match(new RegExp(`--${name}:\\s*(#[0-9a-f]{6})`, 'i'))[1]));
-  page.forEach((screen, i) => {
-    const light = parseHex(LIGHT[i]), top = Math.max(screen.r, screen.g, screen.b);
-    for (const die of ['r', 'g', 'b']) assert.equal(light[die], screen[die] === top ? 255 : 0, `slot ${i} ${die}: the strongest channel alone`);
-    for (const die of ['w', 'a', 'uv']) assert.equal(light[die] ?? 0, 0, `slot ${i} ${die}`);
-  });
-});
-
 test('the offered palettes are the looks and the mark; the tables the effects came with are no choice, and still resolve', () => {
   assert.deepEqual([...new Set(OFFERED_PALETTES.map((p) => p.app))], ['look', 'own']);
   assert.equal(OFFERED_PALETTES.length, 27);

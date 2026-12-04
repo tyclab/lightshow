@@ -1,5 +1,4 @@
-// G5 of the Show v3 fixes (2026-11-15): the server reports what keeps the chosen picture source from painting
-// (`picture.unmet`) in both states, tells the renderer which units the source owns, and refuses Squid without a panel.
+// The API reports picture unmet facts and refuses Squid without an eligible panel.
 
 import test from 'node:test';
 import assert from 'node:assert/strict';

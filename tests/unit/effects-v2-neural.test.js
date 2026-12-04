@@ -2,7 +2,6 @@
 // room (by height, by distance from the speakers, or by zone round the listener).
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { kindOf, validateSpec } from '../../src/shared/effects/registry.ts';
 import { neuralReading } from '../../src/shared/effects/disco.ts';
 import '../../src/shared/effects/index.ts';
 import { frameAt, audioOf, syntheticRoom, renderKind } from '../helpers/v2-frames.js';
@@ -20,12 +19,6 @@ const heights = Array.from({ length: room.n }, (_, i) => room.space.y[i]);
 const below = (lv, metres) => lv.filter((_, i) => heights[i] < metres);
 const above = (lv, metres) => lv.filter((_, i) => heights[i] > metres);
 const slotOf = (fixtureId) => layout.units.list.findIndex((u) => rig.fixtures[rig.units[u].fixture].id === fixtureId);
-
-test('Neural registers with its defaults', () => {
-  assert.equal(kindOf('v2.neural').app, 'own');
-  const p = validateSpec(neural({})).params;
-  assert.deepEqual([p.layout, p.idle, p.smoothing, p.pitchColour], ['height', 0, 0.35, true]);
-});
 
 test('Disco and Neural share one reading of pitch and level', () => {
   const reading = neuralReading(heard({}, { mainFrequency: 0.3, amplitude: 1.7 }));

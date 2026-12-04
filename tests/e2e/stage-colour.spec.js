@@ -225,7 +225,7 @@ test('the generic venue draws its pools at 0.9 of their light, as before, added 
   }
 });
 
-test('a byte of 128 lands half the light from a DMX par and from a Hue lamp: both are linear', async ({ page }) => {
+test('Stage pixels follow the normalized RGB model for synthetic DMX and Hue profiles', async ({ page }) => {
   await page.goto('about:blank');
   await page.addScriptTag({ content: light });
   const GREY = { r: 128, g: 128, b: 128 }, shown = 128 / 255;
@@ -238,7 +238,7 @@ test('a byte of 128 lands half the light from a DMX par and from a Hue lamp: bot
   }
 });
 
-test('a WLED limits the light of a full white frame by its current limit, and a sparse frame not at all', async ({ page }) => {
+test('Stage applies the synthetic WLED supply model to full and sparse preview frames', async ({ page }) => {
   await page.goto('about:blank');
   await page.addScriptTag({ content: light });
   // One synthetic board, one bus of 61 LEDs at 55 mA and 1,000 mA (880 left after the board's 120): the par's one LED and

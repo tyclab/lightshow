@@ -1,5 +1,3 @@
-// The bugs of audit A7.26, pinned where a browser is needed to see them.
-
 import { test, expect } from '@playwright/test';
 import { open, reset, until, state } from './helpers.js';
 

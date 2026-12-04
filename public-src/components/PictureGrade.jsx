@@ -4,10 +4,10 @@ import { saveSettings } from '../setup-state.js';
 import { PICTURE_BLACK_POINT_DEFAULT, PICTURE_GRADE_DEFAULTS } from '../../src/shared/picture-grade.ts';
 
 const SLIDERS = [
-  ['whiteLimit', 'White limit', 0, 100, 'How much of the white is taken out: pale areas turn to their colour, white only dims.'],
+  ['whiteLimit', 'White limit', 0, 100, 'How much of the picture’s shared RGB component is removed.'],
   ['saturation', 'Saturation', 0, 200, 'How strongly the remaining colour shows; 100 % keeps it.'],
-  ['ceiling', 'Ceiling', 10, 100, 'The brightest a lamp or a panel pixel gets from the picture, before the master and its trim.'],
-  ['hueCeiling', 'Hue ceiling', 10, 100, 'The same for Hue lamps, which wash colours out with their own white LEDs when bright.'],
+  ['ceiling', 'Ceiling', 10, 100, 'Peak channel limit for non-Hue picture output, before master and fixture trim.'],
+  ['hueCeiling', 'Hue ceiling', 10, 100, 'Peak channel limit for picture output sent to Hue, before master and fixture trim.'],
 ];
 const BLACK_POINT_PCT = Math.round(PICTURE_BLACK_POINT_DEFAULT * 100);
 
@@ -43,12 +43,12 @@ export function PictureGrade() {
         <legend>Picture levels</legend>
         <LevelSlider id="blackPoint" label="Black point" min={0} max={50} value={blackPoint} marks={[BLACK_POINT_PCT]}
           onSave={(v) => savePicture({ blackPoint: v })}
-          hint={`The level of the screen picture under which a lamp stays dark, so the screen's near-black pixels do not light the room; above it a colour ramps up to its own level. ${BLACK_POINT_PCT} % is the default.`} />
+          hint={`Picture peaks at or below this input level contribute zero; higher peaks ramp up. ${BLACK_POINT_PCT} % is the default.`} />
         <label class="picture-grade-toggle">
           <input type="checkbox" checked={decode} onChange={(e) => savePicture({ decode: e.target.checked })} />
-          {decode ? 'sRGB decode (on): a byte drives the light it stands for' : 'sRGB decode (off): a byte drives the lamp as sent'}
+          {decode ? 'sRGB decode (on): convert picture values to linear RGB' : 'sRGB decode (off): keep the input encoding'}
         </label>
-        <small class="setting-help">A screen’s bytes are not light, and a lamp’s light follows the byte it is sent, so the picture is decoded once on the way. Switch it off only for an output that decodes by itself: a WLED board does so only while its “Disable realtime gamma correction” is off, and that setting is on unless someone changed it.</small>
+        <small class="setting-help">Decoding converts screen RGB values before the colour grade. Black point, grade, master and trim still apply with decoding off.</small>
       </fieldset>
       <fieldset>
         <legend>Picture colour grade</legend>

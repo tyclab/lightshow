@@ -37,7 +37,7 @@ import type { EffectInstance } from './effects/stepper.ts';
 import type { EffectSlot, EffectSpec, FrameBase, Seed } from './effects/types.ts';
 import type { ChannelMap, Colour, Expression, ShowDynamics, StageFixture } from '../types/rig.ts';
 
-/** The look as a planned timeline builds it up, patch by patch. */
+/** Initial preview look supplied by audition and the effect editor. */
 export interface PreviewLook {
   background?: BackgroundSettings;
   basePalette?: PaletteBody | null;

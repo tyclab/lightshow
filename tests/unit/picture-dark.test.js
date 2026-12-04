@@ -1,5 +1,4 @@
-// G5 of the Show v3 fixes (2026-11-15): an unmet picture source is shown, not masked. The units the chosen source
-// owns emit nothing while it has no picture, the Background does not fill them, and every layer above keeps its place.
+// Owned picture units fade to zero when their source is unmet; higher-priority layers can still take over.
 
 import test from 'node:test';
 import assert from 'node:assert/strict';

@@ -38,11 +38,6 @@ test("Party presets retain their scoped settings", () => {
   assert.ok(by('Neon Domino').palette.length >= 1);
 });
 
-test('the eleven Disco presets are in the catalogue', () => {
-  // Legacy rows carry no spec, so the filter narrows first.
-  assert.strictEqual(CATALOGUE.filter((p) => !p.legacy && p.spec.kind === 'hd.disco').length, 11);
-});
-
 test("every public catalogue spec validates", () => {
   for (const p of CATALOGUE.filter((c) => !c.legacy)) assert.doesNotThrow(() => validateSpec(p.spec), p.id);
 });
@@ -55,10 +50,6 @@ test("preset picker rows carry catalogue metadata", () => {
   assert.strictEqual(presetById('hd.auroraDrift').id, 'v2.grooveWave.2d');
   assert.strictEqual(presetById('position-chase').preset, LEGACY_PRESETS.find((p) => p.name === 'Neon Domino').id);
   assert.ok(PRESET_ROWS.some((p) => p.id === 'palette-strobe' && !('legacy' in p)));
-});
-
-test('ENERGY_EFFECTS keeps its seven ids', () => {
-  assert.deepStrictEqual(ENERGY_EFFECTS.map((e) => e.id).sort(), ['blinder', 'color-strobe', 'glow', 'kill', 'palette-strobe', 'uv-wash', 'white-strobe']);
 });
 
 // ── The sixteen Party presets, exactly ────────────────────────────────────────

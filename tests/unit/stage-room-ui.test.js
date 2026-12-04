@@ -74,7 +74,7 @@ test('a placed fixture no binding names is drawn where the effects sample it, an
   assert.equal(roomRig(fixtures, rig, room, local).bodies.length, 0, 'a bound or unplaced fixture gets no body');
 });
 
-test('a room draws bulbs at their physical size and the generic venue at its own', () => {
+test('room bulbs carry ROOM_BULB; generic-venue bulbs have no explicit body size', () => {
   const room = roomRig(fixtures, rig, { ...model, bindings: [binding('lamp', 10)] });
   assert.equal(room.lamps[0].body, ROOM_BULB);
   const venue = placeRig([{ ...fixtures[0], position: { x: 50, y: 50 }, group: 'room' }], profiles, buildRig([fixtures[0]], () => profiles.lamp));
