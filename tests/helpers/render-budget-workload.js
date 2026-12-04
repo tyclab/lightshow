@@ -52,11 +52,22 @@ export async function measureRenderBudget(sourceRoot, fraction, spatialBlock) {
     }));
     resizeFixtureBuffers();
 
+    // The renderer clears whole universes in every frame and writes only patched channels. A byte put on a channel
+    // nobody is patched to is therefore gone after a batch only if one of that batch's frames rendered, whatever
+    // the look shows. It is set and read outside the CPU window.
+    const rigUniverses = [...new Set(state.fixtures.map((f) => f.universe))];
+    const SPARE = 511;
+    assert.ok(perUniverse * BAR.channelCount <= SPARE, 'the last channel of each universe is unpatched');
+    const mark = () => { for (const u of rigUniverses) getBuffer(u)[SPARE] = 255; };
+    const rendered = () => rigUniverses.every((u) => getBuffer(u)[SPARE] === 0);
+    const lit = () => rigUniverses.some((u) => getBuffer(u).some((value) => value > 0));
+
     const run = (label, patch, frames = 80, batches = 5) => {
       applyPatch({ running: true, masterDimmer: 255, masterBlackout: false, colorA: 1, colorB: 5, colorC: 3, colorD: 8, ...patch });
       const ms = [];
-      let cpu = 0;
+      let cpu = 0, litBatches = 0;
       for (let b = 0; b < batches; b++) {
+        mark();
         const cpu0 = process.cpuUsage();
         for (let f = 0; f < frames; f++) {
           beat += 0.1;
@@ -65,11 +76,14 @@ export async function measureRenderBudget(sourceRoot, fraction, spatialBlock) {
           ms.push(performance.now() - t0);
         }
         const used = process.cpuUsage(cpu0);
+        assert.ok(rendered(), `${label}: no frame of timed batch ${b + 1} reached the renderer`);
+        if (lit()) litBatches++;
         const extra = addCpuCost(used, fraction);
         measured.push({ base: { ...used }, extra });
         used.user += extra.user; used.system += extra.system;
         cpu += (used.user + used.system) / 1000 / frames / batches;
       }
+      assert.ok(litBatches > 0, `${label}: no timed batch ended on a frame that lights the rig`);
       ms.sort((a, b) => a - b);
       result.rows.push({ group: 'bars', id: label, frames, batches: measured.splice(0),
         cpu,
