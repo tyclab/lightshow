@@ -45,15 +45,25 @@ test('gate runs when a job it waits for failed', () => {
   assert.match(readJobs().gate, /^ {4}if: always\(\)$/m);
 });
 
-/** Whether gate's own jq program passes these `needs` results. */
+/** Whether gate's own step, run from the repository root as the job runs it after its checkout, passes these `needs` results. */
 function gatePasses(needs) {
-  const program = /jq -e '([^']+)' <<<"\$NEEDS"/.exec(readJobs().gate);
-  assert.ok(program, 'gate decides with one jq -e program');
-  const jq = spawnSync('jq', ['-e', program[1]], { input: JSON.stringify(needs), encoding: 'utf8' });
-  assert.equal(jq.error, undefined);
-  assert.ok(jq.status === 0 || jq.status === 1, jq.stderr);
-  return jq.status === 0;
+  const block = /^( +)run: \|\n((?:\1 {2}.*\n|\n)+)/m.exec(readJobs().gate);
+  assert.ok(block, 'gate decides in one multi-line run step');
+  assert.equal(readJobs().gate.match(/^ +run:/gm).length, 1, 'and runs nothing else');
+  const script = block[2].split('\n').map((line) => line.slice(block[1].length + 2)).join('\n');
+  const step = spawnSync('bash', ['-euo', 'pipefail', '-c', script], {
+    cwd: path.join(import.meta.dirname, '..', '..'), encoding: 'utf8', env: { PATH: process.env.PATH, NEEDS: JSON.stringify(needs) },
+  });
+  assert.equal(step.error, undefined);
+  assert.ok(step.status === 0 || step.status === 1, step.stderr);
+  return step.status === 0;
 }
+
+test('gate reads the jobs it waits for from its own needs line', () => {
+  const jobs = readJobs();
+  assert.match(jobs.gate, /^ {6}- uses: actions\/checkout@[0-9a-f]{40} # v\d+$/m, 'the step reads this file, so the job checks it out');
+  assert.ok(jobs.gate.includes(String.raw`waited=$(sed -n '/^  gate:$/,$ s/^    needs: \[\(.*\)\]$/\1/p' .github/workflows/ci.yml)`));
+});
 
 test('gate waits for the render budget qualification whenever the change touches the benchmark', () => {
   const done = (result, outputs = {}) => ({ result, outputs });
@@ -68,6 +78,20 @@ test('gate waits for the render budget qualification whenever the change touches
   assert.equal(gatePasses({ ...passed, 'qualification-scope': untouched, qualification: done('failure') }), false);
   assert.equal(gatePasses({ ...passed, check: done('skipped'), 'qualification-scope': untouched, qualification: done('skipped') }), false,
     'no other job may be skipped');
+});
+
+test('gate fails when a job it waits for has no result, or a result comes from a job it does not wait for', () => {
+  const done = (result, outputs = {}) => ({ result, outputs });
+  const all = { check: done('success'), e2e: done('success'), python: done('success'), audit: done('success'),
+    'qualification-scope': done('success', { run: 'true' }), qualification: done('success') };
+  assert.equal(gatePasses(all), true);
+  assert.equal(gatePasses({}), false, 'no results at all');
+  assert.equal(gatePasses({ check: done('success') }), false, 'one job of six');
+  for (const id of Object.keys(all)) {
+    const { [id]: _missing, ...rest } = all;
+    assert.equal(gatePasses(rest), false, `${id} is missing`);
+  }
+  assert.equal(gatePasses({ ...all, other: done('success') }), false, 'a job that is not in needs');
 });
 
 test('the qualification job runs the qualification workflow unless the scope finds the benchmark untouched', () => {
