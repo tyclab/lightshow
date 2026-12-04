@@ -641,7 +641,7 @@ capture and `reset()` starts a new one. Without the parameter nothing is recorde
 
 The live input's Python tests run in a Python with the packages in `requirements.txt`:
 `python -m unittest discover -s tests/python -v`. Tests that need numpy, librosa or
-soundfile skip without them.
+soundfile skip without them, and fail without them where `CI=true` (the CI job installs all three).
 Repository contribution rules live in [AGENTS.md](AGENTS.md).
 
 ## Licence
