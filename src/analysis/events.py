@@ -1,4 +1,4 @@
-"""The live input's events: the vocabulary the server reads; its live director answers six (src/show/live-director.ts)."""
+"""The live input's events: the vocabulary the server reads; its live director answers seven (src/show/live-director.ts)."""
 
 from dataclasses import dataclass
 
@@ -10,9 +10,10 @@ BUILDUP = 'BUILDUP'
 ENERGY_SPIKE = 'ENERGY_SPIKE'
 BASS_HIT = 'BASS_HIT'
 SILENCE = 'SILENCE'
+SOUND = 'SOUND'
 TRANSITION = 'TRANSITION'
 
-TYPES = (BEAT, BAR, DROP, BUILDUP, ENERGY_SPIKE, BASS_HIT, SILENCE, TRANSITION)
+TYPES = (BEAT, BAR, DROP, BUILDUP, ENERGY_SPIKE, BASS_HIT, SILENCE, SOUND, TRANSITION)
 
 
 # Every event has the same fields, so the server reads a type it does not know like any other.

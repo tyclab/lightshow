@@ -8,7 +8,7 @@ import numpy as np
 from . import dsp
 from .config import RealtimeConfig, BANDS, BAND_ORDER
 from .events import (Event, BEAT, BAR, DROP, BUILDUP, ENERGY_SPIKE, BASS_HIT,
-                     SILENCE, TRANSITION)
+                     SILENCE, SOUND, TRANSITION)
 
 
 def _fold_octave(bpm, reference, tolerance=0.10):
@@ -87,6 +87,10 @@ class StreamingAnalyzer:
         self._last_event = {}
         self._silence_since = None
         self._in_silence = False
+        # What the show was told: dark from a SILENCE until the SOUND that ends it.
+        self._dark = False
+        self._sounded = False
+        self._pause_floor = 0.0
         self._rise_history = deque(maxlen=history_frames)
         self._sound_frames = 0
         self._quiet_frames = 0
@@ -204,12 +208,12 @@ class StreamingAnalyzer:
         self._previous_spectrum = spectrum
         self._onset_history.append(flux)
 
-        events.extend(self._silence_events(energy))
+        heard = energy >= self.config.quiet_rms
+        self._quiet_frames = 0 if heard else self._quiet_frames + 1
+        events.extend(self._silence_events(energy, heard))
         if self._in_silence:
             self._after_silence = True
-        heard = energy >= self.config.quiet_rms
         self._sound_frames = self._sound_frames + 1 if heard and not self._in_silence else 0
-        self._quiet_frames = 0 if heard else self._quiet_frames + 1
         # A pause longer than any rest within a track: the music starts over, and so does what loud is.
         if self._quiet_frames * self.hop >= self.config.quiet_after_sec * self.sample_rate:
             self._loud = None
@@ -493,24 +497,55 @@ class StreamingAnalyzer:
                      intensity=dsp.clamp01(level / max(1e-9, median * 3.0)),
                      data={'live': True, 'to': to})
 
-    def _silence_events(self, energy):
+    def _silence_events(self, energy, heard):
+        """
+        SILENCE when the music stops and SOUND when it is back, in turn: the show is dark between the two.
+
+        Silence is a level far under the loud one of the last seconds. Once those seconds hold only the pause
+        there is no loud level left to fall under, so digital silence after any sound is silence as well: a click
+        in a long pause does not leave the show lit.
+        """
+        frame_rate = self.sample_rate / float(self.hop)
         window = np.fromiter(self._energy_history, dtype=float)
         reference = float(np.percentile(window, 90)) if window.size > 8 else 0.0
-        quiet = reference > 1e-6 and energy < reference * 0.05
-        events = []
+        quiet = reference > 1e-6 and energy < reference * self.config.silence_share
+        fell = False
         if quiet and not self._in_silence:
             if self._silence_since is None:
                 self._silence_since = self.time
-            elif self.time - self._silence_since >= 0.4:
-                self._in_silence = True
-                events.append(Event(t=self._silence_since, type=SILENCE,
-                                    confidence=0.8, intensity=0.0,
-                                    duration=self.time - self._silence_since,
-                                    data={'live': True}))
+            elif self.time - self._silence_since >= self.config.silence_after_sec:
+                self._in_silence = fell = True
         elif not quiet:
             self._silence_since = None
             self._in_silence = False
-        return events
+
+        if self._dark:
+            return self._sound_event(energy, reference)
+        self._sounded = self._sounded or heard
+        since = self._silence_since if fell else self.time - self._quiet_frames / frame_rate
+        if not fell and not (self._sounded and self.time - since >= self.config.silence_after_sec):
+            return []
+        self._dark, self._sounded = True, False
+        self._pause_floor = self._recent(self._energy_history)
+        return [Event(t=since, type=SILENCE, confidence=0.8, intensity=0.0,
+                      duration=self.time - since, data={'live': True})]
+
+    def _sound_event(self, energy, reference):
+        """
+        The end of a told silence. Sound is back when it stands clear of what the pause held, at `sound_over_pause`
+        times its quietest quarter second. A pause that held nothing ends there, however quiet the next track is
+        against the last; one that held hiss, a tail or a hush must also reach `sound_share` of the loud level of
+        the last seconds.
+        """
+        floor = self._pause_floor
+        self._pause_floor = min(floor, self._recent(self._energy_history))
+        held_sound = floor >= self.config.quiet_rms
+        clear = energy >= max(floor, self.config.quiet_rms) * self.config.sound_over_pause
+        if not clear or (held_sound and energy < reference * self.config.sound_share):
+            return []
+        self._dark = False
+        self._sounded = True
+        return [Event(t=self.time, type=SOUND, confidence=0.8, data={'live': True})]
 
 
     def _cooldown(self, key, seconds):

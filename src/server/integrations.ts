@@ -169,6 +169,7 @@ function setupIntegrations({ io, midi,
     changes: () => settings.group('autoShow'),
     pixels: () => currentRig().hasPixels,
     usablePatterns: () => lookCoverage.allowed,
+    flashes: () => safety.acknowledged(),
   }) : null;
   if (liveInput && liveDirector) liveInput.onEvent((e) => liveDirector.onEvent(e));
   if (liveDirector) holdLook = () => liveDirector.hold();
