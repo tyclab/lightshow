@@ -218,15 +218,32 @@ test('one short kick leaves a quiet look alone and a bar of kicks brings the gro
 
 test('a lost tempo lock takes rhythmic looks out again', () => {
   const t = director({ patterns: ['chase', 'wave'].map((id) => ({ id })) });
-  const listen = (locked) => t.hear({ bpm: 128, seconds: 3, locked, bands: {} });
+  const listen = (locked, seconds = 3) => t.hear({ bpm: 128, seconds, locked, bands: {} });
   listen(true);
   t.d.start();
   assert.strictEqual(t.last().pattern, 'chase');
-  listen(false);
+  // Longer than the live input holds a lock (live-input.ts LOCK_HOLD_MS).
+  listen(false, 5);
   for (let turn = 0; turn < 2; turn++) {
     t.event('TRANSITION', { to: 'low' });
     assert.strictEqual(t.last().pattern, 'wave', 'an unlocked passage stays off the chase');
   }
+});
+
+test('one tempo estimate that misses, inside the live input\'s lock hold, leaves the rhythmic looks in', () => {
+  const t = director({ patterns: ['chase', 'wave'].map((id) => ({ id })) });
+  const listen = (locked, seconds) => t.hear({ bpm: 128, seconds, locked, bands: {} });
+  listen(true, 3);
+  t.d.start();
+  const picks = new Set();
+  // The live input judges the lock every two seconds: one weak estimate is two seconds unlocked.
+  for (let turn = 0; turn < 4; turn++) {
+    listen(true, 1);
+    listen(false, 2);
+    t.event('TRANSITION', { to: 'low' });
+    picks.add(t.last().pattern);
+  }
+  assert.ok(picks.has('chase'), [...picks].join());
 });
 
 test('a refused burst is logged, and the drop\'s look stays', (t) => {

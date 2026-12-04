@@ -1,6 +1,7 @@
 import { automaticPattern, fillBeats, pickPattern, dropBurst, goldenStep } from './look.ts';
 import { messageOf } from '../errors.ts';
 import type { Character } from './look.ts';
+import { LOCK_HOLD_MS } from '../live-input.ts';
 import type { LiveEvent, LiveReading } from '../live-input.ts';
 
 /**
@@ -82,6 +83,7 @@ class LiveDirector {
   declare _peaks: Record<string, number>;
   declare _character: Character;
   declare _lastReadingAt: number;
+  declare _lockedAt: number;
   /** The live input process the readings come from (live-input.ts): a restarted one starts its count anew. */
   declare _generation: number | undefined;
   declare _bpm: number;
@@ -126,6 +128,7 @@ class LiveDirector {
     this._peaks = {};
     this._character = { kick: 0, bassline: 0, vocal: 0, hats: 0, texture: 0, energy: 0.4, pulse: 0.3 };
     this._lastReadingAt = 0;
+    this._lockedAt = -Infinity;
     this._generation = undefined;
     this._bpm = 0;
     this._seed = 0;
@@ -207,8 +210,10 @@ class LiveDirector {
     const a = Math.min(1, CHARACTER_SMOOTHING * dt * 10);
     const c = this._character;
     for (const k of Object.keys(reading) as (keyof typeof reading)[]) c[k] = c[k] + (reading[k] - c[k]) * a;
-    // Once lock is lost there is no beat to follow. Smoothing toward the unlocked value can leave it above the cutoff forever.
-    c.pulse = r.locked ? c.pulse + (0.75 - c.pulse) * a : 0.3;
+    // Smoothed while locked and over a gap the live input still holds as locked. Past that hold there is no beat to follow,
+    // and smoothing alone would stay above the line where the rhythmic looks give way.
+    if (r.locked) this._lockedAt = now;
+    c.pulse = r.locked || now - this._lockedAt <= LOCK_HOLD_MS ? c.pulse + ((r.locked ? 0.75 : 0.3) - c.pulse) * a : 0.3;
 
     // A restarted live input knows nothing of the silence the last one called, and will not end it.
     if (r.generation !== this._generation) {
