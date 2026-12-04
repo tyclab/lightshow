@@ -47,14 +47,16 @@ export async function stageImage(page, { remember = null, against = null } = {})
  * Sample the Stage back to back until a frame differs from the one kept under `against` in at least
  * `pixels` pixels, or `timeout` passes; returns the largest change seen. A sweep's crest lights a lamp
  * only as it passes and a lap takes a few beats, so a fixed handful of samples can miss it entirely.
+ * At least one frame is compared, and a frame that could not be compared (nothing kept under that name,
+ * or kept at another size) is an error: a zero is only ever a stage that was seen and did not move.
  */
 export async function stageMotion(page, against, { pixels = 50, timeout = 10_000 } = {}) {
   const end = Date.now() + timeout;
   let best = 0;
-  while (Date.now() < end) {
+  do {
     const { changed } = await stageImage(page, { against });
-    best = Math.max(best, changed ?? 0);
-    if (best >= pixels) break;
-  }
+    if (changed === null) throw new Error(`stageMotion: no frame of this size is kept under "${against}", so nothing was compared`);
+    best = Math.max(best, changed);
+  } while (best < pixels && Date.now() < end);
   return best;
 }
