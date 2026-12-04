@@ -12,13 +12,11 @@ const patterns = [...PATTERNS, ...SPATIAL_AUTO_PATTERNS];
 const heard = (levels) => ({ kick: 0, bassline: 0, vocal: 0, hats: 0, texture: 0, energy: 0, pulse: 0, ...levels });
 
 test('automatic candidate set only offers acknowledged-independent room forms', () => {
-  assert.ok(SPATIAL_AUTO_PATTERNS.length > 20);
-  for (const { id } of SPATIAL_AUTO_PATTERNS) {
-    const p = presetById(id);
-    assert.equal(p.spec.params.space, 'room');
-    assert.equal(requiresAcknowledgement(p.spec), false);
-    assert.notEqual(p.spec.kind, 'v2.neural', 'automatic playback has no guaranteed external audio');
-  }
+  const needInput = new Set(['v2.neural', 'v2.neuralDistance']);
+  const expected = V2_PRESETS.filter(({ spec }) =>
+    spec.params.space === 'room' && !requiresAcknowledgement(spec)).map(({ id }) => id);
+  assert.deepEqual(new Set(SPATIAL_AUTO_PATTERNS.map(({ id }) => id)), new Set(expected).difference(needInput));
+  for (const id of needInput) assert.equal(automaticPattern(id, new Set([id])), false, id);
 });
 
 test('look picker uses the spatial set while respecting constrained legacy callers', () => {

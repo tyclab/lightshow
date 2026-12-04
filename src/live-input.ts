@@ -105,7 +105,7 @@ const RESTART_MAX_MS = 30000;
 const STALE_MS = 500;
 const OFFSET_WINDOW_MS = 5000;
 const ENVELOPE_SEC = 30;
-const LOCK_HOLD_MS = 4000;
+export const LOCK_HOLD_MS = 4000;
 
 function copyBands(bands: unknown): [number, number][] | undefined {
   if (bands == null) return undefined;

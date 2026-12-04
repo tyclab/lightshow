@@ -44,10 +44,11 @@ function director({ refuse = () => null, patterns = PATTERNS, changes = null, us
     for (const t of timers.filter((x) => x.at <= now)) { timers.splice(timers.indexOf(t), 1); t.fn(); }
   };
   /** A second of locked, kick-heavy music at 128 BPM, as the live input sends it: no `air` at its 22.05 kHz, the top band `presence`. */
-  const hear = ({ energy = 0.3, seconds = 1, locked = true, bpm = 128, generation = 1 } = {}) => {
+  const hear = ({ energy = 0.3, seconds = 1, locked = true, bpm = 128, generation = 1,
+    bands = { sub: energy, bass: energy, mid: 0.05, high: 0.05, presence: 0.02, air: null } } = {}) => {
     for (let i = 0; i < seconds * 86; i++) {
       now += 1000 / 86;
-      d.onReading({ bpm, locked, energy, generation, bands: { sub: energy, bass: energy, mid: 0.05, high: 0.05, presence: 0.02, air: null } });
+      d.onReading({ bpm, locked, energy, generation, bands });
     }
   };
   const event = (type, data) => d.onEvent({ t: 0, type, confidence: 0.5, intensity: 0.8, duration: 0, data });
@@ -128,6 +129,21 @@ test('a drop\'s burst lasts a bar, at most two and a half seconds; a bar without
   }
 });
 
+test('a drop takes over a spike for its full bar', () => {
+  const t = director();
+  t.hear({ seconds: 3 });
+  t.d.start();
+  t.event('ENERGY_SPIKE');
+  assert.strictEqual(t.last().energyOverride, 'glow');
+  t.run(80);
+  t.event('DROP');
+  assert.strictEqual(t.last().energyOverride, 'color-strobe');
+  t.run(1874);
+  assert.strictEqual(t.last().energyOverride, 'color-strobe', 'the earlier spike cannot end the drop');
+  t.run(1);
+  assert.deepStrictEqual(t.last(), { energyOverride: null });
+});
+
 test('without the photosensitivity acknowledgement a loud drop glows; with it the drop strobes in the look\'s colours', () => {
   for (const [allowed, kind] of [[false, 'glow'], [true, 'color-strobe']]) {
     const t = director({ flashes: () => allowed });
@@ -184,6 +200,52 @@ test('a tempo once heard is kept when the live input loses it; with none ever he
   assert.strictEqual(none.last().fadeMs, 4000);
 });
 
+test('one short kick leaves a quiet look alone and a bar of kicks brings the groove', () => {
+  const bpm = 174;
+  const beat = 60 / bpm;
+  const firstLook = (loudSeconds) => {
+    const t = director({ patterns: ['solid', 'chase', 'hit'].map((id) => ({ id })) });
+    const listen = (energy, seconds) => t.hear({ bpm, energy, seconds, bands: { sub: energy, bass: energy } });
+    listen(1, 3);
+    listen(0.05, 4);
+    listen(1, loudSeconds);
+    t.d.start();
+    return t.last().pattern;
+  };
+  assert.strictEqual(firstLook(beat / 4), 'solid', 'a sixteenth-note kick in a quiet passage');
+  assert.strictEqual(firstLook(beat * 4), 'hit', 'a whole bar of the full-strength groove');
+});
+
+test('a lost tempo lock takes rhythmic looks out again', () => {
+  const t = director({ patterns: ['chase', 'wave'].map((id) => ({ id })) });
+  const listen = (locked, seconds = 3) => t.hear({ bpm: 128, seconds, locked, bands: {} });
+  listen(true);
+  t.d.start();
+  assert.strictEqual(t.last().pattern, 'chase');
+  // Longer than the live input holds a lock (live-input.ts LOCK_HOLD_MS).
+  listen(false, 5);
+  for (let turn = 0; turn < 2; turn++) {
+    t.event('TRANSITION', { to: 'low' });
+    assert.strictEqual(t.last().pattern, 'wave', 'an unlocked passage stays off the chase');
+  }
+});
+
+test('one tempo estimate that misses, inside the live input\'s lock hold, leaves the rhythmic looks in', () => {
+  const t = director({ patterns: ['chase', 'wave'].map((id) => ({ id })) });
+  const listen = (locked, seconds) => t.hear({ bpm: 128, seconds, locked, bands: {} });
+  listen(true, 3);
+  t.d.start();
+  const picks = new Set();
+  // The live input judges the lock every two seconds: one weak estimate is two seconds unlocked.
+  for (let turn = 0; turn < 4; turn++) {
+    listen(true, 1);
+    listen(false, 2);
+    t.event('TRANSITION', { to: 'low' });
+    picks.add(t.last().pattern);
+  }
+  assert.ok(picks.has('chase'), [...picks].join());
+});
+
 test('a refused burst is logged, and the drop\'s look stays', (t) => {
   const warned = [];
   t.mock.method(console, 'warn', (...args) => warned.push(args.map(String).join(' ')));
@@ -205,11 +267,14 @@ test('silence is dark until the live input hears sound again, and comes back wit
   const t = director();
   t.hear({ seconds: 3 });
   t.d.start();
-  const before = t.last();
+  t.event('DROP');
+  const before = t.patches.findLast((p) => p.pattern);
+  t.run(500);
   t.event('SILENCE');
   assert.deepStrictEqual(t.last(), { energyOverride: 'kill', beatDivision: 1 });
   assert.strictEqual(t.d.status().silent, true);
   const dark = t.patches.length;
+  t.run(2000);
   for (const type of ['SILENCE', 'ENERGY_SPIKE', 'BUILDUP', 'DROP']) t.event(type);
   t.event('TRANSITION', { to: 'high' });
   t.event('TRANSITION', { to: 'low' });
@@ -265,19 +330,24 @@ test('live passages advance every sixteen bars and release on stop', () => {
   assert.strictEqual(t.patches.length, 1);
   t.event('BAR');
   assert.strictEqual(t.patches.length, 2);
-  assert.ok(t.last().fadeMs > 0, 'half a bar\'s fade');
+  assert.strictEqual(t.last().fadeMs, 938, 'two beats at 128 BPM');
   t.event('DROP');
+  t.event('SILENCE');
   t.d.stop();
   assert.deepStrictEqual(t.last(), { energyOverride: null, beatDivision: 1 });
   const n = t.patches.length;
   t.run(5000);
   t.event('TRANSITION', { to: 'high' });
   assert.strictEqual(t.patches.length, n, 'no timer or event reaches the rig after');
+  t.event('SOUND');
+  t.d.start();
+  t.event('DROP');
+  assert.strictEqual(t.last().energyOverride, 'color-strobe', 'a silence that ended while Auto was stopped cannot suppress the next drop');
 });
 
 test('a look picked by hand holds for half a minute: accents play on, another pick counts anew', () => {
   const t = director();
-  t.hear({ seconds: 3 });
+  t.hear({ seconds: 3, bpm: 120 });
   t.d.start();
   const n = t.patches.length;
   t.d.hold();
@@ -305,7 +375,7 @@ test('a look picked by hand holds for half a minute: accents play on, another pi
   t.run(1);
   t.event('BAR');
   assert.ok(patternIds.has(t.last().pattern), 'on the first bar after half a minute the director picks again');
-  assert.ok(t.last().fadeMs > 0, 'with half a bar\'s fade');
+  assert.strictEqual(t.last().fadeMs, 1000, 'two beats at 120 BPM');
   assert.strictEqual(t.patches.length, held + 1);
   for (let i = 0; i < 16; i++) t.event('BAR');
   assert.strictEqual(t.patches.length, held + 2, 'and rotates as before');

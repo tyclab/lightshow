@@ -37,6 +37,7 @@ export async function measureLookCoverage(room: Room, cancelled = () => false,
     // Gaps unrevealed: only the level is read, and a background object per dark cell is a third of the garbage.
     const frame: EffectFrame = { beatPos: 0, anchorBeat: 0, bpm: 120, nowMs: 0, dtMs: 62.5, spec,
       palette: [WHITE], lookPalette: [WHITE], paletteOverride: null, roll: 0, audio: null, revealGaps: false,
+      modulation: { stems: { bass: 1, drums: 1, vocals: 1, hats: 1 } },
       audioMode: 'tempo', master: { ...HD_MASTER_DEFAULTS }, seed: [1, 2, 3, 4], acknowledged: false, hueStrobe: 'flash' };
     const state = def.init(spec.params, room, frame);
     const out: EffectSlot[] = Array.from({ length: room.n }, () => ({ colour: WHITE, level: 0, strength: 0 }));
