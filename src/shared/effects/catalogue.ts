@@ -28,8 +28,8 @@ interface CatalogueMetadata {
 }
 // A legacy row plays its pattern function; a classic id names a v2 preset only through CLASSIC_REDIRECTS.
 export type CataloguePreset = CatalogueMetadata & (
-  | { legacy: true; spec?: never; preset?: string }
-  | { legacy?: false; spec: EffectSpec; preset?: never }
+  | { legacy: true; spec?: never }
+  | { legacy?: false; spec: EffectSpec }
 );
 
 export interface CatalogueFamily {
@@ -244,16 +244,16 @@ const DISCO_ROWS: CataloguePreset[] = DISCO_PRESETS.map(({ id, name, params }) =
 }));
 
 
-const OWN_LOOKS: [id: string, name: string, desc: string, preset?: string][] = [
-  ['position-chase', 'Position Chase', 'A domino running across the room by position, turning a quarter every run', 'hd.neonDomino'],
-  ['radial-pulse', 'Radial Pulse', 'A ring from the middle of the room out to its edge once a bar', 'hd.bassBloom'],
-  ['spatial-wash', 'Spatial Wash', 'A soft crest of the look\'s colours rolling across the room, turning a quarter every bar', 'hd.auroraDrift'],
-  ['bounce-scan', 'Bouncing Scan', 'A bright line sweeping across the room and back every bar', 'hd.prismRicochet'],
-  ['streak', 'Streak', 'A comet with a long tail across the room on two events in three, either way', 'hd.meteorShower'],
-  ['starlight', 'Starlight', 'A third of the lamps light on every step, each in its own colour, and fade', 'hd.starlightScatter'],
-  ['breathe', 'Breathe', 'The whole room swells and falls as one over a bar, the colour drifting round the look', 'hd.velvetBreath'],
-  ['volume-gate', 'Volume Gate', 'A slow wash across the room, opened as far as the show expression\'s level', 'hd.afterglowGate'],
-  ['confetti', 'Confetti', 'Three lamps in four pop in their own colours on every step and die away', 'hd.voltageConfetti'],
+const OWN_LOOKS: [id: string, name: string, desc: string][] = [
+  ['position-chase', 'Position Chase', 'A domino running across the room by position, turning a quarter every run'],
+  ['radial-pulse', 'Radial Pulse', 'A ring from the middle of the room out to its edge once a bar'],
+  ['spatial-wash', 'Spatial Wash', 'A soft crest of the look\'s colours rolling across the room, turning a quarter every bar'],
+  ['bounce-scan', 'Bouncing Scan', 'A bright line sweeping across the room and back every bar'],
+  ['streak', 'Streak', 'A comet with a long tail across the room on two events in three, either way'],
+  ['starlight', 'Starlight', 'A third of the lamps light on every step, each in its own colour, and fade'],
+  ['breathe', 'Breathe', 'The whole room swells and falls as one over a bar, the colour drifting round the look'],
+  ['volume-gate', 'Volume Gate', 'A slow wash across the room, opened as far as the show expression\'s level'],
+  ['confetti', 'Confetti', 'Three lamps in four pop in their own colours on every step and die away'],
   ['anchor-fill', 'Anchor Fill', 'The room filled corner by corner on every step, the next colour over the last'],
   ['halves', 'Halves', 'Front against back, then left against right, in A and B, swapping every other time'],
   ['flip', 'Flip', 'The four corners of the room, one diagonal in A and the other in B, swapping every step'],
@@ -264,8 +264,8 @@ const OWN_LOOKS: [id: string, name: string, desc: string, preset?: string][] = [
   ['flashes', 'Flashes', 'A third of the lamps, drawn afresh on every step, flash hard and are cut'],
   ['swirl', 'Swirl', 'The look\'s colours laid round the room by angle and turning, a turn every eight steps'],
 ];
-const OWN_ROWS: CataloguePreset[] = OWN_LOOKS.map(([id, name, desc, preset]) =>
-  ({ id, name, desc, app: 'own', family: 'own.party', party: true, legacy: true, ...(preset ? { preset } : {}) }));
+const OWN_ROWS: CataloguePreset[] = OWN_LOOKS.map(([id, name, desc]) =>
+  ({ id, name, desc, app: 'own', family: 'own.party', party: true, legacy: true }));
 
 const ENERGY_LABELS: Record<keyof typeof ENERGY_KIND_BY_ID, [name: string, desc: string]> = {
   'white-strobe': ['White Strobe', 'White strobe overlay, up to five flashes a second'],
