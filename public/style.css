@@ -22,9 +22,7 @@
   --ink:          #eceef6;
   --dim:          #9aa2b8;
   --faint:        #939bb0;
-  --poles:        linear-gradient(90deg, var(--red), var(--violet) 45%, var(--blue));
   --glow-blue:    0 0 .75rem rgba(90, 162, 255, .9);
-  --glow-amber:   0 0 .5rem rgba(255, 179, 64, .8);
   --glow-red:     0 0 .5rem rgba(255, 74, 61, .8);
   --wash-blue:    rgba(90, 162, 255, .08);
   --wash-amber:   rgba(255, 179, 64, .08);
@@ -58,17 +56,14 @@
   --text-on-accent: var(--ground);
   --accent-2:       var(--violet);
   --accent-3:       var(--led-amber);
-  --accent-4:       var(--red);
 
   /* states: lit is blue, attention is amber, wrong is red; no green */
   --text-red:      var(--red);
   --text-green:    var(--blue);
   --text-amber:    var(--led-amber);
   --text-blue:     var(--blue);
-  --text-on-red:   var(--red);
   --text-on-amber: var(--led-amber);
   --text-on-green: var(--blue);
-  --text-hover:    var(--ink);
   --green:         var(--blue);
   --amber:         var(--led-amber);
 
@@ -81,10 +76,6 @@
   --radius-sm: .5rem;
   --radius-lg: .875rem;
 
-  /* depth comes from the hairline edge; the drawers alone cast a shadow */
-  --shadow-sm: none;
-  --shadow:    none;
-  --shadow-lg: none;
   --glow:      var(--glow-blue);
 }
 
@@ -98,7 +89,7 @@
   --wash-blue: rgba(18, 53, 111, .08);
   --bg-grad: none;
   --text-red: #b3261e; --text-amber: #8a5a00;   /* --red and --led-amber darkened to read on white */
-  --text-on-red: #b3261e; --text-on-amber: #8a5a00;
+  --text-on-amber: #8a5a00;
   --scheme: light;
 }
 @media (prefers-color-scheme: light) {
@@ -110,7 +101,7 @@
     --wash-blue: rgba(18, 53, 111, .08);
     --bg-grad: none;
     --text-red: #b3261e; --text-amber: #8a5a00;
-    --text-on-red: #b3261e; --text-on-amber: #8a5a00;
+    --text-on-amber: #8a5a00;
     --scheme: light;
   }
 }
