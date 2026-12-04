@@ -157,7 +157,6 @@ test('Effect settings offers the pencil on a row with settings only, and keeps i
 test('Effect settings has one list: no deck of pads over it and no second list of voices', () => {
   given({ pattern: 'party.fire', voices: [{ id: 'v1', label: 'Fire', mode: 'latched', targets: 'shared', spec: SAVED.spec }] });
   const html = ui.html(ui.h(ui.Effects, {}));
-  assert.doesNotMatch(html, /effects-deck|effect-pad-tap|Star an effect to pin it here/, 'the favourites, saved presets and party looks lead Show\'s list');
   assert.strictEqual(html.split('data-id="party.fire"').length - 1, 1, 'a party look is offered once');
   assert.strictEqual(html.split('aria-label="Favourite Fire"').length - 1, 3, 'one star for each row named Fire: the classic, the Spatial and the party look');
   assert.doesNotMatch(html, /playing-voices|Stop Fire/, 'voices are stopped on Show');

@@ -956,7 +956,7 @@ input[type=range]::-moz-range-thumb {
 .pattern-btn .desc { display: none; }
 
 /* =============================================================
-   EFFECTS — the deck, the tagged catalogue, the inspector
+   EFFECTS — the tagged catalogue, the inspector
    ============================================================= */
 /* The search stays in reach while the catalogue scrolls by; the filters scroll with it, so the list keeps the screen. */
 .effects-tools {
@@ -1028,7 +1028,6 @@ input[type=range]::-moz-range-thumb {
 .effects-chip.active { background: var(--accent-fill); border-color: transparent; color: var(--text-on-accent); }
 .effects-chip:focus-visible { outline: .125rem solid var(--accent); outline-offset: .1875rem; }
 
-.effect-pad-yours { color: var(--text-amber); }
 /* A row's star and its pencil, at the row's end. */
 .effect-star, .effect-edit {
   appearance: none;
@@ -1076,7 +1075,7 @@ input[type=range]::-moz-range-thumb {
 }
 .effect-tag-via { font-weight: 400; color: var(--text-blue); }
 .effect-tag.badge-rapid { border-color: var(--amber); color: var(--text-amber); }
-.effect-tag.effect-pad-yours { border-color: var(--amber); }
+.effect-tag.effect-tag-yours { border-color: var(--amber); }
 .effect-row { display: flex; align-items: center; gap: 2px; min-width: 0; }
 .effect-row .pattern-btn { flex: 1; min-width: 0; }
 .effect-mapping { display: block; font-size: 10px; color: var(--muted); }
@@ -2895,7 +2894,6 @@ input[type=range]::-moz-range-thumb {
 .background-controls > label > input[type=range] { flex: 1 1 150px; min-width: 0; }
 .background-controls > label > select { flex: 1; min-width: 0; }
 .background-controls > .hint { margin-top: 10px; }
-.background-controls:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 
 /* =============================================================
    BANDS — the main effect's colours: band channels, colour bars, palettes

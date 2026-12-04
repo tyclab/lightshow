@@ -241,7 +241,7 @@ function TagName({ tag }) {
   return name.endsWith(' ⚡') ? <>{name.slice(0, -2)} <span aria-hidden="true">⚡</span></> : name;
 }
 
-/** A look's tags as badges, on its pad and its row alike; a reaction says where its input comes from. */
+/** A look's tags as badges on its row; a reaction says where its input comes from. */
 function TagBadges({ row }) {
   const tags = tagsOf(row).filter((tag) => TAGS[tag]);
   if (!tags.length && !row.user) return null;
@@ -257,7 +257,7 @@ function TagBadges({ row }) {
           </span>
         );
       })}
-      {row.user && <span class="effect-tag effect-pad-yours">Yours</span>}
+      {row.user && <span class="effect-tag effect-tag-yours">Yours</span>}
     </span>
   );
 }
