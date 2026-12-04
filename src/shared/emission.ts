@@ -15,7 +15,7 @@ const WALL_ARCHETYPES = new Set(['wall_lantern', 'wall_washer']);
 const isSpot = (light: HueLight) => SPOT_ARCHETYPES.has(light.archetype ?? '') || /\bGU10\b|spot/i.test(light.product);
 const isA = (archetypes: Set<string>) => (lights: readonly HueLight[]) => lights.some((light) => archetypes.has(light.archetype ?? ''));
 
-// The beam angle of Hue's GU10 spot, in degrees (docs/stage-room.md names the registry entries).
+// Default spot cone angle for the preview.
 const SPOT_BEAM = 43;
 // The ceiling panel of a Centris reports the fixture's own archetype, as its spots do.
 const isCeiling = (light: HueLight) => CEILING_ARCHETYPES.has(light.archetype ?? '') || /centris ceiling/i.test(light.product);
@@ -42,7 +42,7 @@ export function hueEmission(fixture: StageFixture, profile?: Profile | null): Em
 // Name-based Stage lumen defaults; fixture emission.lumen overrides them.
 export const BULB_LUMEN = 806;
 export const STRIP_LUMEN_PER_METRE = 0.6 * BULB_LUMEN;
-// A WS2812B at full white: π × its dies' typical datasheet intensities, as a Lambertian emitter (docs/stage-room.md).
+// Preview lumen estimate per RGB LED.
 export const PIXEL_LUMEN = 4.1;
 const HUE_LUMEN: [RegExp, number, number?][] = [
   [/gradient tube/i, 1800, 1300],
