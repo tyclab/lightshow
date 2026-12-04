@@ -2523,9 +2523,9 @@ input[type=range]::-moz-range-thumb {
 /* ── Matrix view, and the automation editor's fields ── */
 .matrix-view { display: flex; flex-direction: column; gap: .86rem; padding: .86rem; min-width: 0; }
 .matrix-now { flex: none; font-size: 1.29rem; color: var(--text); }
-.seq-automation { display: flex; flex-wrap: wrap; gap: .71rem; padding: .71rem; border: var(--hairline) solid var(--border); border-radius: var(--radius); background: var(--card); }
-.seq-field { display: flex; flex-direction: column; gap: 4px; font-size: 12px; color: var(--muted); }
-.seq-field input, .seq-field select { min-height: 44px; min-width: 80px; }
+.automation-editor { display: flex; flex-wrap: wrap; gap: .57rem; padding: .71rem; border: var(--hairline) solid var(--border); border-radius: var(--radius); background: var(--card); }
+.automation-field { display: flex; flex-direction: column; flex: 1 1 5.71rem; gap: .29rem; min-width: 0; font-size: .86rem; color: var(--muted); }
+.automation-field input, .automation-field select { width: 100%; min-width: 5.71rem; min-height: 3.15rem; }
 .matrix-modes { display: flex; flex-wrap: wrap; gap: 8px; }
 .matrix-mode { min-height: 48px; padding: 0 18px; border-radius: 999px; border: 1px solid var(--border-hi); background: var(--card); color: var(--text); font-size: 15px; }
 .matrix-mode.active { background: var(--accent-fill); border-color: var(--accent); color: var(--text-on-accent); }
@@ -2559,9 +2559,6 @@ input[type=range]::-moz-range-thumb {
 .picture-grade-label { font-size: 11px; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; color: var(--muted); }
 .picture-grade-value { font: 650 15px var(--mono); text-align: right; }
 .picture-grade .btn { min-height: 44px; justify-self: start; }
-.live-automation .seq-automation { display: flex; flex-wrap: wrap; gap: 8px; }
-.live-automation .seq-field { flex: 1 1 80px; min-width: 0; }
-.live-automation .seq-field input, .live-automation .seq-field select { width: 100%; }
 .perform-override { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
 .override-pad { display: flex; flex-direction: column; align-items: stretch; gap: 4px; min-width: 88px; min-height: 56px; padding: 6px 8px; border-radius: var(--radius); border: 2px solid var(--border-hi); background: transparent; color: inherit; }
 .override-pad.active { border-color: var(--accent); box-shadow: 0 0 0 2px var(--accent) inset; }
