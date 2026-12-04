@@ -230,6 +230,43 @@ test('no tile moves: the same boxes before the pencils arrive, with them, under 
   expect(await boxes(), 'after the sheet').toEqual(drawn);
 });
 
+// The deleted preset's tile leaves with the server's state, before the sheet closes or after it: either way the focus
+// goes to the tile of what plays, never back to the tile that leaves and with it to the page.
+for (const order of ['the tile leaves before the sheet closes', 'the sheet closes before the tile leaves']) {
+  test(`a preset deleted from its own sheet leaves the focus on a tile of the list: ${order}`, async ({ page, request }) => {
+    const chase = (await library(request)).builtin.find((preset) => preset.id === 'v2.chase');
+    const { preset } = await (await request.post('/api/effects', { data: { name: NAME, spec: chase.spec } })).json();
+    await set(request, { pattern: 'v2.aurora' });
+    let hold = false;
+    const kept = [];
+    if (order.startsWith('the tile')) {
+      await page.route('**/api/effects/*', async (route) => {
+        if (route.request().method() !== 'DELETE') { await route.fallback(); return; }
+        const response = await route.fetch();
+        await expect(tile(page, preset.id)).toHaveCount(0);
+        await route.fulfill({ response });
+      });
+    } else {
+      await page.routeWebSocket(/socket\.io/, (socket) => {
+        const server = socket.connectToServer();
+        socket.onMessage((message) => server.send(message));
+        server.onMessage((message) => { if (hold) kept.push(() => socket.send(message)); else socket.send(message); });
+      });
+    }
+    await open(page, 'show');
+    await pencil(page, preset.id).click();
+    await expect(sheet(page).locator('.effect-inspector-head strong')).toHaveText(NAME);
+    hold = true;
+    await sheet(page).getByRole('button', { name: 'Delete', exact: true }).click();
+    await expect(sheet(page)).toHaveCount(0);
+    if (!order.startsWith('the tile')) await expect(tile(page, preset.id), 'the state that takes the tile is still on its way').toHaveCount(1);
+    hold = false;
+    for (const send of kept) send();
+    await expect(tile(page, preset.id)).toHaveCount(0);
+    await expect(tile(page, 'v2.aurora')).toBeFocused();
+  });
+}
+
 test.describe('on a touch screen', () => {
   test.use({ viewport: { width: 1180, height: 820 }, hasTouch: true, isMobile: true });
 

@@ -42,11 +42,12 @@ export function trapFocusIn(e, box) {
  * A modal dialog's focus, while `active`: it moves into the dialog, Tab and
  * Shift+Tab go round inside it rather than out to the page behind, Escape
  * calls `onClose`, and when it closes focus goes back to where it was — the
- * button that opened it, usually — rather than to the top of the page.
+ * button that opened it, usually — rather than to the top of the page; where
+ * `returnTo`, asked as it closes, names an element, the focus goes there.
  * The keys are heard on the document, so they still work after the focused
  * control disappears or is disabled and focus falls to the page.
  */
-export function useFocusTrap(ref, active, onClose) {
+export function useFocusTrap(ref, active, onClose, returnTo) {
   useEffect(() => {
     const box = ref.current;
     if (!active || !box) return undefined;
@@ -63,7 +64,8 @@ export function useFocusTrap(ref, active, onClose) {
       document.removeEventListener('keydown', onKey);
       document.removeEventListener('focusin', onFocusIn);
       open.splice(open.indexOf(entry), 1);
-      if (before && typeof before.focus === 'function' && document.contains(before)) before.focus();
+      const target = returnTo?.() || before;
+      if (target && typeof target.focus === 'function' && document.contains(target)) target.focus();
     };
   }, [active]);
 }
