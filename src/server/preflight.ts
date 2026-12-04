@@ -708,7 +708,8 @@ function checkMidi(midi: PreflightSubjects['midi']): Check {
 
 /**
  * The live input, when it is on: a capture library the service can import,
- * and the device it is set to among those it finds.
+ * and the device it is set to among those it finds, or the default it names.
+ * The device is not opened.
  */
 async function checkLiveInput({ list = listLiveDevices }: { list?: () => Promise<LiveDevices> } = {}): Promise<Check> {
   const config = settings.group('live');
@@ -743,11 +744,21 @@ async function checkLiveInput({ list = listLiveDevices }: { list?: () => Promise
       fix: 'Plug it in, or pick another in Music → Live input.',
     };
   }
-  const which = found ? (found === wanted ? found : `${found} (${wanted})`)
-    : (loopback ? devices.defaultOutput : devices.defaultInput) || 'the default device';
+  const kind = loopback ? 'output' : 'input';
+  const fallback = loopback ? devices.defaultOutput : devices.defaultInput;
+  if (!found && !fallback) {
+    return {
+      id: 'live', label: 'Live input', status: WARN,
+      detail: `No ${kind} is picked and the capture library (${devices.backend}) names no default ${kind}`
+        + `${listed.length ? ` among ${listed.join(', ')}` : '; it lists none'}.`,
+      fix: 'Plug one in, or pick one in Music → Live input.',
+    };
+  }
+  const which = found ? (found === wanted ? found : `${found} (${wanted})`) : `the default ${kind}, ${fallback}`;
   return {
     id: 'live', label: 'Live input', status: OK,
-    detail: `${config.source === 'loopback' ? 'Hears what' : 'Listens to'} ${which}${config.source === 'loopback' ? ' plays' : ''} (${devices.backend}).`,
+    detail: `${loopback ? 'Set to hear what' : 'Set to listen to'} ${which}${loopback ? `${found ? '' : ','} plays` : ''}, `
+      + `which the capture library (${devices.backend}) ${found ? 'lists' : 'names'}. This check does not open the device.`,
   };
 }
 

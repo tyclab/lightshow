@@ -211,7 +211,28 @@ test('the live device is accepted the way the capture opens it: by the backend i
   const result = await checkLiveInput({ list: pulse });
 
   assert.strictEqual(result.status, STATUSES.OK);
-  assert.match(result.detail, /Hears what Null Output \(auto_null\) plays/);
+  assert.strictEqual(result.detail, 'Set to hear what Null Output (auto_null) plays, which the capture library (soundcard) lists. This check does not open the device.');
+});
+
+test('with no device picked, the live input is set to the default the capture library names', async (t) => {
+  withLive(t, { device: '' });
+  const result = await checkLiveInput({ list: pulse });
+
+  assert.strictEqual(result.status, STATUSES.OK);
+  assert.strictEqual(result.detail, 'Set to hear what the default output, Null Output, plays, which the capture library (soundcard) names. This check does not open the device.');
+});
+
+test('with no device picked and no default named, there is nothing for the live input to listen to', async (t) => {
+  withLive(t, { source: 'input', device: '' });
+  const none = async () => ({ backend: 'sounddevice', outputs: [], outputIds: [], inputs: [], inputIds: [], defaultOutput: null, defaultInput: null });
+  const result = await checkLiveInput({ list: none });
+
+  assert.strictEqual(result.status, STATUSES.WARN);
+  assert.strictEqual(result.detail, 'No input is picked and the capture library (sounddevice) names no default input; it lists none.');
+  assert.ok(result.fix);
+  const listed = await checkLiveInput({ list: async () => ({ ...await none(), inputs: ['Mic'], inputIds: ['mic'] }) });
+  assert.strictEqual(listed.status, STATUSES.WARN);
+  assert.match(listed.detail, /names no default input among Mic\.$/);
 });
 
 test('a live device the capture cannot open is a warning', async (t) => {
