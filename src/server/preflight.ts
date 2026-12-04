@@ -581,7 +581,24 @@ async function checkHueBridge(bridge: Settings['hue']['bridges'][number], lamps:
     };
 }
 
+/** The fixtures whose flash and fade limits are configured without a measurement behind them. */
+function checkHardware(): Check {
+  if (!state.fixtures.length) {
+    return { id: 'hardware-capability', label: 'Hardware capability', status: INFO, detail: 'Nothing to check: no fixture is patched.' };
+  }
+  const unverified = state.fixtures.filter((f) => !hardwareOf(f, getProfile(f), settings.group('hardware')).measured);
+  const constrained = state.fixtures.filter((f) => f.admission === 'hold' || f.admission === 'exclude');
+  return {
+    id: 'hardware-capability', label: 'Hardware capability', status: unverified.length ? WARN : OK,
+    detail: `${unverified.length} fixtures have limits without measurements verifying the configured rate. ${constrained.length} fixtures hold or exclude effects they cannot follow.`,
+    fix: unverified.length ? 'Review Hardware limits in Rig → Outputs and each fixture in Rig → Plan & patch.' : null,
+  };
+}
+
 function checkPatch(): Check {
+  if (!state.fixtures.length) {
+    return { id: 'patch', label: 'Fixture patch', status: INFO, detail: 'Nothing to check: no fixture is patched. Add fixtures in Rig → Plan & patch.' };
+  }
   const problems = [];
 
   for (const fix of state.fixtures) {
@@ -788,12 +805,8 @@ async function runPreflight({ midi, standalone = false }:
     checkLiveInput(),
   ]);
 
-  const unverified = state.fixtures.filter((f) => !hardwareOf(f, getProfile(f), settings.group('hardware')).measured);
-  const constrained = state.fixtures.filter((f) => f.admission === 'hold' || f.admission === 'exclude');
   const checks: Check[] = [
-    { id: 'hardware-capability', label: 'Hardware capability', status: unverified.length ? 'warn' : 'ok',
-      detail: `${unverified.length} fixtures have limits without measurements verifying the configured rate. ${constrained.length} fixtures hold or exclude effects they cannot follow.`,
-      fix: unverified.length ? 'Review Hardware limits in Rig → Outputs and each fixture in Rig → Plan & patch.' : null },
+    checkHardware(),
     checkEngine(engineStatus(), { standalone }),
     checkOutputsArmed(isArmed(), { standalone }),
     artnet,
@@ -820,6 +833,7 @@ export const STATUSES = { OK, WARN, FAIL, INFO };
 export {
   runPreflight,
   checkPatch,
+  checkHardware,
   checkEngine,
   checkOutputsArmed,
   checkArtnet,

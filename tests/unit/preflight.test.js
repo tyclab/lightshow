@@ -4,7 +4,7 @@ import assert from 'node:assert';
 import { state } from '../../src/server/state.ts';
 import * as output from '../../src/server/output.ts';
 import {
-  checkPatch, checkSacn, checkHue, checkAccess, checkMidi, checkArtnet, checkLiveInput, STATUSES,
+  checkPatch, checkHardware, checkSacn, checkHue, checkAccess, checkMidi, checkArtnet, checkLiveInput, STATUSES,
 } from '../../src/server/preflight.ts';
 import { buildArtPoll, parseArtPollReply } from '../../src/server/artnet.ts';
 import { settings } from '../../src/server/settings.ts';
@@ -121,6 +121,18 @@ test('the same address on different universes is not a conflict', () => {
   ], checkPatch);
 
   assert.strictEqual(result.status, STATUSES.OK);
+});
+
+test('an empty patch is nothing to check, not a passed patch', () => {
+  const patch = withFixtures([], checkPatch);
+  assert.deepStrictEqual([patch.id, patch.status], ['patch', STATUSES.INFO]);
+  assert.match(patch.detail, /^Nothing to check: no fixture is patched\./);
+  const hardware = withFixtures([], checkHardware);
+  assert.deepStrictEqual([hardware.id, hardware.status], ['hardware-capability', STATUSES.INFO]);
+  assert.match(hardware.detail, /^Nothing to check: no fixture is patched\./);
+  const one = withFixtures([fixture({ id: 0, address: 1 })], checkHardware);
+  assert.ok([STATUSES.OK, STATUSES.WARN].includes(one.status));
+  assert.match(one.detail, /^[01] fixtures have limits without measurements/);
 });
 
 test('a fixture running past the end of its universe is a failure', () => {
