@@ -78,7 +78,7 @@ export interface PreflightSubjects {
  * is still time to fix the answer.
  *
  * Statuses:
- *   ok    working
+ *   ok    what the check read is in order; its detail says what it read
  *   warn  works, but degraded — or we could not prove it either way
  *   fail  will not work; fix before the show
  *   info  nothing to verify, just worth seeing
@@ -245,8 +245,8 @@ function checkEngine(status: EngineStatus = engineStatus(), { standalone = false
 }
 
 /**
- * Whether anything leaves the machine (armed.ts). Disarmed is how the server
- * spends its days, so it is a warning here rather than a failure: worth
+ * Whether the outputs are armed (armed.ts): the switch, not a frame seen leaving. Disarmed is how the
+ * server spends its days, so it is a warning here rather than a failure: worth
  * seeing before doors open, and one press to put right.
  */
 function checkOutputsArmed(armed: boolean = isArmed(), { standalone = false } = {}): Check {
@@ -257,11 +257,11 @@ function checkOutputsArmed(armed: boolean = isArmed(), { standalone = false } = 
   if (!armed) {
     return {
       id: 'armed', label, status: WARN,
-      detail: 'Outputs disarmed: the show renders, but nothing goes out to the rig.',
+      detail: 'Outputs disarmed: nothing goes out to the rig.',
       fix: 'Arm the outputs before doors open: Arm in the header, or POST /api/control with the action arm.',
     };
   }
-  return { id: 'armed', label, status: OK, detail: 'Armed: frames go out to the rig.' };
+  return { id: 'armed', label, status: OK, detail: 'Armed: the outputs may send. This row reads the arm switch, not a frame on the wire.' };
 }
 
 function checkSacn(): Check {
@@ -306,7 +306,8 @@ function checkSacn(): Check {
  * The WLEDs in the patch: does each answer, and is it still the length it was
  * patched as? A WLED re-set to fewer LEDs takes the pixels past its end
  * nowhere; one given more leaves them to its own effects. Another DDP
- * receiver has no API to ask, so it is left out.
+ * receiver has no API to ask, so it is left out. Only the WLED's API is
+ * asked: no DDP frame is sent.
  */
 async function checkWled(client: Pick<WledClient, 'info'> = wledClient): Promise<Check> {
   const wleds = state.fixtures.filter(isWled);
@@ -350,7 +351,9 @@ async function checkWled(client: Pick<WledClient, 'info'> = wledClient): Promise
   }
   return {
     id: 'wled', label: 'WLED', status: OK,
-    detail: answers.map((a) => `"${a.fix.label}" at ${a.host}, ${a.leds} LEDs`).join('; ') + ', sent over DDP.',
+    detail: answers.map((a) => `"${a.fix.label}" at ${a.host} answers with ${a.leds} LEDs, `
+      + (a.segment ? `enough for the patch, which reaches LED ${a.patched}` : 'as patched')).join('; ')
+      + '. No DDP frame is sent by this check.',
   };
 }
 
@@ -358,7 +361,7 @@ async function checkWled(client: Pick<WledClient, 'info'> = wledClient): Promise
  * The OpenRGB devices in the patch: does each server answer, does it still
  * list each device, and is the device still the length it was patched as? A
  * PC that is off is a warning, not a failure: the rest of the show goes on
- * without its RGB.
+ * without its RGB. Only the server's device list is read: no colour is sent.
  */
 async function checkOpenRgb(client: Pick<OpenRgbClient, 'discover'> = openrgbClient): Promise<Check> {
   const fixtures = state.fixtures.filter((f) => openrgbOutputOf(f));
@@ -425,7 +428,10 @@ async function checkOpenRgb(client: Pick<OpenRgbClient, 'discover'> = openrgbCli
         + 'One gone for good, or patched by number alone and renumbered: remove the fixture and add the device again under Rig → Outputs → OpenRGB.',
     };
   }
-  return { id: 'openrgb', label: 'OpenRGB', status: OK, detail: `${fine.join('; ')}, sent over the OpenRGB SDK.` };
+  return {
+    id: 'openrgb', label: 'OpenRGB', status: OK,
+    detail: `${fine.join('; ')}. Each is listed by its OpenRGB server with the LED count patched; no colour is sent by this check.`,
+  };
 }
 
 /**
