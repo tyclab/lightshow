@@ -136,7 +136,7 @@ returns 409.
 
 ## Configuration
 
-Use Rig, Music and Settings, then **Apply**. `GET /api/settings` reports
+`GET /api/settings` reports
 settings with secrets blanked, per-secret presence flags and pending restart
 keys; `PUT /api/settings` changes selected fields.
 
@@ -353,11 +353,11 @@ One sender holds the picture at a time; `GET /api/picture` reports the selected
 source, the black point, the decode, the grade, the live lease without pixel
 data and `unmet`.
 
-**Black point** (`picture.blackPoint`, 0.12 of full by default, 0.5 at most)
-is the level of the screen picture at and below which a picture unit stays
-dark, read at its peak channel. **sRGB decode** (`picture.decode`, on by default)
-turns each byte into the light it stands for. Switch the decode off only for
-an output that decodes by itself. An optional colour grade (`picture.grade`, off
+**Black point** (`picture.blackPoint`, default 0.12, maximum 0.5)
+sets the input peak at or below which the picture contributes zero.
+**sRGB decode** (`picture.decode`, on by default)
+converts sRGB input to linear RGB renderer levels. Black point, grade and
+output scaling still apply when decode is off. An optional colour grade (`picture.grade`, off
 by default) then works on the lifted colour: `POST /api/picture/grade` takes any
 of `{ enabled, whiteLimit, saturation, ceiling, hueCeiling }` and keeps the fields
 it is not sent; the black point and the decode are settings fields
@@ -426,8 +426,8 @@ unless `removeFixtures: true` is supplied.
 The photosensitivity acknowledgement is asked every time the outputs are armed:
 the **Arm** button opens the warning, and confirming it acknowledges and then arms.
 It holds until the disarm; a disarm and a server start end it, so the next arm
-asks again. While the outputs are disarmed nothing reaches the rig and nothing
-waits for it: `GET /api/safety` and the state report
+asks again. Disarm stops show streams; direct identification of unpatched
+devices remains available. While disarmed, `GET /api/safety` and the state report
 `photosensitivityAcknowledged: true`. A remote that arms (MIDI, the
 API) gives it with `POST /api/safety/acknowledge` after its arm, or up to 60
 seconds before it.
@@ -597,9 +597,9 @@ the live input runs and the live input's device.
 
 | Result | Meaning |
 |--------|---------|
-| `ok` | Working |
+| `ok` | The implemented check passed |
 | `warn` | Degraded or unverified; does not fail the run |
-| `FAIL` | Will not work; command exits 1 |
+| `FAIL` | The implemented check failed; command exits 1 |
 | `--` | No check needed |
 
 `/healthz` is an unauthenticated liveness probe. `/api/health` reports

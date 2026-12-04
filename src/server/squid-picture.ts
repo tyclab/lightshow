@@ -9,7 +9,7 @@ import { SquidPlayhead, squidPanel } from '../shared/squid.ts';
 import type { SquidPanel } from '../shared/squid.ts';
 import type { PixelInputFrame } from '../types/pixel-input.ts';
 
-// The TycStation squid's six loops, rendered from its drawings (tyclab/tycwled curtain/squid), in the order they play.
+// Bundled Squid GIFs in playback order.
 const DIR = path.join(import.meta.dirname, '..', '..', 'assets', 'squid');
 const LOOPS = ['breathing', 'ink', 'deepsea', 'eyes', 'skin', 'skin-water'];
 
@@ -36,11 +36,7 @@ export function fitFrame(frame: Uint8Array, width: number, height: number, colum
   return out;
 }
 
-/**
- * The built-in Squid picture: the loops as one panel's pixel feed, the same frame an external sender's lease would carry,
- * so the renderer lifts it, keeps voices, overrides and Identify above it, and applies the masters, blackout and flash
- * limits. The files are decoded once, after the source is chosen and outside the frame loop; leaving the source frees them.
- */
+/** GIFs become a panel pixel input; the renderer applies picture lift, grade and output controls. */
 export class SquidPicture {
   private dir: string;
   private now: () => number;

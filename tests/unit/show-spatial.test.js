@@ -44,7 +44,7 @@ test('live director selects a rising wall for builds and a spatial impact on a d
   director.stop();
 });
 
-test('automatic shows play particle looks only on measured coverage, independently of pixel capability', () => {
+test('automatic selection admits particle looks only from the supplied eligible set', () => {
   const covered = new Set(['v2.lightOrbs']);
   for (const p of V2_PRESETS) {
     if (p.spec.kind === 'v2.particles') {

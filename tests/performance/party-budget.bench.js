@@ -1,11 +1,5 @@
-// What a party frame costs on the main thread: forty placed fixtures, the
-// look playing, two pad loops on top and the strobe latched, all through
-// the engine's own frame path, including the first frame.
-//
-// Load is handled as in render-budget.bench.js: the frames are judged on the
-// CPU time the process spent, and the budget is scaled by how much slower a
-// fixed piece of arithmetic ran than on a quiet machine, so busy neighbours
-// on a CI runner do not fail it. The figures printed are the measured ones.
+// Host CPU benchmark of synthetic party frames: forty fixtures, two pad loops and a latched strobe.
+// Its local arithmetic calibration scales the 5 ms budget with a minimum scale of 1.
 
 import test from 'node:test';
 import assert from 'node:assert';
@@ -28,9 +22,7 @@ import { STROBE_DEFAULTS } from '../../src/shared/effects/strobe.ts';
 const FIXTURES = 40;
 const FRAMES = 200;
 
-// Same calibration as render-budget.bench.js: about 2 ms of CPU on a quiet
-// 2024 desktop core. A slower or busier machine scales the budget up; a
-// faster one never scales it below the 5 ms it is written for.
+// Minimum mean CPU budget per frame; calibrate() supplies the scale.
 const QUIET_CALIBRATION_MS = 2;
 const FRAME_BUDGET_MS = 5;
 // Longer than the strobe's flash and the black after it together (0.2 s), several times over.

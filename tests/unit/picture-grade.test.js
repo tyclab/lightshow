@@ -1,6 +1,4 @@
-// The picture's black point, which keeps a screen's near-black pixels from lighting a lamp,
-// and its optional colour grade, off by default: it takes white out, keeps each colour's hue,
-// caps the level, and can cap Hue lamps lower because they mix in white LEDs.
+// Picture lift and grade arithmetic, including a separate cap for Hue renderer values.
 
 import test from 'node:test';
 import assert from 'node:assert/strict';

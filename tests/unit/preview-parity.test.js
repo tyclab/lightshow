@@ -1,13 +1,4 @@
-// The rehearsal preview and the live engine have to resolve a look to the same
-// emitter values. They are separate code paths — one writes DMX buffers through
-// a profile's channel map, the other returns colours for the browser — so the
-// only thing keeping them honest is that both compute through
-// src/shared/look-math.js, and the only thing keeping *that* true is this file.
-//
-// Before the shared module existed the two had already drifted: the preview
-// showed a blinder as pure RGB white where the rig drives white and amber dies
-// as well, and it omitted the UV boost entirely, so a UV wash previewed at a
-// little over half the level it reaches on stage.
+// Computed preview emitter values compared with renderer buffers on synthetic fixtures.
 
 import test from 'node:test';
 import assert from 'node:assert';

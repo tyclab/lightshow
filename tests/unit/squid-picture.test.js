@@ -19,12 +19,12 @@ const ASSETS = path.join(import.meta.dirname, '..', '..', 'assets', 'squid');
 const LOOPS = ['breathing', 'ink', 'deepsea', 'eyes', 'skin', 'skin-water'];
 test.after(() => stopEngine());
 
-// The frames ImageMagick decodes from the same files (`magick f.gif -coalesce -depth 8 rgb:-`), hashed.
+// Stored RGB frame hashes for the bundled GIFs.
 const DECODED = { breathing: [200, 80, '8c194e2545ece88a'], ink: [120, 80, '4cfe0802b36f044d'], deepsea: [200, 80, 'da75e4d3604140a1'],
   eyes: [200, 80, 'f8c2f4461f27a796'], skin: [120, 100, 'e9f9d24972c57032'], 'skin-water': [128, 120, '988695544a66e489'] };
 const decoded = Object.fromEntries(LOOPS.map((name) => [name, decodeGif(fs.readFileSync(path.join(ASSETS, `squid-${name}.gif`)))]));
 
-test('the squid GIFs decode to the frames a reference decoder gives', () => {
+test('the bundled GIF decoder output matches the stored RGB frame hashes', () => {
   for (const name of LOOPS) {
     const gif = decoded[name], [frames, delay, hash] = DECODED[name];
     assert.deepEqual([gif.width, gif.height, gif.frames.length, new Set(gif.delaysMs).size, gif.delaysMs[0]], [68, 42, frames, 1, delay], name);
@@ -145,7 +145,7 @@ test('Squid is a saved source; it replaces outside pixel feeds with its own, oth
 // A 4 x 3 grid read with its ledmap: the middle row holds no LED, so 8 cells, each at its column and row.
 const SPARSE = { id: 'squid-sparse', name: 'Sparse panel', channelCount: 24, channelMap: {}, grid: { columns: 4, rows: 3 },
   cells: [0, 1, 2, 3, 8, 9, 10, 11].map((at, i) => ({ at: { x: at % 4, y: Math.floor(at / 4) }, channelMap: { red: i * 3, green: i * 3 + 1, blue: i * 3 + 2 } })) };
-test('a squid frame takes the pixel path on a ledmap grid: the cells with an LED, the masters and blackout', () => {
+test('with picture lift disabled, a Squid frame maps to kept cells and obeys master and blackout', () => {
   const renderer = createRenderer({ profileOf: () => SPARSE, profilesRevision: () => 0, now: 0 });
   const store = createUniverseStore(allocateShared());
   const data = Uint8Array.from({ length: 36 }, (_, i) => 40 + i * 5);

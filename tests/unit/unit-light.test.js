@@ -1,6 +1,4 @@
-// The light a unit's bytes make (public-src/unit-light.js), for the 3D room and the 2D plot: byte / 255 on every
-// output. A DMX, DDP or OpenRGB driver turns the byte into duty; a Hue lamp is drawn the same way by the operator's
-// choice of 2026-11-24, not from a measurement of its bridge's curve.
+// Synthetic profiles through the shared 2D/3D preview model in public-src/unit-light.js.
 
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -21,7 +19,7 @@ const GREY = { r: 128, g: 128, b: 128 };
 const decode = (v) => (v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4);
 const near = (actual, expected, tolerance, message) => assert.ok(Math.abs(actual - expected) < tolerance, `${message}: ${actual} against ${expected}`);
 
-test('a byte of 128 is 0.502 of full light on every output, a Hue bridge\'s as a DMX par\'s', () => {
+test('the preview normalizes RGB 128 to 128/255 on each synthetic output profile', () => {
   const rig = buildRig(FIXTURES, (f) => PROFILES[f.profileId]);
   const { cells, lamps } = plotColours(FIXTURES, rig, { preview: rig.units.map(() => GREY), state: { profiles: PROFILES } });
   assert.deepEqual(lamps, Array(4).fill('rgb(188,188,188)'), 'the par, the Hue lamp, the bar and the Hue strip alike');

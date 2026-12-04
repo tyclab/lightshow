@@ -67,10 +67,8 @@ these rulings came from (#108, #113, #126, #204 to #210) are in git history.
   output. so this means at least colour should follow the visualizer colour. open is here if aferage
   max or whatever. how much code/compleity is only for this feature? if it is not much and easily
   repromted. i would suggest to just drop it. if it is a lot of code and not easly removed, we should
-  investigate what is needed to imlement propper and build it and rollout". The idea stays for a
-  later build: the effect and at least its colour follow the visualizer's output without
-  mirroring it; how the colour is taken (average, maximum or another rule) is open. A stored
-  `inspired` source loads as Effects.
+  investigate what is needed to imlement propper and build it and rollout". Stored
+  `inspired` sources load as Effects; the API refuses `inspired`.
 - 2026-11-17, a stage moves only while the show plays (replacing "a stage previews by itself" of
   2026-11-14): "the stage shows start on side load, so it runs without play beeing active,
   toglleing play turns it of. exspected would be to not start stage show on side load, except

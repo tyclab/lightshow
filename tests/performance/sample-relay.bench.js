@@ -1,10 +1,5 @@
-// What a subscribed visualizer page costs the server's main thread: every hop's sample line read off
-// the live input's stdout, decoded and relayed to two subscribers, interleaved with the state line the
-// lights read. The lights' rendering runs in its own worker (engine-worker.ts) and keeps its budgets in
-// render-budget.bench.js and party-budget.bench.js; this holds the relay to a small share of each hop.
-//
-// Load is handled as in render-budget.bench.js: CPU time, the budget scaled by how much slower a fixed
-// piece of arithmetic ran than on a quiet machine. The figures printed are the measured ones.
+// Host CPU benchmark of synthetic PCM/state parsing and two immediate-acknowledgement subscribers.
+// The arithmetic calibration below scales the per-hop budget.
 
 import test from 'node:test';
 import assert from 'node:assert';

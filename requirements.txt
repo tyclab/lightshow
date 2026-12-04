@@ -1,11 +1,9 @@
-# Python dependencies of the live input (src/live_input.py, src/analysis/): it
-# hears the music as it plays and tells the server the beat, the bands and the
-# events the auto show answers.
+# Python dependencies of the live input (src/live_input.py, src/analysis/).
 #
 #     pip install -r requirements.txt
 #
-# into the Python the server uses (Sources → Live input → Python, or the first
-# python3 on PATH, or a .venv in the project folder).
+# into the interpreter selected under Music → Live input → Python. Discovery tries
+# the data directory's .venv first and prefers an interpreter with numpy and soundcard.
 
 numpy>=1.24
 

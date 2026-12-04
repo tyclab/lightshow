@@ -107,7 +107,7 @@ test('between swells the look shows through, or black holds', () => {
   assert.ok(dark > 10);
 });
 
-test('no program flashes a lamp more than five times a second, at any speed or tempo', () => {
+test('sampled software program traces satisfy the five-rise limit for the tested speeds and tempos', () => {
   const room = roomOf([false, false, false, false]);
   const window = 1000;
   for (const fn of DRAWN_STROBE_FUNCTIONS) {

@@ -431,7 +431,7 @@ test('a pool on a ceiling is drawn from both sides, on the room\'s ceiling and u
   assert.deepEqual(surfaceOf(quads[2], 0), [0, 0, Math.fround(0.05)].map((v, i) => (i === 1 ? onWall.pool.clip.surface.centre.y : v)));
 });
 
-test('the 3D room lights each unit as the 2D plot paints it: a byte is linear light, on a Hue bridge as on DMX', () => {
+test('Stage instance colours and plot CSS use the shared RGB model on synthetic Hue and DMX profiles', () => {
   const stage = ui.createStageScene(canvas, { room: { width: 12, depth: 8, trussHeight: 4.6 }, lightRGB: ui.lightRGB });
   const LAMP = { id: 'scene-lamp', name: 'Lamp', channelMap: { red: 0, green: 1, blue: 2 } };
   const PAIR = { id: 'scene-pair', name: 'Pair', channelMap: {}, cells: [0, 1].map((c) => ({ channelMap: { red: c * 3, green: c * 3 + 1, blue: c * 3 + 2 } })) };

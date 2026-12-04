@@ -1,5 +1,4 @@
-// G9 of the Show v3 fixes (2026-11-15): Colour + motion (`inspired`) is gone. An old settings file
-// that chose it paints from the effects, and the API refuses the value as it refuses any unknown source.
+// Stored inspired sources load as Effects; the API refuses inspired as an unsupported source.
 
 import test from 'node:test';
 import assert from 'node:assert/strict';

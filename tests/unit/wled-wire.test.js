@@ -1,5 +1,4 @@
-// A WLED whose ledmap leaves no cell without an LED, or one patched as zones, a wash or a strobe panel, goes out
-// exactly as it did before ledmaps were read: the golden file is these cases run on the code before (origin/main b3d63c1).
+// Computed profiles, spans, routes and DDP packets compared with the committed software baseline.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';

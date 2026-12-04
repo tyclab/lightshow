@@ -1,8 +1,4 @@
-// The outputs' arming switch (src/server/armed.ts): disarmed, nothing leaves
-// the machine. The transmitter ends its streams on the way there and drops
-// every frame after; the Hue streams darken, close and reopen; the applier never
-// arms at start; the routes, the live state, the health report and the
-// pre-show check carry it.
+// The show transmitter darkens and releases streams on disarm, then drops subsequent show frames.
 
 import test from 'node:test';
 import { installControlRuntime, sendControl } from './control-runtime-helpers.js';

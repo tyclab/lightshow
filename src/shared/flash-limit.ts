@@ -1,4 +1,4 @@
-// Measure post-master rig brightness because photosensitivity limits concern emitted light, not effect requests.
+// The limiter uses computed post-master channel luminance as its brightness proxy.
 
 const FLASHES_PER_SECOND = 3;
 const SWING = 0.1;

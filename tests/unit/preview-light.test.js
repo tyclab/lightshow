@@ -1,7 +1,4 @@
-// Preview parity of audition (Show v3 fixes, G1b; review R07). The rig drives a fixture's dimmer channel at the
-// light's level as well as its emitters, so what a dimmed fixture emits is both; the demo beat has drawn it so since
-// Show v3, and audition draws the master as the demo beat does. It is read through the real hook of the page
-// (public-src/audition.js) and against the engine's own frame. Rehearsal went with the planned show (G8).
+// Audition values compared with renderer channels under the modeled dimmer and trim.
 
 import test from 'node:test';
 import assert from 'node:assert/strict';

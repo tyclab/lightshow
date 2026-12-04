@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import { ACHROMATIC, SRGB_DECODE, fromLch, srgbLight, toLch } from './color.ts';
 
-// Below what peak, of the screen's full level, a picture unit stays dark: a screen's near-black pixels still light a lamp in colour.
+// Input peak below which the picture contribution is zero.
 export const PICTURE_BLACK_POINT_DEFAULT = 0.12;
 export const pictureBlackPointSchema = z.number().min(0).max(0.5);
 
@@ -27,12 +27,7 @@ export interface PictureLift {
   gains: Readonly<Float64Array>;
 }
 
-/**
- * The black point is a level of the screen picture, with the decode or without: the same byte is the last dark one.
- * Measured on the decoded light instead, the default kept every unit under sRGB 97 dark, most of a picture.
- * With the decode on, the peak ramps on the screen's scale and is then decoded; the gain is what that leaves of the
- * peak's own light, so the three channels keep their shares of light and the colour does not turn.
- */
+/** Apply the black point to the input peak before decoding, then scale the decoded RGB channels together. */
 export function pictureLift(decode: boolean, blackPoint: number): PictureLift {
   const gains = new Float64Array(256);
   for (let v = 0; v < 256; v++) {
@@ -49,7 +44,7 @@ export interface PictureGrade {
   whiteLimit: number;
   /** OKLCh chroma factor; 1 keeps it. */
   saturation: number;
-  /** Highest channel level, of full; Hue lamps have their own, as they mix in white LEDs when bright. */
+  /** Peak channel limit; Hue output uses hueCeiling. */
   ceiling: number;
   hueCeiling: number;
 }

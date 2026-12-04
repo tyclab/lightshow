@@ -1,7 +1,4 @@
-// The Hue routes with several bridges: each is named in its route, the
-// status lists them all without a key, pairing adds one, forgetting takes one
-// away (and its lamps only when told to), and the routes from before several
-// bridges were possible mean the first one.
+// Hue area and disconnect routes name their bridge; the status route omits credentials.
 
 import test from 'node:test';
 import assert from 'node:assert';

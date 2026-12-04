@@ -4,7 +4,7 @@ import type { Colour, EmitterLevels, FullColour } from '../types/rig.ts';
 
 type Triple = [number, number, number];
 
-// Oklab by Björn Ottosson (2020); DMX PWM values are linear light, not gamma-encoded sRGB.
+// Oklab by Björn Ottosson (2020); these calculations interpret RGB channel values as linear RGB.
 function toOklab(r: number, g: number, b: number): Triple {
   const l = Math.cbrt(0.4122214708 * r + 0.5363325363 * g + 0.0514459929 * b);
   const m = Math.cbrt(0.2119034982 * r + 0.6806995451 * g + 0.1073969566 * b);
@@ -57,43 +57,37 @@ function fromLch(L: number, C: number, h: number): Triple {
   return fromOklab(L, lo * Math.cos(h), lo * Math.sin(h));
 }
 
-// Boost UV because equal channel values look dimmer than the primary emitters.
+// Software UV gain before output clamping.
 const UV_BOOST = 1.8;
 
-/** What the white, amber and UV dies show as on a lamp without them: the red, green and blue each adds per level. */
+/** RGB substitution coefficients for missing white, amber and UV channels. */
 const DIE_RGB: Readonly<Record<'w' | 'a' | 'uv', readonly [number, number, number]>> = Object.freeze({
   w: [1, 0.98, 0.99], a: [1, 0.66, 0.34], uv: [0.45, 0, 0.85],
 });
 
-/**
- * The most HSV saturation a pale colour has, as a lamp without white, amber and UV shows it: the white and pale
- * presets reach 0.23 to 0.50 there, every saturated preset 0.81 or more.
- */
+/** Saturation threshold used by isPale on the RGB substitution. */
 const PALE_SATURATION = 0.5;
 
-/** The red, green and blue the white, amber and UV dies add on a lamp without them; UV boosted as it is emitted. */
+/** Auxiliary-channel RGB substitution, including UV gain. */
 function dieLight(w = 0, a = 0, uv = 0, cap = Infinity): Triple {
   const v = Math.min(cap, uv * UV_BOOST);
   return [w * DIE_RGB.w[0] + a * DIE_RGB.a[0] + v * DIE_RGB.uv[0], w * DIE_RGB.w[1] + a * DIE_RGB.a[1] + v * DIE_RGB.uv[1],
     w * DIE_RGB.w[2] + a * DIE_RGB.a[2] + v * DIE_RGB.uv[2]];
 }
 
-/** A colour as a lamp without white, amber and UV dies shows it: its red, green and blue with the dies' light. */
+/** RGB levels with the auxiliary-channel substitutions added. */
 function shown(c: Colour, cap = Infinity): Triple {
   const add = dieLight(c.w, c.a, c.uv, cap);
   return [(c.r || 0) + add[0], (c.g || 0) + add[1], (c.b || 0) + add[2]];
 }
 
-/** Whether a colour reads as white or near white: on an RGB lamp its three channels share half its peak or more. */
+/** Classify the RGB substitution by its minimum-to-maximum channel ratio. */
 function isPale(c: Colour, saturation = PALE_SATURATION): boolean {
   const [r, g, b] = shown(c, 255), top = Math.max(r, g, b);
   return top > 0 && Math.min(r, g, b) >= top * (1 - saturation);
 }
 
-/**
- * Light shown as `rgb` split back into red, green and blue and the dies `w`, `a`, `uv` of a mix: the dies give as much
- * of it as the mix has room for, the red, green and blue the rest. What a lamp shows is `rgb` whatever its dies.
- */
+/** Allocate a modeled RGB mix to auxiliary channels and the remaining RGB levels using DIE_RGB. */
 function fromShown([r, g, b]: Triple, w: number, a: number, uv: number, round: (value: number) => number): FullColour {
   let share = 1;
   if (w || a || uv) {

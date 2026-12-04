@@ -6,14 +6,7 @@ import assert from 'node:assert';
 import { COLOR_PRESETS } from '../../src/server/presets.ts';
 import { TETRADS, TRIADS, DUOS, PALETTE_IDS, PALETTE_NAMES, WHITE_LOOKS } from '../../src/server/palettes.ts';
 
-/**
- * What a preset looks like once the emitters mix, rather than what its r/g/b
- * triple says on its own. Amber is mostly the amber emitter and Warm White is
- * mostly white + amber, so judging either on r/g/b alone gets the wrong answer
- * about whether it clashes with its neighbours.
- *
- * Mirrors colorToCss in public-src/utils.js, scale-back included.
- */
+/** Synthetic swatch proxy using the coefficients in public-src/utils.js. */
 function mixed(i) {
   const c = COLOR_PRESETS[i];
   const w = c.w || 0, a = c.a || 0, uv = c.uv || 0;
@@ -65,9 +58,6 @@ test('every named look has a duo, a triad and a tetrad, and no bank holds a look
 });
 
 test('the saturated presets are spread around the wheel, not clustered', () => {
-  // 30° is roughly where two washes stop being "the same colour, a bit off" at
-  // the back of a dark room. The old table had five entries inside a 35° arc of
-  // violet alone.
   for (let i = 0; i < saturated.length; i++) {
     for (let j = i + 1; j < saturated.length; j++) {
       const gap = hueGap(saturated[i].hue, saturated[j].hue);
@@ -82,8 +72,6 @@ test('the saturated presets are spread around the wheel, not clustered', () => {
 });
 
 test('the pale and white presets are told apart by hue or by saturation', () => {
-  // Cool White and Moonlight sit on the same hue on purpose: one reads as white
-  // and one as a blue wash, which is a difference in saturation, not in hue.
   for (let i = 0; i < pale.length; i++) {
     for (let j = i + 1; j < pale.length; j++) {
       const gap = hueGap(pale[i].hue, pale[j].hue);
@@ -110,9 +98,6 @@ test('every preset swatch is distinguishable from every other', () => {
 });
 
 test('no look holds two saturated colours from the same family', () => {
-  // A tetrad is meant to be four distinguishable things. Two hues within 30° of
-  // each other read as one colour plus noise, which is how `violetDream` used
-  // to spend three of its four slots on purple.
   for (const id of LOOKS) {
     const hues = TETRADS[id].map(mixed).filter(isHue);
     for (let i = 0; i < hues.length; i++) {
@@ -128,9 +113,6 @@ test('no look holds two saturated colours from the same family', () => {
 });
 
 test('every duo is a real split rather than two shades of one colour', () => {
-  // Two lamps means the pair *is* the look — there is no third colour to carry
-  // the contrast, so the two have to be opposite each other or, failing that,
-  // on clearly different saturation tiers (white against a deep blue).
   for (const id of LOOKS) {
     const [a, b] = DUOS[id].map(mixed);
     const gap = hueGap(a.hue, b.hue);

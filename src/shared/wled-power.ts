@@ -1,6 +1,4 @@
-// WLED's automatic brightness limiter as WLED 16.0.1 runs it on every frame, realtime data included: integer steps as in
-// wled00/bus_manager.cpp (lines cited are that file's) and color_fade in wled00/colors.cpp. The server reads a board
-// into a SupplyModel (src/server/wled-power.ts); the Stage evaluates it on each frame's bytes.
+// Stage model of WLED 16 current-limiter arithmetic; firmware source locations are cited below.
 
 /** One digital LED output of a board. */
 export interface SupplyBus {
@@ -166,11 +164,7 @@ export function compileSupply(models: readonly SupplyModel[], rig: { fixtures: r
   };
 }
 
-/**
- * Each unit's share of its light the board lets out on this frame: WLED's arithmetic on the frame's bytes, as the
- * LED-weighted mean of newBri / 255 over its LEDs times the board's brightness. Units on no modelled board stay 1.
- * One pass over the entries; the returned array is the compiled one, rewritten each call.
- */
+/** LED-weighted modeled brightness gain per unit; units without a supply model retain gain 1. */
 export function supplyGains(supply: CompiledSupply, frame: readonly Light[]): Float32Array {
   const { models, unit, first, bus, leds, fill, from, to, units, sums, currents, bri, weight, gains } = supply;
   const bytes = [0, 0, 0, 0];

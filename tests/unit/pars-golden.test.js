@@ -222,7 +222,7 @@ function previewHash() {
  * hash of every bit was pinning the JavaScript engine rather than the show.
  */
 
-test('a rig of pars renders exactly the frames it always has', () => {
+test('sampled renderer buffers match the committed golden hashes', () => {
   // The colour strobe burst is among them: the operator has acknowledged it.
   const restore = acknowledgeFlashes();
   try {
@@ -232,6 +232,6 @@ test('a rig of pars renders exactly the frames it always has', () => {
   }
 });
 
-test('the rehearsal preview of a rig of pars is unchanged', () => {
+test('sampled preview output matches its committed golden hash', () => {
   assert.strictEqual(previewHash(), GOLDEN.preview);
 });

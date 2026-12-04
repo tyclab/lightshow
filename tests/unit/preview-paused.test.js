@@ -1,7 +1,5 @@
-// The preview pauses by itself only, after outputs.idleStopMin without input (idle-pause.js). The operator, 2026-12-02,
-// on Pause preview beside the header's Play and Stop ("doubled controlls?"): "yes remove button manual". Paused, each
-// drawing carries its notice over itself; the notice is one button, so a click or a tap on the drawing resumes, or
-// Enter on the notice, and resuming sends nothing but the feeds' subscriptions.
+// Idle pause releases preview subscriptions; its notice resumes them.
+// Operator: "doubled controlls?"; "yes remove button manual".
 
 import test from 'node:test';
 import assert from 'node:assert/strict';

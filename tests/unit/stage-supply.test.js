@@ -1,6 +1,4 @@
-// The previews' side of WLED's current limiter: the 2D plot scales each unit by what its board lets out on the frame
-// (utils.js plotColours with stage-supply.js), a rig without a model draws exactly as without one, and the read-only
-// route serves the models, reading the boards again only when asked.
+// Synthetic supply models applied to preview colours and served by the Stage API.
 
 import test from 'node:test';
 import assert from 'node:assert/strict';

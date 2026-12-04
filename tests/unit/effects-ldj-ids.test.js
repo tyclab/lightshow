@@ -149,7 +149,7 @@ test("non-effect ordinals never become presets", () => {
 
 const ldjRows = () => CATALOGUE.filter((p) => p.app === 'ldj');
 
-test("entertainment catalogue has 162 distinct preset rows", () => {
+test("entertainment rows retain unique IDs and redirected IDs resolve to Spatial aliases", () => {
   const rows = ldjRows();
   assert.strictEqual(rows.length, LDJ_PRESETS.filter((p) => !V2_ALIASES[p.id]).length);
   assert.strictEqual(new Set(rows.map((p) => p.id)).size, rows.length);

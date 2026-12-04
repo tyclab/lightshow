@@ -127,32 +127,26 @@ polygon and 8,192 total source references. A request carries at most
 
 ## Lumen and beam figures
 
-Stage draws a light by its lumen at full white. A fixture's own figure comes first: the **Lumen** of its light shape (`emission.lumen`, set in
-the fixture inspector) is what the whole fixture gives at full white, for any output.
-Without one, a Hue lamp takes the row of the product its bridge names, and a lamp no row names
-counts as the E27 bulb (`HUE_LUMEN` in `src/shared/emission.ts`). The rows are the maker's figures at 4000 K (its product pages, and the EU
-product registry EPREL where a lamp is entered there):
+Stage uses `emission.lumen` as the fixture's full-white lumen estimate, overriding its
+name-based defaults (`HUE_LUMEN` in `src/shared/emission.ts`). A product-name match identifies
+a preview default, not a hardware model.
 
-| Product name holds | Lumen | Per metre of run | From |
-|---|---|---|---|
-| gradient tube | 1800 | 1300 | the large tube, 1,800 lm over 1.377 m; the compact one gives 1,540 lm over 0.877 m |
-| play gradient lightstrip | 1100 | 430 | 1,100 lm whatever the size; per metre the 65 inch strip's 2.54 m (55 inch 2.165 m, 75 inch 3.04 m) |
-| gradient lightstrip | 1800 | 900 | the 2 m strip |
-| lightstrip | 1600 | 800 | Lightstrip Plus, the 2 m base; its later model gives 1,700 lm |
-| Centris ceiling | 2500 | | the panel of the three-spot bar: the fixture's 3,550 lm less three 350 lm spots |
-| spot, GU10 | 350 | | the 5.7 W colour GU10 (EPREL 1508900); the 4.2 W lamp of 2024 gives 400 lm (EPREL 1805047) |
-| candle | 470 | | the E14 candle (EPREL 1522893) |
-| Play | 500 | | the Play light bar |
-| Go table | 530 | | the Go portable table lamp |
-| Go | 300 | | the first Go; its second model gives 530 lm |
-| any other | 806 | | the E27 bulb, all round (EPREL 1522885) |
+| Product name holds | Default lumen | Default per metre |
+|---|---|---|
+| gradient tube | 1800 | 1300 |
+| play gradient lightstrip | 1100 | 430 |
+| gradient lightstrip | 1800 | 900 |
+| lightstrip | 1600 | 800 |
+| Centris ceiling | 2500 | |
+| spot, GU10 | 350 | |
+| candle | 470 | |
+| Play | 500 | |
+| Go table | 530 | |
+| Go | 300 | |
+| any other | 806 | |
 
-The registry gives a beam angle for directional lamps only. Hue's GU10 has 43° (the 5.7 W
-colour lamp, 570 cd on its axis; EPREL 1508900 and 387862), which is the spread a spot is
-drawn with; the white ambiance GU10 has 42° (EPREL 391948) and the 4.2 W colour lamp 40°. The
-120° of a pendant, a ceiling fitting or a Centris ceiling panel, the 90° of a wall fitting and
-the 55° of spots combined on one channel are assumptions, as is the 484 lm a metre
-of a strip that is not Hue.
+The preview's default cones are 43° for spots, 120° for ceiling fittings, 90° for wall
+fittings and 55° for spots sharing a channel. Non-Hue strips default to about 484 lm/m.
 
 A pixel's 4.1 lm (`PIXEL_LUMEN`) is a
 WS2812B's at full white, from the luminous intensity Worldsemi's datasheets give each colour: the

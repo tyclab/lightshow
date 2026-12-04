@@ -66,7 +66,7 @@ test('program admission uses its maximum curve rate independently of palette str
 });
 
 for (const profile of [HUE_COLOR, HUE_GRADIENT]) {
-  test(`${profile.modeName}: mixed RGB+white curves respect the physical one-flash limit`, () => {
+  test(`${profile.modeName}: sampled RGB+white traces respect the configured one-rise limit`, () => {
     for (const fn of ['ramp-up', 'ramp-down', 'ramp-up-down', 'random', 'break']) {
       for (const flashLimit of [false, true]) {
         assertRate(trace(profile, { voices: [voiceOf(program(fn))], flashLimit }));
@@ -109,7 +109,7 @@ test('ordinary blackout immediately clears Hue output through transitions', () =
   assertRate(frames);
 });
 
-test('measured admission records actual quantized crossings after long transitions and clipped mixes', () => {
+test('admission counts crossings of computed quantized levels after transitions and mixing', () => {
   const profile = HUE_COLOR, measure = hueLightMeasure(profile, profile.channelMap);
   const guard = new HardwareGuard(), limits = { maxFlashHz: 1, minTransitionMs: 700 };
   const mixed = { r: 255, g: 255, b: 255, w: 255, a: 255, uv: 255 };

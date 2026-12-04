@@ -14,8 +14,7 @@ const WHITE = { r: 255, g: 255, b: 255, w: 0, a: 0, uv: 0 };
 const yieldFrame = () => new Promise<void>((resolve) => setImmediate(resolve));
 // A cell is lit from a tenth of full level: below it lie the fading edges of soft shapes, which would count a fixture a shape only brushes.
 const LIT_LEVEL = 0.1;
-// A usable look keeps a tenth of the fixtures lit on average: half of what the looks that light by count keep lit on any rig
-// (one zone in four, a scatter's picks: about a fifth), so only a look whose shapes miss the fixtures falls below it.
+// Eligibility requires a mean lit-fixture share of 0.1 over the sampled frames.
 const MIN_LIT_SHARE = 0.1;
 export interface CoverageResult { eligible: Set<string>; darkBeats: Map<string, number>; litShare: Map<string, number> }
 

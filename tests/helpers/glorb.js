@@ -1,5 +1,4 @@
-// The GLORB ball for tests: a WLED 20 × 6 matrix whose ledmap keeps 80 LEDs on rings of 5, 15, 20, 20, 15 and 5,
-// and a Stage room that places those LEDs on a sphere as the house model's exporter does.
+// GLORB ledmap fixture with estimated spherical positions from spherePoint.
 import fs from 'node:fs';
 import { readInfo, readLedmap, readSegments, wledProfile } from '../../src/server/wled.ts';
 
@@ -17,7 +16,7 @@ export function glorbProfile({ ledmap = true } = {}) {
   return wledProfile(glorbInfo(), '10.0.0.60', glorbSegment(), { mode: 'pixels' }, ledmap ? glorbLedmap() : null);
 }
 
-/** The exporter's sphere: column x at longitude 2π(x + 0.5)/20 from +x toward +z, row y at latitude π(0.5 − (y + 0.5)/6). */
+/** Spherical test coordinates: cell centres in longitude and latitude. */
 export function spherePoint({ x, y }, centre, radius = RADIUS, columns = 20, rows = 6) {
   const lon = (2 * Math.PI * (x + 0.5)) / columns, lat = Math.PI * (0.5 - (y + 0.5) / rows);
   return { x: centre.x + radius * Math.cos(lat) * Math.cos(lon), y: centre.y + radius * Math.sin(lat), z: centre.z + radius * Math.cos(lat) * Math.sin(lon) };

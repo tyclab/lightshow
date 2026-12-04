@@ -1,6 +1,4 @@
-// One truth per Hue bridge: whether the lightshow can use it and why not, armed or not (src/server/hue-state.ts,
-// held per bridge by src/server/hue.ts). Each state is reached here as the server reaches it: the area watch reads
-// a fake bridge's CLIP side, and a real streamer on a real wire reports to the main thread's session.
+// Production Hue state, streamer and wire modules with fake HTTPS responses and DTLS sockets.
 
 import test from 'node:test';
 import assert from 'node:assert/strict';

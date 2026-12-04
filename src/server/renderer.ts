@@ -126,9 +126,9 @@ export interface RenderInput {
    * sets none; the preview parity tests hand the renderer the demo source's here to compare like with like.
    */
   modulation?: FrameBase['modulation'];
-  /** The room picture's colour grade; absent paints the picture as sent. */
+  /** Optional colour grade after picture lift and before output scaling. */
   pictureGrade?: PictureGrade | null;
-  /** Decode the room picture's and the pixel streams' sRGB bytes to linear light; absent copies them. */
+  /** Optional sRGB conversion for picture and pixel input; picture lift still applies. */
   pictureDecode?: boolean;
   /** The peak, of full, at and below which a picture unit stays dark; absent lights every byte. */
   pictureBlackPoint?: number;
@@ -1056,7 +1056,7 @@ function createRenderer({ profileOf, profilesRevision = () => 0, now = performan
       .filter((p) => now < p.expiresAt && p.data instanceof Uint8Array && p.data.length === p.width * p.height * 3)
       .map((p) => [p.fixtureId, p]));
     const pixelOwners: (string | null)[] = new Array(rigNow.units.length).fill(null);
-    // Picture and pixel streams both come from a screen: their bytes are lifted off the screen's black point and, when asked, decoded to light.
+    // Room and panel inputs, including Squid GIFs, share the picture lift and optional sRGB conversion.
     const { levels, gains } = liftFor(input);
     const watch = !!voiceTop || baseKinds;
     const scope = backgroundScope(input.background, rigNow.cellMaps, (i) => fixtures[i].id);

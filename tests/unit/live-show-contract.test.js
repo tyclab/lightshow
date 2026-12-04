@@ -1,6 +1,5 @@
-// What a party here runs, end to end through the production routes, control runtime and live director: the live
-// input's readings and events drive "auto", Home Assistant starts it and recalls a cue. Only the
-// audio capture and the writable stores stand in, so none of it depends on track analysis or a track source.
+// Production routes, control runtime and live director with synthetic readings, fake MIDI/bridge responses,
+// temporary stores and test HTTP clients.
 
 import test from 'node:test';
 import assert from 'node:assert/strict';

@@ -30,8 +30,8 @@ This outranks the README, `docs/` and what the code happens to hold.
 - The party is in one room: the page shows where the rig stands, not the building around it.
 - Sizes follow the font and the window, never fixed pixels, in whatever a change writes or moves;
   nothing moves when a value changes.
-- The page is Show (what plays, its colours, the stage), Auto (guiding the Auto show) and Setup.
-  Perform is being removed: add nothing to it. MIDI and sACN stay.
+- The tabs are Show and Perform; the target is Show, Auto and Setup.
+  Add nothing to Perform. MIDI and sACN stay.
 - README holds setup, protocols and safety for a person, not the page control by control: where
   it still does, a change deletes the description of what it touches instead of rewriting it.
 
@@ -63,7 +63,7 @@ commands and diagrams true.
 
 ## Read before the task
 
-- TypeScript, Python, the live input, Hue or output behavior:
+- TypeScript, Python, live input, colour values, Hue or outputs:
   [implementation contracts](docs/agents/implementation.md).
 - Tests, browser motion, Nix or dependency work:
   [validation and traps](docs/agents/validation.md).

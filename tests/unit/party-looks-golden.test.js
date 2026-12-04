@@ -1,7 +1,4 @@
-// tests/unit/party-looks-golden.test.js
-// The eighteen party looks through the effect library, as the engine resolves
-// a look's pattern id: each is a legacy row, so the library hands back no
-// effect and its pattern function draws it, byte for byte as captured.
+// Selected legacy patterns compared with host-generated baseline frames on flat, placed and mixed synthetic rigs.
 import test from 'node:test';
 import assert from 'node:assert';
 import fs from 'node:fs';

@@ -312,7 +312,7 @@ test('the pixels of a fixture bound one by one share one pool, a band along thei
   close(band.level, levelOf(rowLux), 'eight pixels of 4.1 lm');
 });
 
-test('a pixel gives 4.1 lm, what the WS2812B datasheet\'s typical intensities give a Lambertian emitter', () => {
+test('Stage uses the 4.1 lm pixel estimate in its Lambertian pool model', () => {
   // The V5 sheet at 12 mA, typical: red 310, green 780, blue 215 mcd. A Lambertian emitter gives π times its axial intensity.
   assert.equal(Math.round(Math.PI * (310 + 780 + 215) / 100) / 10, 4.1);
   assert.equal(PIXEL_LUMEN, 4.1);
@@ -373,7 +373,7 @@ test('a shell drawn for a light filters what the light gives the room: its pools
   [(1 + 1) / 2, (tint[1] + 1) / 2, (0 + 1) / 2].forEach((value, c) => assert.ok(Math.abs(out[c] - value) < 1e-6, `${[...out]}`));
 });
 
-test('a fixture of one light sent as LED data is a single LED, a pixel\'s lumen, unless its shape is chosen', () => {
+test('a one-cell LED transport fixture uses the pixel estimate unless its light shape is set', () => {
   const level = (extra, binding = {}) => inRoom([plain(1, extra)], [at(1, { x: 0, y: 2.6, z: 0 }, binding)]).pools[0].pool.level;
   const bulb = levelOf(luxOf(BULB_LUMEN, 2.6)), led = levelOf(luxOf(PIXEL_LUMEN, 2.6));
   close(level({}), bulb, 'a lamp of unknown lumen: a bulb');

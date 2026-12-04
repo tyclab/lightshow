@@ -1,8 +1,5 @@
-// The preview pauses by itself only. The operator, 2026-12-02, on Pause preview in the stage's toolbar beside the header's
-// Play and Stop ("doubled controlls?"): "yes remove button manual". No stage has a button to pause or resume. A disarmed
-// page nobody touches for outputs.idleStopMin lets its own feeds go; the notice lies over the stage and is the control: a
-// click on the stage, or Enter on the notice, brings the feeds back and starts nothing. The page's clock is faked, the
-// server's is not.
+// Idle pause releases preview subscriptions; its notice resumes them.
+// Operator: "doubled controlls?"; "yes remove button manual".
 
 import { test, expect } from '@playwright/test';
 import { control, open, reset, set } from './helpers.js';

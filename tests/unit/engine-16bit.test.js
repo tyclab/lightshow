@@ -1,6 +1,4 @@
-// A 16-bit dimmer gets its fine byte. It used to be written 0, which left a
-// fixture that can do 65,536 levels stepping through 256 of them — and the
-// steps are what a slow fade to black looks like on an LED.
+// Coarse/fine dimmer bytes, monotonic levels and the 8-bit fallback.
 
 import test from 'node:test';
 import assert from 'node:assert';

@@ -1,6 +1,4 @@
-// The stage's own shaders, read as text. Direct3D's compiler (every Chrome and Edge on Windows) fails with an
-// internal error on a loop that is left early, and the browser then takes the stage's whole context away at the
-// first draw: seen on an NVIDIA card with the pool shader's `return false; continue;`. No loop may leave early.
+// Text checks of Stage shader source.
 
 import test from 'node:test';
 import assert from 'node:assert/strict';

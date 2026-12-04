@@ -1,7 +1,4 @@
-// A screen picture's bytes are sRGB, and a lamp's light follows the byte it is sent. So each picture unit and each
-// streamed panel pixel is decoded once to linear light, after the black point took the screen's near-black away
-// and before the grade and the masters. On is the default; off, the bytes drive the lamps as sent, for an output
-// that decodes by itself. The Stage's screens keep the picture as sent, and nothing on the Hue path decodes again.
+// Picture decoding, black-point gain and masters are checked in renderer buffers and constructed Hue packets.
 
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -89,7 +86,7 @@ test('decode off: a unit is its bytes, lifted off the same black point, times th
   assert.deepEqual(paint([30, 30, 30], stored).par, [0, 0, 0], 'the threshold byte is off');
 });
 
-test('a Hue lamp gets the decoded colour once: its stream carries the same light as the par', () => {
+test('the Hue packet widens the decoded RGB buffer levels to 16 bits', () => {
   for (const bytes of [[200, 120, 60], [128, 128, 128], [255, 0, 0]]) {
     const out = paint(bytes, { pictureDecode: true });
     assert.deepEqual([out.hue.r, out.hue.g, out.hue.b], out.par, `${bytes}`);
@@ -111,5 +108,5 @@ test('the picture the Stage shows, and the frame the renderer reads, keep the se
   assert.deepEqual([...input.image().data], [200, 120, 60, 75, 75, 75]);
   assert.deepEqual([...input.current().data], [200, 120, 60, 75, 75, 75]);
   const read = channelReader(1, 1, par, (u) => store.getBuffer(u));
-  assert.deepEqual([read(0), read(1), read(2)], [147, 48, 12], 'while the lamp takes the decoded light');
+  assert.deepEqual([read(0), read(1), read(2)], [147, 48, 12], 'the renderer buffer contains the decoded RGB');
 });
