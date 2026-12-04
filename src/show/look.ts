@@ -1,24 +1,22 @@
 // The live director's helpers (live-director.ts): which looks an automatic show may pick, which to pick for what
-// is playing, and the burst a drop or an accent gets.
+// is playing, and the burst a drop gets.
 
 import { V2_PRESETS } from '../shared/effects/v2/presets.ts';
 import { requiresAcknowledgement } from '../shared/effects/registry.ts';
 
 /** What is playing, each level 0 to 1: the director reads it off the live bands (live-director.ts onReading). */
 export interface Character {
-  kick?: number;
-  bassline?: number;
-  vocal?: number;
-  hats?: number;
-  texture?: number;
-  energy?: number;
-  pulse?: number;
+  kick: number;
+  bassline: number;
+  vocal: number;
+  hats: number;
+  texture: number;
+  energy: number;
+  pulse: number;
 }
 
-/** The energy effect a burst plays (presets.ts ENERGY_EFFECTS): never one in white, which plays only when picked. */
-export type BurstKind = 'color-strobe' | 'kill' | 'glow';
-
-const unit = (v: number | undefined, fallback = 0): number => (Number.isFinite(v) ? Math.max(0, Math.min(1, v as number)) : fallback);
+/** The energy effect a drop's burst plays (presets.ts ENERGY_EFFECTS): never one in white, which plays only when picked. */
+export type BurstKind = 'color-strobe' | 'glow';
 
 const RHYTHMIC = new Set(['chase', 'runner', 'pairs', 'ping-pong',
   'split', 'sections', 'stack-up', 'random-flash', 'hit', 'color-cycle', 'comet', 'burst', 'drums']);
@@ -56,21 +54,20 @@ function goldenStep(index: number, length: number): number {
   return Math.round(index * length * 0.618033988749895) % length;
 }
 
-function pickPattern({ character: c, available, seed = 0, drive = 0.5, dance = 0.5, pixels = false, usable }: {
+function pickPattern({ character: c, available, seed, drive, dance, pixels, usable }: {
   character: Character;
   available: ReadonlySet<string>;
-  seed?: number;
-  drive?: number;
-  dance?: number;
-  pixels?: boolean;
+  seed: number;
+  drive: number;
+  dance: number;
+  pixels: boolean;
   usable?: ReadonlySet<string>;
 }): string {
   available = new Set([...available].filter((id) => automaticPattern(id, usable)));
-  const low = unit(c.kick) * 0.6 + unit(c.bassline) * 0.4;
-  const voice = unit(c.vocal);
-  const air = unit(c.texture) * 0.6 + unit(c.hats) * 0.4;
-  const energy = unit(c.energy, 0.4);
-  const pulse = unit(c.pulse, 0.4);
+  const low = c.kick * 0.6 + c.bassline * 0.4;
+  const voice = c.vocal;
+  const air = c.texture * 0.6 + c.hats * 0.4;
+  const { energy, pulse } = c;
 
   const pickFrom = (pool: string[], pixelPool: string[]): string => {
     let filtered = [...pool, ...(pixels ? pixelPool : [])].filter((p) => available.has(p));
@@ -91,7 +88,7 @@ function pickPattern({ character: c, available, seed = 0, drive = 0.5, dance = 0
   };
 
   // Quiet: nothing is carrying the passage, so nothing should be chasing.
-  if (energy < 0.25 || drive < 0.22) {
+  if (energy < 0.25) {
     return pickFrom(['ribbon', 'fade', 'solid', 'wave', 'twinkle'], ['gradient', 'plasma']);
   }
 
@@ -117,15 +114,13 @@ function pickPattern({ character: c, available, seed = 0, drive = 0.5, dance = 0
   return pickFrom(['chase', 'runner', 'ping-pong', 'pairs', 'ensemble', 'ribbon', 'wave', 'color-cycle'], ['comet', 'gradient', 'stems']);
 }
 
-// An accent's pick is the dark unless the passage is quiet; the director plays the glow in its place (live-director.ts).
-function burstFor({ moment, character, drive }: { moment: 'accent' | 'drop'; character: Character; drive: number }): BurstKind {
-  const energy = unit(character.energy);
-  if (moment === 'drop') return drive < 0.45 || energy < 0.3 ? 'glow' : 'color-strobe';
-  return drive < 0.32 || energy < 0.3 ? 'glow' : 'kill';
+// A drop bursts in the look's colours: a strobe where the music drives, the glow where it does not.
+function dropBurst({ character, drive }: { character: Character; drive: number }): BurstKind {
+  return drive < 0.45 || character.energy < 0.3 ? 'glow' : 'color-strobe';
 }
 
 export {
   goldenStep,
   pickPattern,
-  burstFor,
+  dropBurst,
 };

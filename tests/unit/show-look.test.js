@@ -1,5 +1,5 @@
-// The live director's look vocabulary (look.ts) on its own: which of the bursts a
-// moment deserves, and which pattern a passage gets from what is heard.
+// The live director's look vocabulary (look.ts) on its own: which burst a drop
+// gets, and which pattern a passage gets from what is heard.
 
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -9,30 +9,23 @@ import { PATTERNS } from '../../src/server/presets.ts';
 
 const AVAILABLE = new Set(PATTERNS.map((p) => p.id));
 
+// What is heard, with nothing in the levels a case does not name.
+const heard = (levels) => ({ kick: 0, bassline: 0, vocal: 0, hats: 0, texture: 0, energy: 0, pulse: 0, ...levels });
+
 // ── Which burst ─────────────────────────────────────────────────────────────
 
-const burst = (over) => look.burstFor({ character: { energy: 0.8 }, drive: 0.9, ...over });
-
 test('a drop bursts in the look\'s colour: a strobe when the music drives, a glow when it does not, never white', () => {
-  assert.equal(burst({ moment: 'drop' }), 'color-strobe');
-  assert.equal(burst({ moment: 'drop', drive: 0.6 }), 'color-strobe');
-  assert.equal(burst({ moment: 'drop', drive: 0.3 }), 'glow');
-  for (const drive of [0.4, 0.6, 0.8, 1]) {
-    for (const moment of ['drop', 'accent']) {
-      const chosen = burst({ moment, drive });
-      assert.ok(!['blinder', 'white-strobe'].includes(chosen), `a ${moment} reached ${chosen}`);
-    }
-  }
-});
-
-test('quiet music gets the soft accent rather than no accent at all', () => {
-  assert.equal(burst({ moment: 'accent', drive: 0.2, character: { energy: 0.2 } }), 'glow');
+  const burst = (drive, energy = 0.8) => look.dropBurst({ character: heard({ energy }), drive });
+  assert.equal(burst(0.9), 'color-strobe');
+  assert.equal(burst(0.6), 'color-strobe');
+  assert.equal(burst(0.3), 'glow');
+  assert.equal(burst(0.9, 0.2), 'glow', 'a quiet passage glows however hard the rig works');
 });
 
 // ── Which pattern ───────────────────────────────────────────────────────────
 
 const pick = (character, over = {}) => look.pickPattern({
-  character, available: AVAILABLE, seed: 0, drive: 0.8, dance: 0.5, ...over,
+  character: heard(character), available: AVAILABLE, seed: 0, drive: 0.8, dance: 0.5, pixels: false, ...over,
 });
 
 test('a quiet passage carried by a voice holds the centre instead of chasing', () => {
@@ -65,9 +58,26 @@ test('the same measurements always give the same pattern', () => {
 test('a pattern is always one the rig actually has', () => {
   const tiny = new Set(['solid', 'chase']);
   for (const energy of [0.1, 0.5, 0.9]) {
-    const chosen = look.pickPattern({
-      character: { energy, kick: energy, pulse: energy }, available: tiny, seed: 3, drive: energy,
-    });
+    const chosen = pick({ energy, kick: energy, pulse: energy }, { available: tiny, seed: 3, drive: energy });
     assert.ok(tiny.has(chosen), `picked ${chosen} on a two-pattern rig`);
   }
+});
+
+test('a passage is quiet under a quarter of its loud level, and from there nothing chases', () => {
+  const groove = { kick: 0.9, bassline: 0.9, pulse: 0.75 };
+  const quiet = ['ribbon', 'fade', 'solid', 'wave', 'twinkle'];
+  for (let seed = 0; seed < 12; seed++) {
+    assert.ok(quiet.includes(pick({ ...groove, energy: 0.24 }, { seed })), 'under a quarter: a quiet look');
+    assert.ok(!quiet.includes(pick({ ...groove, energy: 0.25 }, { seed, dance: 0.75 })), 'from a quarter: the groove\'s');
+  }
+});
+
+test('with a pulse found the flowing look stays out, and without one the rhythmic ones', () => {
+  const passage = { kick: 0.3, bassline: 0.3, energy: 0.5 };
+  const rhythmic = ['chase', 'runner', 'ping-pong', 'pairs', 'color-cycle'];
+  const picks = (dance) => new Set(Array.from({ length: 16 }, (_, seed) => pick(passage, { seed, dance })));
+  assert.ok(!picks(0.55).has('wave'), 'from 0.55 the wave is out');
+  assert.ok(picks(0.54).has('wave'), 'under it the wave plays');
+  assert.ok(rhythmic.every((id) => !picks(0.3).has(id)), 'at 0.3 and under nothing rhythmic');
+  assert.ok(rhythmic.some((id) => picks(0.31).has(id)), 'over it the rhythmic looks are back');
 });

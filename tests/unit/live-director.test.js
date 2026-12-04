@@ -12,13 +12,15 @@ import { setupIntegrations } from '../../src/server/integrations.ts';
 import { state } from '../../src/server/state.ts';
 import { applyPatch } from '../../src/server/patch.ts';
 import { settings } from '../../src/server/settings.ts';
+import { safety } from '../../src/server/safety.ts';
+import { setArmedFlag } from '../../src/server/armed.ts';
 
 // The integrations a test builds, their timers stopped after it.
 const built = [];
 const remember = (integrations) => { built.push(integrations); return integrations; };
 test.afterEach(() => { for (const integrations of built.splice(0)) integrations.stopTimers(); });
 
-function director({ refuse = () => null, patterns = PATTERNS, changes = null } = {}) {
+function director({ refuse = () => null, patterns = PATTERNS, changes = null, usable, flashes } = {}) {
   const patches = [];
   const timers = [];
   let now = 0;
@@ -31,6 +33,8 @@ function director({ refuse = () => null, patterns = PATTERNS, changes = null } =
     patterns,
     // The switches as the test holds them: it may flip one while the director plays.
     ...(changes ? { changes: () => changes } : {}),
+    usablePatterns: () => usable,
+    ...(flashes ? { flashes } : {}),
     now: () => now,
     setTimer: (fn, ms) => { const t = { fn, at: now + ms }; timers.push(t); return t; },
     clearTimer: (t) => { const i = timers.indexOf(t); if (i >= 0) timers.splice(i, 1); },
@@ -39,11 +43,11 @@ function director({ refuse = () => null, patterns = PATTERNS, changes = null } =
     now += ms;
     for (const t of timers.filter((x) => x.at <= now)) { timers.splice(timers.indexOf(t), 1); t.fn(); }
   };
-  /** A second of loud, locked, kick-heavy music at 128 BPM. */
-  const hear = ({ energy = 0.3, seconds = 1, locked = true } = {}) => {
+  /** A second of locked, kick-heavy music at 128 BPM, as the live input sends it: no `air` at its 22.05 kHz, the top band `presence`. */
+  const hear = ({ energy = 0.3, seconds = 1, locked = true, bpm = 128, generation = 1 } = {}) => {
     for (let i = 0; i < seconds * 86; i++) {
       now += 1000 / 86;
-      d.onReading({ bpm: 128, locked, energy, bands: { sub: energy, bass: energy, mid: 0.05, high: 0.05, air: 0.02 } });
+      d.onReading({ bpm, locked, energy, generation, bands: { sub: energy, bass: energy, mid: 0.05, high: 0.05, presence: 0.02, air: null } });
     }
   };
   const event = (type, data) => d.onEvent({ t: 0, type, confidence: 0.5, intensity: 0.8, duration: 0, data });
@@ -96,19 +100,91 @@ test('a build doubles the pace, a drop lands a burst on a new look, and it clear
   t.run(2);
   assert.deepStrictEqual(t.last(), { energyOverride: null });
 
-  // A spike right after the drop is inside the cooldown; one later is not.
+  // A spike within four seconds of the drop asks for nothing; from then on it is an accent.
   const before = t.patches.length;
   t.event('ENERGY_SPIKE');
-  assert.strictEqual(t.patches.length, before);
-  t.run(4000);
+  t.run(2123);
   t.event('ENERGY_SPIKE');
-  assert.ok(ENERGY_EFFECT_IDS.includes(t.last().energyOverride));
-  assert.notStrictEqual(t.last().energyOverride, 'kill', 'an accent never blacks the rig');
-  t.run(150);
+  assert.strictEqual(t.patches.length, before, '3999 ms after the drop: still inside the cooldown');
+  t.run(1);
+  t.event('ENERGY_SPIKE');
+  assert.deepStrictEqual(t.last(), { energyOverride: 'glow' }, 'an accent is the glow: it never blacks the rig');
+  t.run(149);
+  assert.deepStrictEqual(t.last(), { energyOverride: 'glow' });
+  t.run(1);
   assert.deepStrictEqual(t.last(), { energyOverride: null });
 });
 
-test('refused live strobe bursts preserve the drop look', (t) => {
+test('a drop\'s burst lasts a bar, at most two and a half seconds; a bar without a tempo is two seconds', () => {
+  for (const [bpm, ms] of [[128, 1875], [190, 1263], [60, 2500], [0, 2000]]) {
+    const t = director();
+    t.hear({ seconds: 3, bpm });
+    t.d.start();
+    t.event('DROP');
+    t.run(ms - 2);
+    assert.notDeepStrictEqual(t.last(), { energyOverride: null }, `${bpm} BPM: held`);
+    t.run(3);
+    assert.deepStrictEqual(t.last(), { energyOverride: null }, `${bpm} BPM: over after ${ms} ms`);
+  }
+});
+
+test('without the photosensitivity acknowledgement a loud drop glows; with it the drop strobes in the look\'s colours', () => {
+  for (const [allowed, kind] of [[false, 'glow'], [true, 'color-strobe']]) {
+    const t = director({ flashes: () => allowed });
+    t.hear({ seconds: 3 });
+    t.d.start();
+    t.event('DROP');
+    assert.deepStrictEqual(t.last(), { energyOverride: kind });
+  }
+});
+
+test('rises take turns through the drop\'s looks, whatever changed looks in between', () => {
+  const usable = new Set(['v2.speakerShockwave', 'v2.fireworks', 'v2.orbCollision', 'v2.wash', 'v2.chase']);
+  const t = director({ patterns: [...PATTERNS, ...SPATIAL_AUTO_PATTERNS], usable });
+  t.hear({ seconds: 3 });
+  t.d.start();
+  const played = [];
+  for (let i = 0; i < 6; i++) {
+    t.event(i % 2 ? 'TRANSITION' : 'DROP', { to: 'high' });
+    played.push(t.patches.findLast((p) => p.pattern).pattern);
+    t.run(5000);
+    // A fall and a rotation between two rises: three looks, as many as the drop has.
+    t.event('TRANSITION', { to: 'low' });
+    for (let bar = 0; bar < 16; bar++) t.event('BAR');
+  }
+  assert.deepStrictEqual(played, ['v2.speakerShockwave', 'v2.fireworks', 'v2.orbCollision', 'v2.speakerShockwave', 'v2.fireworks', 'v2.orbCollision']);
+});
+
+test('a dance tempo, 110 to 150 BPM, makes the rig work harder: a spike in a soft passage is an accent only there', () => {
+  const accent = (bpm) => {
+    const t = director();
+    t.hear({ energy: 1, seconds: 1, bpm });
+    t.hear({ energy: 0.2, seconds: 6, bpm });
+    t.d.start();
+    const before = t.patches.length;
+    t.event('ENERGY_SPIKE');
+    return t.patches.slice(before);
+  };
+  for (const bpm of [110, 128, 150]) assert.deepStrictEqual(accent(bpm), [{ energyOverride: 'glow' }], `${bpm} BPM`);
+  for (const bpm of [0, 87, 109, 151, 174]) assert.deepStrictEqual(accent(bpm), [], `${bpm} BPM`);
+});
+
+test('a tempo once heard is kept when the live input loses it; with none ever heard a bar is two seconds', () => {
+  const kept = director();
+  kept.hear({ seconds: 3 });
+  kept.hear({ seconds: 1, bpm: 0 });
+  kept.d.start();
+  kept.event('TRANSITION', { to: 'low' });
+  assert.ok(Math.abs(kept.last().fadeMs - 3750) < 1, 'a fall still fades two bars at 128 BPM');
+
+  const none = director();
+  none.hear({ seconds: 3, bpm: 0 });
+  none.d.start();
+  none.event('TRANSITION', { to: 'low' });
+  assert.strictEqual(none.last().fadeMs, 4000);
+});
+
+test('a refused burst is logged, and the drop\'s look stays', (t) => {
   const warned = [];
   t.mock.method(console, 'warn', (...args) => warned.push(args.map(String).join(' ')));
   const refusal = Object.assign(new Error('photosensitivity acknowledgement required'), { status: 409 });
@@ -125,7 +201,7 @@ test('refused live strobe bursts preserve the drop look', (t) => {
   assert.strictEqual(s.d.active, true);
 });
 
-test('silence is dark until the music comes back, with something new', () => {
+test('silence is dark until the live input hears sound again, and comes back with something new', () => {
   const t = director();
   t.hear({ seconds: 3 });
   t.d.start();
@@ -133,17 +209,52 @@ test('silence is dark until the music comes back, with something new', () => {
   t.event('SILENCE');
   assert.deepStrictEqual(t.last(), { energyOverride: 'kill', beatDivision: 1 });
   assert.strictEqual(t.d.status().silent, true);
-  t.event('ENERGY_SPIKE');
-  t.event('BUILDUP');
-  t.event('DROP');
-  assert.deepStrictEqual(t.last(), { energyOverride: 'kill', beatDivision: 1 }, 'nothing lights the dark');
-  t.hear({ energy: 0.002, seconds: 2 });
-  assert.strictEqual(t.d.status().silent, true, 'still quiet');
-  t.hear({ energy: 0.3, seconds: 0.1 });
+  const dark = t.patches.length;
+  for (const type of ['SILENCE', 'ENERGY_SPIKE', 'BUILDUP', 'DROP']) t.event(type);
+  t.event('TRANSITION', { to: 'high' });
+  t.event('TRANSITION', { to: 'low' });
+  for (let i = 0; i < 16; i++) t.event('BAR');
+  assert.strictEqual(t.patches.length, dark, 'nothing lights the dark, and no look is set under it');
+  // The live input says when sound is back, also for a track far quieter than the last: no level read here ends the dark.
+  t.hear({ energy: 0.3, seconds: 2 });
+  assert.strictEqual(t.d.status().silent, true, 'a reading ends no silence');
+  t.event('SOUND');
   assert.strictEqual(t.d.status().silent, false);
   const [clear, look] = t.patches.slice(-2);
   assert.deepStrictEqual(clear, { energyOverride: null });
   assert.notStrictEqual(look.colorA, before.colorA);
+  assert.strictEqual(look.fadeMs, undefined, 'a cut');
+  const back = t.patches.length;
+  t.event('SOUND');
+  assert.strictEqual(t.patches.length, back, 'sound with no silence before it changes nothing');
+});
+
+test('a restarted live input ends the silence the last one called', () => {
+  const t = director();
+  t.hear({ seconds: 3 });
+  t.d.start();
+  t.event('SILENCE');
+  t.hear({ energy: 0, seconds: 1 });
+  assert.strictEqual(t.d.status().silent, true);
+  // The new process never heard that silence begin, so it will send no SOUND for it.
+  t.hear({ energy: 0, seconds: 0.1, generation: 2 });
+  assert.strictEqual(t.d.status().silent, false);
+  assert.ok(patternIds.has(t.last().pattern), 'and the rig has a look again');
+});
+
+test('sound after a silence ends a hold that ran out in the dark', () => {
+  const t = director();
+  t.hear({ seconds: 3 });
+  t.d.start();
+  t.d.hold();
+  t.event('SILENCE');
+  const dark = t.patches.length;
+  t.run(31_000);
+  t.event('BAR');
+  assert.strictEqual(t.patches.length, dark, 'no look in the dark');
+  t.event('SOUND');
+  assert.ok(patternIds.has(t.last().pattern), 'the director picks again');
+  assert.strictEqual(t.d.status().holding, false);
 });
 
 test('live passages advance every sixteen bars and release on stop', () => {
@@ -181,7 +292,7 @@ test('a look picked by hand holds for half a minute: accents play on, another pi
 
   // A pause in the hold: dark, and the hand's look is still the one that comes back.
   t.event('SILENCE');
-  t.hear({ energy: 0.3, seconds: 0.1 });
+  t.event('SOUND');
   assert.deepStrictEqual(t.last(), { energyOverride: null }, 'the music comes back to the hand\'s look');
 
   t.d.hold();
@@ -295,7 +406,7 @@ test('with Accents off no drop or spike bursts and no build doubles the pace', (
   assert.strictEqual(setting(t.patches, COLOUR_KEYS).length, 6);
   t.event('SILENCE');
   assert.deepStrictEqual(t.last(), { energyOverride: 'kill' }, 'silence is still dark');
-  t.hear({ energy: 0.3, seconds: 0.1 });
+  t.event('SOUND');
   t.d.stop();
   assert.deepStrictEqual(t.last(), { energyOverride: null });
 });
@@ -388,6 +499,34 @@ test('Auto plays what the live input hears, and lets go with the show', () => {
   state.pattern = 'operator-choice';
   r.handlers.event(TRANSITION);
   assert.strictEqual(state.pattern, 'operator-choice', 'and lets go of it with the show');
+});
+
+test('on the server a loud drop strobes only once the photosensitivity acknowledgement is given, and glows until then', (t) => {
+  let now = 1000;
+  t.mock.method(performance, 'now', () => now);
+  const r = rig();
+  r.integrations.startAutoShow();
+  for (let i = 0; i < 3 * 86; i++) {
+    now += 1000 / 86;
+    r.handlers.reading({ t: now / 1000, captured: now / 1000, bpm: 128, locked: true, energy: 0.3,
+      bands: { sub: 0.3, bass: 0.3, mid: 0.05, high: 0.05, presence: 0.02, air: null } });
+  }
+  const drop = { t: 0, type: 'DROP', confidence: 0.45, intensity: 1, duration: 0 };
+  const values = settings._values;
+  // The acknowledgement is asked for once the outputs are armed (safety.ts).
+  setArmedFlag(true);
+  try {
+    assert.strictEqual(safety.acknowledged(), false);
+    r.handlers.event(drop);
+    assert.strictEqual(state.energyOverride, 'glow', 'no strobe is asked for, so none is refused');
+    settings._values = { ...values, safety: { ...values.safety, photosensitivityAcknowledged: true } };
+    r.handlers.event(drop);
+    assert.strictEqual(state.energyOverride, 'color-strobe');
+  } finally {
+    settings._values = values;
+    setArmedFlag(false);
+    r.integrations.stopAutoShow();
+  }
 });
 
 test('a look set by hand while it plays is held, and its own looks are not', () => {

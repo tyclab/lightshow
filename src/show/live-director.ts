@@ -1,4 +1,4 @@
-import { automaticPattern, fillBeats, pickPattern, burstFor, goldenStep } from './look.ts';
+import { automaticPattern, fillBeats, pickPattern, dropBurst, goldenStep } from './look.ts';
 import { messageOf } from '../errors.ts';
 import type { Character } from './look.ts';
 import type { LiveEvent, LiveReading } from '../live-input.ts';
@@ -14,10 +14,12 @@ import type { LiveEvent, LiveReading } from '../live-input.ts';
  *   a section change a new look, chosen by pickPattern from what is playing
  *                    now — cut when the music rises, faded when it falls;
  *   a build-up       the pattern doubles its pace until what it builds to;
- *   a drop           the biggest gesture the moment allows (burstFor), on the
- *                    rise — live there is no waiting to confirm it;
- *   a spike          a short accent, rarely;
- *   silence          the rig goes dark, and comes back with a new look.
+ *   a drop           a look of its own and the biggest gesture the moment allows
+ *                    (dropBurst), on the rise — live there is no waiting to
+ *                    confirm it;
+ *   a spike          a short glow, rarely;
+ *   silence          the rig goes dark, and comes back with a new look when the
+ *                    live input hears sound again.
  *
  * Every sixteen bars without a change of section the look moves on anyway, so
  * a long passage does not sit on one pattern.
@@ -56,6 +58,8 @@ export interface LiveDirectorOptions {
   /** Whether a rig with LED bars can take the pixel patterns. */
   pixels?: () => boolean;
   usablePatterns?: () => ReadonlySet<string> | undefined;
+  /** Whether a drop may strobe: the photosensitivity acknowledgement is given. Without it the glow plays. Yes unless given. */
+  flashes?: () => boolean;
   now?: () => number;
   setTimer?: (fn: () => void, ms: number) => unknown;
   clearTimer?: (timer: unknown) => void;
@@ -67,15 +71,20 @@ class LiveDirector {
   declare _available: Set<string>;
   declare _pixels: () => boolean;
   declare _usablePatterns: () => ReadonlySet<string> | undefined;
+  declare _flashes: () => boolean;
   declare _now: () => number;
   declare _setTimer: (fn: () => void, ms: number) => unknown;
   declare _clearTimer: (timer: unknown) => void;
   declare active: boolean;
   declare _peaks: Record<string, number>;
-  declare _character: Required<Character>;
+  declare _character: Character;
   declare _lastReadingAt: number;
+  /** The live input process the readings come from (live-input.ts): a restarted one starts its count anew. */
+  declare _generation: number | undefined;
   declare _bpm: number;
   declare _seed: number;
+  /** The rises played, so their looks take turns whatever else changed looks in between. */
+  declare _rises: number;
   declare _hue: number;
   declare _look: Patch | null;
   declare _bars: number;
@@ -88,10 +97,10 @@ class LiveDirector {
   declare _timers: Set<unknown>;
 
   constructor({ applyPatch, patterns, changes = () => ({ effects: true, colours: true, accents: true }),
-    pixels = () => false, usablePatterns = () => undefined, now = () => performance.now(),
+    pixels = () => false, usablePatterns = () => undefined, flashes = () => true, now = () => performance.now(),
     setTimer = (fn, ms) => setTimeout(fn, ms), clearTimer = (t) => clearTimeout(t as ReturnType<typeof setTimeout>) }: LiveDirectorOptions) {
     // Called from the live input's events, where a throw would end the server:
-    // a patch refused (a strobe burst before the photosensitivity
+    // a patch refused (a look that needs the photosensitivity
     // acknowledgement, 409) is logged with why, and the director plays on.
     this._apply = (patch) => {
       try {
@@ -105,6 +114,7 @@ class LiveDirector {
     this._available = new Set(patterns.map((p) => p.id));
     this._pixels = pixels;
     this._usablePatterns = usablePatterns;
+    this._flashes = flashes;
     this._now = now;
     this._setTimer = setTimer;
     this._clearTimer = clearTimer;
@@ -112,8 +122,10 @@ class LiveDirector {
     this._peaks = {};
     this._character = { kick: 0, bassline: 0, vocal: 0, hats: 0, texture: 0, energy: 0.4, pulse: 0.3 };
     this._lastReadingAt = 0;
+    this._generation = undefined;
     this._bpm = 0;
     this._seed = 0;
+    this._rises = 0;
     this._hue = 0;
     this._look = null;
     this._bars = 0;
@@ -194,13 +206,20 @@ class LiveDirector {
     const c = this._character;
     for (const k of Object.keys(reading) as (keyof typeof reading)[]) c[k] = c[k] + (reading[k] - c[k]) * a;
 
-    // Sound after silence: the rig comes back with something new.
-    if (this.active && this._silent && energy > 0.2) {
-      this._silent = false;
-      this._apply({ energyOverride: null });
-      if (this._heldUntil && now >= this._heldUntil) this._heldUntil = 0;
-      if (!this._heldUntil) this._newLook({ fadeMs: 0 });
+    // A restarted live input knows nothing of the silence the last one called, and will not end it.
+    if (r.generation !== this._generation) {
+      this._generation = r.generation;
+      this._sound();
     }
+  }
+
+  /** Sound after silence: the rig comes back with something new. */
+  _sound(): void {
+    if (!this.active || !this._silent) return;
+    this._silent = false;
+    this._apply({ energyOverride: null });
+    if (this._heldUntil && this._now() >= this._heldUntil) this._heldUntil = 0;
+    if (!this._heldUntil) this._newLook({ fadeMs: 0 });
   }
 
   /** How hard the rig should work: mostly how loud it is, and whether it is a dance tempo. */
@@ -235,9 +254,9 @@ class LiveDirector {
     const drive = rise ? Math.max(0.8, this._drive()) : this._drive();
     const dropLooks = ['v2.speakerShockwave', 'v2.fireworks', 'v2.orbCollision']
       .filter((id) => this._available.has(id) && automaticPattern(id, this._usablePatterns()));
-    // A drop takes turns through its own looks while the rig has two of them to alternate; with one left every drop
-    // would land on the same look, so the pick for a hard passage chooses instead.
-    const pattern = rise && dropLooks.length > 1 ? dropLooks[this._seed % dropLooks.length] : pickPattern({
+    // A rise takes turns through the drop's own looks while the rig has two of them to alternate; with one left every
+    // rise would land on the same look, so the pick for a hard passage chooses instead.
+    const pattern = rise && dropLooks.length > 1 ? dropLooks[this._rises++ % dropLooks.length] : pickPattern({
       character, available: this._available, seed: this._seed, drive,
       dance: character.pulse, pixels: this._pixels(), usable: this._usablePatterns(),
     });
@@ -279,7 +298,8 @@ class LiveDirector {
         if (++this._bars >= ROTATE_BARS && !this._silent) this._newLook({ fadeMs: this._barMs() / 2 });
         break;
       case 'TRANSITION': {
-        if (this._heldUntil) break;
+        // In a silence there is no passage to change: a look set under the dark would be replaced when sound is back.
+        if (this._heldUntil || this._silent) break;
         const rising = !!(e.data && e.data.to === 'high');
         // Into a quieter passage the room is settling, and a cut would jar;
         // into a louder one the change is the moment.
@@ -308,26 +328,28 @@ class LiveDirector {
         if (this._silent) break;
         if (!this._heldUntil) this._newLook({ rise: true });
         if (!this._changes().accents) break;
-        const kind = burstFor({ moment: 'drop', character: this._character, drive: this._drive() });
-        this._burst(kind, Math.max(800, Math.min(2500, this._barMs())));
+        const kind = this._flashes() ? dropBurst({ character: this._character, drive: this._drive() }) : 'glow';
+        // A bar, at most 2.5 s: the live input's tempo (60 to 190 BPM) keeps a bar over a second.
+        this._burst(kind, Math.min(2500, this._barMs()));
         this._lastAccentAt = now;
         break;
       }
       case 'ENERGY_SPIKE': {
         if (!this._changes().accents || now - this._lastAccentAt < ACCENT_COOLDOWN_MS || this._silent) break;
-        const drive = this._drive();
-        if (drive < 0.45) break;
+        if (this._drive() < 0.45) break;
         this._lastAccentAt = now;
-        // An accent marks a loud moment and never blacks the rig: darkness is silence's. Where the pick is a blackout the glow plays.
-        const kind = burstFor({ moment: 'accent', character: this._character, drive });
-        this._burst(kind === 'kill' ? 'glow' : kind, 150);
+        // An accent marks a loud moment and never blacks the rig: darkness is silence's.
+        this._burst('glow', 150);
         break;
       }
+      case 'SOUND':
+        this._sound();
+        break;
       case 'SILENCE':
         if (this._silent) break;
         this._silent = true;
         this._building = false;
-        // Held, not timed: the rig stays dark until the music comes back.
+        // Held, not timed: the rig stays dark until the live input hears sound again (SOUND).
         this._apply({ energyOverride: 'kill', ...this._pace() });
         break;
       default:

@@ -8,6 +8,8 @@ import { presetById } from '../../src/shared/effects/catalogue.ts';
 import { requiresAcknowledgement } from '../../src/shared/effects/registry.ts';
 
 const patterns = [...PATTERNS, ...SPATIAL_AUTO_PATTERNS];
+// What is heard, with nothing in the levels a case does not name.
+const heard = (levels) => ({ kick: 0, bassline: 0, vocal: 0, hats: 0, texture: 0, energy: 0, pulse: 0, ...levels });
 
 test('automatic candidate set only offers acknowledged-independent room forms', () => {
   assert.ok(SPATIAL_AUTO_PATTERNS.length > 20);
@@ -20,10 +22,10 @@ test('automatic candidate set only offers acknowledged-independent room forms', 
 });
 
 test('look picker uses the spatial set while respecting constrained legacy callers', () => {
-  const character = { energy: 0.9, kick: 0.9, bassline: 0.9, pulse: 0.9 };
-  const spatial = pickPattern({ character, available: new Set(patterns.map((p) => p.id)), drive: 0.9 });
+  const groove = { character: heard({ energy: 0.9, kick: 0.9, bassline: 0.9, pulse: 0.9 }), seed: 0, drive: 0.9, dance: 0.5, pixels: false };
+  const spatial = pickPattern({ ...groove, available: new Set(patterns.map((p) => p.id)) });
   assert.match(spatial, /^v2\./);
-  assert.equal(pickPattern({ character, available: new Set(['chase']), drive: 0.9 }), 'chase');
+  assert.equal(pickPattern({ ...groove, available: new Set(['chase']) }), 'chase');
 });
 
 test('live director selects a rising wall for builds and a spatial impact on a drop', () => {
@@ -60,7 +62,7 @@ test('automatic selection admits particle looks only from the supplied eligible 
   for (let seed = 0; seed < 30; seed++) {
     for (const energy of [0.1, 0.5, 0.9]) {
       const id = pickPattern({ available: new Set(all.map((p) => p.id)), seed, pixels: seed % 2 === 0,
-        drive: energy, character: { energy, kick: energy, pulse: energy, vocal: 1 - energy } });
+        drive: energy, dance: 0.5, character: heard({ energy, kick: energy, pulse: energy, vocal: 1 - energy }) });
       assert.ok(!['v2.particles', 'v2.neural'].includes(presetById(id)?.spec.kind), id);
     }
   }
@@ -90,7 +92,7 @@ test('a measured rig plays its usable looks, and an empty measurement leaves eve
   const available = new Set(patterns.map((p) => p.id));
   for (let seed = 0; seed < 40; seed++) for (const energy of [0.1, 0.5, 0.9]) {
     const id = pickPattern({ available, seed, usable, pixels: seed % 2 === 0, drive: energy, dance: energy,
-      character: { energy, kick: energy, pulse: energy, vocal: 1 - energy, hats: seed % 3 / 2 } });
+      character: heard({ energy, kick: energy, pulse: energy, vocal: 1 - energy, hats: seed % 3 / 2 }) });
     assert.ok(available.has(id) && (usable.has(id) || !MEASURED_LOOKS.has(id)), `${id} is left to play`);
   }
 });

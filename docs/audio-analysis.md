@@ -20,6 +20,9 @@ a 256-sample hop, a 1024-point FFT). The fields most worth reaching for:
 | `RealtimeConfig.frequency_lock_strength` | 0.012 | a syncopated passage drags the tempo (lower) |
 | `RealtimeConfig.section_step` | 0.55 | section changes and drops are missed (lower) or invented (raise) |
 | `RealtimeConfig.quiet_rms` / `quiet_after_sec` | 1e-4 / 3.0 | an idle source is not recognised as silent |
+| `RealtimeConfig.silence_share` / `silence_after_sec` | 0.05 / 0.4 | a pause is not called a silence (raise the share) or a soft passage is (lower it) |
+| `RealtimeConfig.sound_share` | 0.2 | after a hush or a tail the music is back too late (lower) or the hush itself counts as back (raise) |
+| `RealtimeConfig.sound_over_pause` | 1.5 | hiss in a pause ends the silence (raise) or soft music over hiss does not (lower) |
 | `RhythmConfig.tempo_prior_bpm` | 120.0 | a genre with a consistently different tactus (drum & bass, dub) |
 
 The streaming analyser asks the tempo estimate for 60–190 BPM instead of
@@ -28,4 +31,5 @@ The streaming analyser asks the tempo estimate for 60–190 BPM instead of
 Show-side pacing is in `src/show/live-director.ts`: `ROTATE_BARS` (a new look
 after sixteen bars), `HAND_HOLD_MS` (how long a look picked by hand holds),
 `ACCENT_COOLDOWN_MS`, `PEAK_DECAY_PER_SEC` and `CHARACTER_SMOOTHING`. Which look
-and which burst it picks is `pickPattern` and `burstFor` in `src/show/look.ts`.
+it picks and which burst a drop gets is `pickPattern` and `dropBurst` in
+`src/show/look.ts`. The show is dark from the analyser's `SILENCE` to its `SOUND`.

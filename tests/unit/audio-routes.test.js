@@ -373,9 +373,13 @@ test('the live director and the audio features both hear every reading', async (
     s.live.start({ source: 'loopback' });
     s.hear();
     s.integrations.startAutoShow();
-    // Silence darkens the director's rig; sound after it brings it back, from a reading.
-    s.live.handleLine(JSON.stringify({ type: 'event', event: { t: 1, type: 'SILENCE', confidence: 1, intensity: 0, duration: 0, effect: 'kill' } }));
+    // Silence darkens the director's rig. A restarted live input ends no silence it did not call, so the director
+    // ends it at that input's first reading.
+    s.live.handleLine(JSON.stringify({ type: 'event', event: { t: 1, type: 'SILENCE', confidence: 1, intensity: 0, duration: 0 } }));
     assert.strictEqual(getLiveState().live.director.silent, true);
+    s.live.stop();
+    s.live.start({ source: 'loopback' });
+    assert.strictEqual(getLiveState().live.director.silent, true, 'no reading yet');
     s.hear(2, 1);
     assert.strictEqual(getLiveState().live.director.silent, false, 'the director heard it');
     assert.strictEqual(s.integrations.audio.features.frame().t, 2, 'and so did the audio features');

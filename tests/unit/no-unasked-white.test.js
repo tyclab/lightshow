@@ -18,7 +18,7 @@ import { ALL_PALETTES } from '../../src/server/palette-catalogue.ts';
 import { CATALOGUE, LEGACY_PRESETS, presetById } from '../../src/shared/effects/catalogue.ts';
 import { KINDS } from '../../src/shared/effects/registry.ts';
 import { WHITE_ENERGY } from '../../src/shared/effects/energy.ts';
-import { burstFor } from '../../src/show/look.ts';
+import { dropBurst } from '../../src/show/look.ts';
 import { DEFAULTS } from '../../src/server/settings.ts';
 import { state } from '../../src/server/state.ts';
 import { createRenderer } from '../../src/server/renderer.ts';
@@ -86,13 +86,11 @@ test('the defaults a fresh start or a new colour begins from are the fresh look\
   assert.equal(isPale(samplePalette([], 0.3)), false, 'an empty palette plays a colour, not white');
 });
 
-test('the auto show never picks a burst in white', () => {
+test('the auto show never picks a drop\'s burst in white', () => {
   const unit = [0, 0.2, 0.4, 0.6, 0.8, 1];
-  for (const moment of ['drop', 'accent']) {
-    for (const drive of unit) for (const energy of unit) {
-      const kind = burstFor({ moment, drive, character: { energy } });
-      assert.ok(!WHITE_ENERGY.has(kind), `${moment} at drive ${drive}, energy ${energy}: ${kind}`);
-    }
+  for (const drive of unit) for (const energy of unit) {
+    const kind = dropBurst({ drive, character: { kick: 0, bassline: 0, vocal: 0, hats: 0, texture: 0, energy, pulse: 0 } });
+    assert.ok(!WHITE_ENERGY.has(kind), `drive ${drive}, energy ${energy}: ${kind}`);
   }
 });
 
