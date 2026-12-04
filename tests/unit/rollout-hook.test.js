@@ -87,6 +87,14 @@ test('a refused or unreachable hook fails the job', () => {
   assert.notEqual(run({ hook: HOOK, code: '000', exit: 6 }).status, 0);
 });
 
+test('a call that curl did not complete fails the job, whatever status line came first', () => {
+  for (const code of ['200', '201']) {
+    const done = run({ hook: HOOK, code, exit: 28 });
+    assert.notEqual(done.status, 0, done.log);
+    assert.ok(done.log.includes(code) && done.log.includes('curl ended with 28'), done.log);
+  }
+});
+
 test('a repository without the secret, a fork among them, calls nothing and passes', () => {
   for (const hook of [undefined, '']) {
     const done = run({ hook });

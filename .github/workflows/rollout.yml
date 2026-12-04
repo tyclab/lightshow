@@ -35,8 +35,11 @@ jobs:
             exit 0
           fi
           # Silent with the answer thrown away: curl's own messages name the host, the answer names accounts.
-          code=$(curl -s -o /dev/null -w '%{http_code}' --max-time 30 -X POST "$ROLLOUT_HOOK_URL" 2>/dev/null) || true
-          echo "The rollout hook answered ${code:-nothing}."
+          # A status line is not a completed call: curl's exit status has to be 0 as well.
+          ended=0
+          code=$(curl -s -o /dev/null -w '%{http_code}' --max-time 30 -X POST "$ROLLOUT_HOOK_URL" 2>/dev/null) || ended=$?
+          echo "The rollout hook answered ${code:-nothing}; curl ended with ${ended}."
+          [ "$ended" -eq 0 ] || exit 1
           case "$code" in
             2??) ;;
             *) exit 1 ;;
