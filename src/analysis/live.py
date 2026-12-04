@@ -388,7 +388,7 @@ def list_devices():
 def _name(get):
     try:
         return get().name
-    except Exception:  # noqa: BLE001 — no default device
+    except Exception:  # no default device
         return None
 
 
@@ -482,7 +482,7 @@ def main(argv=None):
         return 0
     except BrokenPipeError:
         return 0
-    except Exception as err:  # noqa: BLE001 — reported to the server, which decides
+    except Exception as err:  # reported to the server, which decides
         detail = f'{type(err).__name__}: {err}' if str(err) else type(err).__name__
         emitter.send({'type': 'error', 'fatal': False, 'message': detail})
         return 1

@@ -18,5 +18,4 @@ public/chunks/
 .venv/
 
 test-results/
-playwright-report/
 
