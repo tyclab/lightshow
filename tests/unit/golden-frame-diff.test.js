@@ -16,6 +16,11 @@ test('one changed channel names its size and its one unit', () => {
   assert.deepEqual(frameDiff(a, b), { maxChannel: 3, units: 1 });
 });
 
+test('a missing or shorter row counts as a differing unit, also when what is missing would be zeros', () => {
+  assert.deepEqual(frameDiff([[1], [0, 0]], [[1]]), { maxChannel: 0, units: 1 });
+  assert.deepEqual(frameDiff([[1, 0]], [[1]]), { maxChannel: 0, units: 1 });
+});
+
 test('the synthetic rig renders one row per unit, the same on every call', () => {
   const first = renderGolden(['solid'], 'synthetic', [0, 1.25]);
   assert.deepEqual(Object.keys(first), ['solid']);
@@ -33,7 +38,7 @@ test('every existing id renders the same frames with the room space as without i
   const beats = [0, 0.5, 1.25, 3, 7.5];
   const spaced = renderGolden(ids, 'synthetic', beats);
   const plain = renderGolden(ids, 'synthetic', beats, { space: false });
-  const moved = ids.map((id) => [id, frameDiff(spaced[id], plain[id])]).filter(([, d]) => d.maxChannel > 0);
+  const moved = ids.map((id) => [id, frameDiff(spaced[id], plain[id])]).filter(([, d]) => d.maxChannel > 0 || d.units > 0);
   assert.deepEqual(moved, []);
   assert.ok(ids.length > 200, `${ids.length} compatibility ids`);
 });
