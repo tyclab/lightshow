@@ -37,6 +37,13 @@ test('a corner pixel pair does not qualify while well-placed whole lamps do', as
   assert.ok(automaticPattern('v2.lightOrbs', coverage.eligible), 'an automatic show may pick it');
 });
 
+test('Stems in Space is measured at full strength, as the reactive looks are, not dark for want of input', async () => {
+  const lamps = pointsRoom(Array.from({ length: 32 }, (_, i) => [Math.cos(i * Math.PI / 16) * 2, 1.2, Math.sin(i * Math.PI / 16) * 2]));
+  const coverage = await measureLookCoverage(lamps);
+  assert.equal(coverage.darkBeats.get('v2.stemsSpace'), 0);
+  assert.ok(coverage.eligible.has('v2.stemsSpace'));
+});
+
 /** The runtime rig (a wall of 2,400 cells, a keyboard, two strips, thirty lamps) with every unit placed by hand. */
 function placedRoom(name, at) {
   const { rig, space } = runtimeRig();

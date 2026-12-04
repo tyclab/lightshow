@@ -58,6 +58,8 @@ export interface LiveDirectorOptions {
   /** Whether a rig with LED bars can take the pixel patterns. */
   pixels?: () => boolean;
   usablePatterns?: () => ReadonlySet<string> | undefined;
+  /** Whether the looks hear the live bands: the audio mode is Reactive. Yes unless given. */
+  reactive?: () => boolean;
   /** Whether a drop may strobe: the photosensitivity acknowledgement is given. Without it the glow plays. Yes unless given. */
   flashes?: () => boolean;
   now?: () => number;
@@ -71,6 +73,7 @@ class LiveDirector {
   declare _available: Set<string>;
   declare _pixels: () => boolean;
   declare _usablePatterns: () => ReadonlySet<string> | undefined;
+  declare _reactive: () => boolean;
   declare _flashes: () => boolean;
   declare _now: () => number;
   declare _setTimer: (fn: () => void, ms: number) => unknown;
@@ -94,10 +97,10 @@ class LiveDirector {
   declare _building: boolean;
   declare _doubled: boolean;
   declare _lastAccentAt: number;
-  declare _timers: Set<unknown>;
+  declare _burstTimer: unknown;
 
   constructor({ applyPatch, patterns, changes = () => ({ effects: true, colours: true, accents: true }),
-    pixels = () => false, usablePatterns = () => undefined, flashes = () => true, now = () => performance.now(),
+    pixels = () => false, usablePatterns = () => undefined, reactive = () => true, flashes = () => true, now = () => performance.now(),
     setTimer = (fn, ms) => setTimeout(fn, ms), clearTimer = (t) => clearTimeout(t as ReturnType<typeof setTimeout>) }: LiveDirectorOptions) {
     // Called from the live input's events, where a throw would end the server:
     // a patch refused (a look that needs the photosensitivity
@@ -114,6 +117,7 @@ class LiveDirector {
     this._available = new Set(patterns.map((p) => p.id));
     this._pixels = pixels;
     this._usablePatterns = usablePatterns;
+    this._reactive = reactive;
     this._flashes = flashes;
     this._now = now;
     this._setTimer = setTimer;
@@ -134,7 +138,7 @@ class LiveDirector {
     this._building = false;
     this._doubled = false;
     this._lastAccentAt = -Infinity;
-    this._timers = new Set();
+    this._burstTimer = null;
   }
 
   /** Take the rig: a first look from what is playing now. */
@@ -150,8 +154,7 @@ class LiveDirector {
   stop(): void {
     if (!this.active) return;
     this.active = false;
-    for (const t of this._timers) this._clearTimer(t);
-    this._timers.clear();
+    this._cancelBurst();
     this._silent = false;
     this._building = false;
     this._apply({ energyOverride: null, ...this._pace() });
@@ -200,11 +203,12 @@ class LiveDirector {
       hats: high,
       texture: air,
       energy,
-      pulse: r.locked ? 0.75 : 0.3,
     };
     const a = Math.min(1, CHARACTER_SMOOTHING * dt * 10);
     const c = this._character;
     for (const k of Object.keys(reading) as (keyof typeof reading)[]) c[k] = c[k] + (reading[k] - c[k]) * a;
+    // Once lock is lost there is no beat to follow. Smoothing toward the unlocked value can leave it above the cutoff forever.
+    c.pulse = r.locked ? c.pulse + (0.75 - c.pulse) * a : 0.3;
 
     // A restarted live input knows nothing of the silence the last one called, and will not end it.
     if (r.generation !== this._generation) {
@@ -258,7 +262,7 @@ class LiveDirector {
     // rise would land on the same look, so the pick for a hard passage chooses instead.
     const pattern = rise && dropLooks.length > 1 ? dropLooks[this._rises++ % dropLooks.length] : pickPattern({
       character, available: this._available, seed: this._seed, drive,
-      dance: character.pulse, pixels: this._pixels(), usable: this._usablePatterns(),
+      dance: character.pulse, pixels: this._pixels(), usable: this._usablePatterns(), reactive: this._reactive(),
     });
     const at = (k: number) => WHEEL[(this._hue + k) % WHEEL.length];
     const look: Patch = {
@@ -275,13 +279,18 @@ class LiveDirector {
     if (Object.keys(look).length) this._apply(look);
   }
 
+  _cancelBurst(): void {
+    if (this._burstTimer !== null) this._clearTimer(this._burstTimer);
+    this._burstTimer = null;
+  }
+
   _burst(kind: string, ms: number): void {
-    this._apply({ energyOverride: kind });
-    const timer = this._setTimer(() => {
-      this._timers.delete(timer);
-      if (this.active && !this._silent) this._apply({ energyOverride: null });
+    this._cancelBurst();
+    this._burstTimer = this._setTimer(() => {
+      this._burstTimer = null;
+      this._apply({ energyOverride: null });
     }, ms);
-    this._timers.add(timer);
+    this._apply({ energyOverride: kind });
   }
 
   /** A musical event from the live input. */
@@ -347,6 +356,7 @@ class LiveDirector {
         break;
       case 'SILENCE':
         if (this._silent) break;
+        this._cancelBurst();
         this._silent = true;
         this._building = false;
         // Held, not timed: the rig stays dark until the live input hears sound again (SOUND).

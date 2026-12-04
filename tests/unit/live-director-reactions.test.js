@@ -10,6 +10,7 @@ import assert from 'node:assert/strict';
 import LiveDirector from '../../src/show/live-director.ts';
 import { SPATIAL_AUTO_PATTERNS, dropBurst } from '../../src/show/look.ts';
 import { PATTERNS } from '../../src/server/presets.ts';
+import { V2_PRESETS } from '../../src/shared/effects/v2/presets.ts';
 
 // The looks the server gives the director (integrations.ts).
 const LOOKS = [...PATTERNS, ...SPATIAL_AUTO_PATTERNS];
@@ -30,7 +31,7 @@ const FULL = { sub: 1, bass: 1, mid: 1, high: 1, air: 1, energy: 1 };
 const LOCKS = { no: 0, finding: 1 / 6, nearly: 1 / 3, locked: 1 };
 
 /** A director that has heard `music` after a moment at full level, so each of its levels reads against that peak. */
-function director(music, { patterns, usable, pixels = false }) {
+function director(music, { patterns, usable, pixels = false, reactive = true }) {
   const patches = [];
   const timers = [];
   let now = 0;
@@ -39,6 +40,7 @@ function director(music, { patterns, usable, pixels = false }) {
     patterns,
     pixels: () => pixels,
     usablePatterns: () => usable,
+    reactive: () => reactive,
     now: () => now,
     setTimer: (fn, ms) => { const t = { fn, at: now + ms }; timers.push(t); return t; },
     clearTimer: (t) => { const i = timers.indexOf(t); if (i >= 0) timers.splice(i, 1); },
@@ -133,8 +135,6 @@ test('over every kind of music and rig: what a drop, a spike, a build and silenc
   assert.deepEqual([...reached.back], [JSON.stringify([['energyOverride'], ['pattern']])], 'sound brings the light back and cuts to a new look');
 });
 
-// Six kinds of passage on the unmeasured rig without pixels, at 128 BPM: the looks each plays by itself (at the start,
-// on a fall, on a rotation, when the music returns), the looks a rise or a drop takes it to, and its bursts.
 const HEARD = {
   'a loud groove': { sub: 0.9, bass: 0.9, mid: 0.2, high: 0.3, air: 0.2, energy: 0.9, lock: 'locked' },
   'a quiet passage': { sub: 0.2, bass: 0.2, mid: 0.2, high: 0.1, air: 0.1, energy: 0.1, lock: 'locked' },
@@ -143,16 +143,68 @@ const HEARD = {
   'hats and air': { sub: 0, bass: 0.1, mid: 0.1, high: 0.9, air: 0.9, energy: 0.5, lock: 'locked' },
   'no pulse found': { sub: 0.4, bass: 0.4, mid: 0.3, high: 0.3, air: 0.3, energy: 0.5, lock: 'no' },
 };
+
+test('Auto reaches every spatial look the rig can use across music, rotations and drops', () => {
+  const all = new Set(SPATIAL_AUTO_PATTERNS.map(({ id }) => id));
+  const particles = new Set(V2_PRESETS.filter(({ spec }) => spec.kind === 'v2.particles').map(({ id }) => id));
+  const partial = new Set(['v2.wash', 'v2.impact', 'v2.orbCollision', 'v2.rain', 'v2.globeSpectrum']);
+  for (const [usable, expected] of [[all, all], [partial, partial], [undefined, all.difference(particles)]]) {
+    for (const pixels of [false, true]) {
+      const rotations = new Set(), drops = new Set();
+      const rig = { patterns: LOOKS, usable, pixels };
+      for (const music of Object.values(HEARD)) for (const bpm of [128, 174]) for (const lock of Object.keys(LOCKS)) {
+        const t = director({ ...music, bpm, lock }, rig);
+        t.d.start();
+        // Each rotation advances the seed by one. No filtered pool can be longer than the list given to Auto.
+        for (let turn = 0; turn < LOOKS.length; turn++) {
+          rotations.add(t.d.status().pattern);
+          for (let bar = 0; bar < 16; bar++) t.event('BAR');
+        }
+        for (let turn = 0; turn < LOOKS.length; turn++) {
+          t.event('DROP');
+          drops.add(t.d.status().pattern);
+        }
+        t.d.stop();
+      }
+      assert.equal(drops.has('v2.orbCollision'), expected.has('v2.orbCollision'), 'even when only one drop look qualified');
+      if (usable === all) assert.deepEqual(drops, new Set(['v2.speakerShockwave', 'v2.fireworks', 'v2.orbCollision']));
+      const played = rotations.union(drops);
+      if (usable === partial) for (const { id } of PATTERNS) played.delete(id);
+      assert.deepEqual(played, expected, `Auto with ${usable?.size ?? 'unmeasured'} qualified, pixels ${pixels}`);
+    }
+  }
+});
+
+test('outside the Reactive audio mode Auto leaves out Stems in Space, which would draw nothing there', () => {
+  for (const reactive of [true, false]) {
+    const played = new Set();
+    for (const music of Object.values(HEARD)) for (const lock of Object.keys(LOCKS)) {
+      const t = director({ ...music, bpm: 128, lock }, { patterns: LOOKS, usable: new Set(SPATIAL_AUTO_PATTERNS.map(({ id }) => id)), reactive });
+      t.d.start();
+      for (let turn = 0; turn < LOOKS.length; turn++) {
+        played.add(t.d.status().pattern);
+        for (let bar = 0; bar < 16; bar++) t.event('BAR');
+      }
+      t.d.stop();
+    }
+    assert.equal(played.has('v2.stemsSpace'), reactive, `reactive ${reactive}`);
+  }
+});
+
+// Six passages on the unmeasured rig without pixels at 128 BPM, over the events in play().
 const PLAYS = {
-  'a loud groove': { looks: ['v2.risingWall', 'v2.rotation', 'v2.speakerShockwave', 'v2.stemsSpace', 'v2.surroundAnswer', 'v2.zones'],
-    rises: ['v2.rotation', 'v2.zones'], drop: 'color-strobe', spike: 'glow' },
-  'a quiet passage': { looks: ['v2.aurora'], rises: ['v2.rotation', 'v2.zones'], drop: 'glow', spike: 'glow' },
-  'a voice over a driving passage': { looks: ['v2.chase', 'v2.pathRunner', 'v2.rotation', 'v2.stemsSpace', 'v2.surround', 'v2.surroundAnswer',
-    'v2.swagger', 'v2.zones'], rises: ['v2.rotation', 'v2.zones'], drop: 'color-strobe', spike: 'glow' },
-  'a voice alone': { looks: ['v2.stemsSpace'], rises: ['v2.rotation', 'v2.zones'], drop: 'color-strobe', spike: 'glow' },
-  'hats and air': { looks: ['v2.aurora', 'v2.stemsSpace'], rises: ['v2.rotation', 'v2.zones'], drop: 'color-strobe', spike: 'glow' },
-  'no pulse found': { looks: ['v2.aurora', 'v2.bigRoomWave', 'v2.grooveWave', 'v2.stemsSpace'], rises: ['v2.rotation', 'v2.zones'],
-    drop: 'color-strobe', spike: 'glow' },
+  'a loud groove': { looks: ['v2.ascent', 'v2.beatAccentWash', 'v2.fallingWall', 'v2.globePulse', 'v2.globeSpectrum', 'v2.impact',
+    'v2.nearFar', 'v2.rotation', 'v2.speakerShockwave', 'v2.stemsSpace', 'v2.surroundAnswer'],
+    rises: ['v2.risingWall', 'v2.zones'], drop: 'color-strobe', spike: 'glow' },
+  'a quiet passage': { looks: ['v2.aurora'], rises: ['v2.risingWall', 'v2.zones'], drop: 'glow', spike: 'glow' },
+  'a voice over a driving passage': { looks: ['v2.ascent', 'v2.beacon', 'v2.chase', 'v2.nearFar', 'v2.pathRunner', 'v2.rotation',
+    'v2.stemsSpace', 'v2.surround', 'v2.surroundAnswer', 'v2.swagger', 'v2.volumeGateWash'],
+    rises: ['v2.risingWall', 'v2.zones'], drop: 'color-strobe', spike: 'glow' },
+  'a voice alone': { looks: ['v2.globeSpectrum', 'v2.stemsSpace', 'v2.volumeGateWash'],
+    rises: ['v2.risingWall', 'v2.zones'], drop: 'color-strobe', spike: 'glow' },
+  'hats and air': { looks: ['v2.aurora', 'v2.globeSpectrum', 'v2.stemsSpace'], rises: ['v2.risingWall', 'v2.zones'], drop: 'color-strobe', spike: 'glow' },
+  'no pulse found': { looks: ['v2.aurora', 'v2.bigRoomWave', 'v2.doubleWave', 'v2.globeSpectrum', 'v2.grooveWave', 'v2.stemsSpace', 'v2.volumeGateWash'],
+    rises: ['v2.risingWall', 'v2.zones'], drop: 'color-strobe', spike: 'glow' },
 };
 
 test('six kinds of passage play these looks and bursts', () => {
