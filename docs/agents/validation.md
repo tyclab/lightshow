@@ -9,9 +9,9 @@ Do not update golden outputs merely to make a failing check pass.
   and every motion test reads zero. Run e2e with a config whose desktop project
   sets `channel: 'chromium'` and `launchOptions.args` `--use-gl=angle
   --use-angle=swiftshader --enable-unsafe-swiftshader --ignore-gpu-blocklist`, after
-  `npm i --no-save @playwright/test@<version of the installed browsers>`. Some
-  Chromium builds give no WebGL with those SwiftShader flags; `--use-gl=angle
-  --use-angle=vulkan --enable-features=Vulkan` does. Check that the configured
+  `npm i --no-save @playwright/test@<version of the installed browsers>`. Under
+  WSLg those flags give no WebGL while `WAYLAND_DISPLAY` is set (ANGLE's Vulkan back
+  end asks for `VK_KHR_wayland_surface`): run the tests with it unset. Check that the configured
   browser creates a `webgl2` context before trusting a motion test.
 - Stage motion is `stageMotion` in `tests/e2e/stage-image.js`. A stage draws the
   server's feed, armed or disarmed, so a stopped show does not move. The zero

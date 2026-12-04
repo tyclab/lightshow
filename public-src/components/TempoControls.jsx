@@ -3,18 +3,14 @@ import { send } from '../state.js';
 import { formatBpm } from '../utils.js';
 import { TempoScale } from './TempoScale.jsx';
 
-// Steps per beat. 1/16 was in the README and on MIDI, and missing here (A7.26).
+// Steps per beat.
 const DIVISIONS = [1, 2, 4, 8, 16];
 
-/**
- * The tempo, and a way to type one (A7.26: the README promised it). Press the
- * number and it becomes a field, to a tenth, 20 to 300: Enter or leaving the
- * field sets it, Escape leaves the tempo as it was.
- */
+/** Enter or blur commits the typed tempo; Escape cancels it. */
 function BpmEntry({ bpm }) {
   const [typing, setTyping] = useState(null);
   // Enter, Escape or leaving the field settles it once: the field's removal blurs it, and that blur must not set the
-  // tempo Escape kept (the command bar's field did, G7's test found it).
+  // tempo Escape kept.
   const settled = useRef(false);
   if (typing === null) {
     return (
@@ -44,7 +40,7 @@ function BpmEntry({ bpm }) {
 }
 
 /**
- * Perform's tempo controls, from the command bar that went with G7: the typed tempo, −1 and +1 (operator,
+ * Perform's tempo controls: the typed tempo, −1 and +1 (operator,
  * "Keep on Perform"), ½ and ×2, and the beat division. Tap is the pad beside them.
  */
 export function TempoControls({ bpm, beatDivision }) {

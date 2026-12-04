@@ -1,9 +1,5 @@
 # AGENTS.md — Lightshow
 
-Node/TypeScript lighting server, Preact client and an optional Python live input.
-
-## What it is for
-
 A home party rig that its host operates as little as possible. The operator, 2026-12-02:
 
 > "i want to operate lightshow, but as little as possible. at the moment that is not there yet, but
@@ -37,6 +33,10 @@ This outranks the README, `docs/` and what the code happens to hold.
 
 ## Rules
 
+- Name each result's source: code, a test or CI run, a browser capture, the saved rig data, a
+  device read or the operator's judgment. Use "exact", "verified" or "measured" only beside the
+  raw output that supports it; raw output from an installed rig stays out of this public
+  repository.
 - Keep this public repo free of private addresses, deployment identities,
   personal/employer details and source-application names. Secrets never enter
   logs, browser state or tracked files.
