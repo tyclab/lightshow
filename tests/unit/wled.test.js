@@ -386,7 +386,7 @@ test('the pre-show check asks every WLED in the patch', async () => {
     assert.strictEqual((await checkWled(fakeClient({}))).status, 'info');
     state.fixtures = [{ id: 5, label: 'Porch', address: 1, universe: 1, profileId: 'wled-a1b2c3d4e5f6', output: { protocol: 'ddp', host: '10.0.0.50' } }];
     const ok = await checkWled(fakeClient({ '10.0.0.50': INFO }));
-    assert.deepStrictEqual([ok.status, ok.detail], ['ok', '"Porch" at 10.0.0.50 answers with 60 LEDs, as patched. No DDP frame is sent by this check.']);
+    assert.deepStrictEqual([ok.status, ok.detail], ['ok', '"Porch" at 10.0.0.50 answers with 60 LEDs, as patched.']);
     const resized = await checkWled(fakeClient({ '10.0.0.50': { ...INFO, leds: { count: 50, lc: 1 } } }));
     assert.deepStrictEqual([resized.status, Boolean(resized.detail)], ['warn', true]);
     const silent = await checkWled(fakeClient({}));
@@ -395,7 +395,7 @@ test('the pre-show check asks every WLED in the patch', async () => {
     // A segment only has to fit: its 60 LEDs from LED 181 on a WLED of 240.
     state.fixtures = [{ id: 6, label: 'Side', address: 1, universe: 1, profileId: 'wled-a1b2c3d4e5f6', output: { protocol: 'ddp', host: '10.0.0.50', at: 180 } }];
     const fits = await checkWled(fakeClient({ '10.0.0.50': { ...INFO, leds: { count: 240, lc: 1 } } }));
-    assert.deepStrictEqual([fits.status, fits.detail], ['ok', '"Side" at 10.0.0.50 answers with 240 LEDs, enough for the patch, which reaches LED 240. No DDP frame is sent by this check.']);
+    assert.deepStrictEqual([fits.status, fits.detail], ['ok', '"Side" at 10.0.0.50 answers with 240 LEDs, enough for the patch, which reaches LED 240.']);
     const short = await checkWled(fakeClient({ '10.0.0.50': { ...INFO, leds: { count: 200, lc: 1 } } }));
     assert.deepStrictEqual([short.status, Boolean(short.detail)], ['warn', true]);
 

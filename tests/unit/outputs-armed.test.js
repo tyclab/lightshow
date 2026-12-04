@@ -461,6 +461,6 @@ test('the pre-show check warns about disarmed outputs rather than failing', () =
   assert.ok(off.detail);
   assert.ok(off.fix);
   assert.deepEqual([checkOutputsArmed(true).status, checkOutputsArmed(true).detail],
-    ['ok', 'Armed: the outputs may send. This row reads the arm switch, not a frame on the wire.']);
+    ['ok', 'Armed: the outputs may send.']);
   assert.equal(checkOutputsArmed(false, { standalone: true }).status, 'info');
 });

@@ -261,7 +261,7 @@ function checkOutputsArmed(armed: boolean = isArmed(), { standalone = false } = 
       fix: 'Arm the outputs before doors open: Arm in the header, or POST /api/control with the action arm.',
     };
   }
-  return { id: 'armed', label, status: OK, detail: 'Armed: the outputs may send. This row reads the arm switch, not a frame on the wire.' };
+  return { id: 'armed', label, status: OK, detail: 'Armed: the outputs may send.' };
 }
 
 function checkSacn(): Check {
@@ -353,7 +353,7 @@ async function checkWled(client: Pick<WledClient, 'info'> = wledClient): Promise
     id: 'wled', label: 'WLED', status: OK,
     detail: answers.map((a) => `"${a.fix.label}" at ${a.host} answers with ${a.leds} LEDs, `
       + (a.segment ? `enough for the patch, which reaches LED ${a.patched}` : 'as patched')).join('; ')
-      + '. No DDP frame is sent by this check.',
+      + '.',
   };
 }
 
@@ -430,7 +430,7 @@ async function checkOpenRgb(client: Pick<OpenRgbClient, 'discover'> = openrgbCli
   }
   return {
     id: 'openrgb', label: 'OpenRGB', status: OK,
-    detail: `${fine.join('; ')}. Each is listed by its OpenRGB server with the LED count patched; no colour is sent by this check.`,
+    detail: `${fine.join('; ')}. Each is listed by its OpenRGB server with the LED count patched.`,
   };
 }
 
@@ -764,7 +764,7 @@ async function checkLiveInput({ list = listLiveDevices }: { list?: () => Promise
   return {
     id: 'live', label: 'Live input', status: OK,
     detail: `${loopback ? 'Set to hear what' : 'Set to listen to'} ${which}${loopback ? `${found ? '' : ','} plays` : ''}, `
-      + `which the capture library (${devices.backend}) ${found ? 'lists' : 'names'}. This check does not open the device.`,
+      + `which the capture library (${devices.backend}) ${found ? 'lists' : 'names'}.`,
   };
 }
 

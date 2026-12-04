@@ -211,7 +211,7 @@ test('the live device is accepted the way the capture opens it: by the backend i
   const result = await checkLiveInput({ list: pulse });
 
   assert.strictEqual(result.status, STATUSES.OK);
-  assert.strictEqual(result.detail, 'Set to hear what Null Output (auto_null) plays, which the capture library (soundcard) lists. This check does not open the device.');
+  assert.strictEqual(result.detail, 'Set to hear what Null Output (auto_null) plays, which the capture library (soundcard) lists.');
 });
 
 test('with no device picked, the live input is set to the default the capture library names', async (t) => {
@@ -219,7 +219,7 @@ test('with no device picked, the live input is set to the default the capture li
   const result = await checkLiveInput({ list: pulse });
 
   assert.strictEqual(result.status, STATUSES.OK);
-  assert.strictEqual(result.detail, 'Set to hear what the default output, Null Output, plays, which the capture library (soundcard) names. This check does not open the device.');
+  assert.strictEqual(result.detail, 'Set to hear what the default output, Null Output, plays, which the capture library (soundcard) names.');
 });
 
 test('with no device picked and no default named, there is nothing for the live input to listen to', async (t) => {
