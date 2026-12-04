@@ -21,6 +21,9 @@ import { STROBE_DEFAULTS } from '../../src/shared/effects/strobe.ts';
 
 const FIXTURES = 40;
 const FRAMES = 200;
+const BATCHES = 5;
+// The last channel of a universe: forty-two twelve-channel fixtures end below it.
+const SPARE = 511;
 
 // Minimum mean CPU budget per frame; calibrate() supplies the scale.
 const QUIET_CALIBRATION_MS = 2;
@@ -77,11 +80,22 @@ test('party frames on forty placed fixtures meet the calibrated mean CPU budget'
     strobe.on('latched');
 
     const frame = () => { beat += 0.1; renderFrame(); };
+    const emitters = ['red', 'green', 'blue', 'white', 'amber', 'uv'].map((key) => channelMap[key]).filter(Number.isInteger);
+    const lit = () => state.fixtures.some((fix) => {
+      const bytes = universes.getBuffer(fix.universe), at = fix.address - 1;
+      return bytes[at + channelMap.dimmer] > 0 && emitters.some((offset) => bytes[at + offset] > 0);
+    });
+    // The renderer clears whole universes in every frame and writes only patched channels. A byte put on a channel
+    // nobody is patched to is therefore gone after a batch only if one of that batch's frames rendered, whatever
+    // the look shows. It is set and read outside the CPU window.
+    const rigUniverses = [...new Set(state.fixtures.map((fix) => fix.universe))];
+    assert.ok(perUniverse * width <= SPARE, 'the last channel of each universe is unpatched');
 
     const calibration = calibrate();
-    let cpu = 0;
+    let cpu = 0, litBatches = 0;
     const ms = [];
-    for (let b = 0; b < 5; b++) {
+    for (let b = 0; b < BATCHES; b++) {
+      for (const universe of rigUniverses) universes.getBuffer(universe)[SPARE] = 255;
       const cpu0 = process.cpuUsage();
       for (let f = 0; f < FRAMES; f++) {
         const t0 = performance.now();
@@ -89,7 +103,9 @@ test('party frames on forty placed fixtures meet the calibrated mean CPU budget'
         ms.push(performance.now() - t0);
       }
       const used = process.cpuUsage(cpu0);
-      cpu += (used.user + used.system) / 1000 / FRAMES / 5;
+      assert.ok(rigUniverses.every((universe) => universes.getBuffer(universe)[SPARE] === 0), `no frame of timed batch ${b + 1} reached the renderer`);
+      if (lit()) litBatches++;
+      cpu += (used.user + used.system) / 1000 / FRAMES / BATCHES;
     }
     const playing = renderInput().voices.map((v) => v.id);
     for (const id of [STROBE_VOICE_ID, ...padVoices.map((v) => v.id)]) assert.ok(playing.includes(id), `voice ${id} plays`);
@@ -97,16 +113,10 @@ test('party frames on forty placed fixtures meet the calibrated mean CPU budget'
     const mean = ms.reduce((a, b) => a + b, 0) / ms.length;
     const p95 = ms[Math.floor(ms.length * 0.95)];
 
-    // Not an empty engine: some channel on the rig is lit. The strobe holds
-    // the whole rig black for a tenth of a second after each flash, on the
-    // wall clock, and these frames run far faster than that: so look, untimed,
-    // for as long as that gap can last and a little more.
-    const emitters = ['red', 'green', 'blue', 'white', 'amber', 'uv'].map((key) => channelMap[key]).filter(Number.isInteger);
-    const lit = () => state.fixtures.some((fix) => {
-      const bytes = universes.getBuffer(fix.universe), at = fix.address - 1;
-      return bytes[at + channelMap.dimmer] > 0 && emitters.some((offset) => bytes[at + offset] > 0);
-    });
-    let shown = lit();
+    // Not a dark rig: some channel is lit. The strobe holds the whole rig black for a tenth of a second after each
+    // flash, on the wall clock, so a timed batch can end dark on a rendering engine: how many ended lit is printed,
+    // and when none did, the look goes on, untimed, for as long as that gap can last and a little more.
+    let shown = litBatches > 0;
     for (const until = performance.now() + DARK_GAP_MS; !shown && performance.now() < until;) { frame(); shown = lit(); }
     assert.ok(shown, 'the rig shows something');
 
@@ -114,6 +124,7 @@ test('party frames on forty placed fixtures meet the calibrated mean CPU budget'
     const budget = FRAME_BUDGET_MS * slowdown;
     console.log(`[perf-party] ${FIXTURES} fixtures, the look, 2 pads, strobe; calibration ${calibration.toFixed(2)} ms, budget ${budget.toFixed(1)} ms`);
     console.log(`[perf-party]   cpu ${cpu.toFixed(3)} ms  wall mean ${mean.toFixed(3)} ms  p95 ${p95.toFixed(3)} ms  min ${ms[0].toFixed(3)}  max ${ms.at(-1).toFixed(3)}`);
+    console.log(`[perf-party]   a frame rendered in each of the ${BATCHES} timed batches; ${litBatches} of them ended lit`);
     assert.ok(cpu < budget, `a party frame takes ${cpu.toFixed(2)} ms of CPU on average, over ${budget.toFixed(1)} ms (machine ${slowdown.toFixed(1)}× slower than quiet)`);
   } finally {
     voices.stopAll();
