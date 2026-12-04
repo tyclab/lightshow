@@ -22,8 +22,10 @@ test('explicit cell selection renders its recorded frames', () => {
 });
 
 test('every Spatial preset renders its recorded frames', () => {
-  const frames = renderGolden(V2_PRESETS.map((p) => p.id), 'synthetic', V2_COMPLETE_BEATS, V2_COMPLETE_OPTIONS);
-  const moved = V2_PRESETS.map((p) => [p.id, frameDiff(frames[p.id], golden[p.id])]).filter(([, d]) => d.maxChannel > 0);
+  const ids = V2_PRESETS.map((p) => p.id);
+  assert.deepEqual(Object.keys(golden).sort(), [...ids].sort(), 'the recorded presets are the Spatial presets');
+  const frames = renderGolden(ids, 'synthetic', V2_COMPLETE_BEATS, V2_COMPLETE_OPTIONS);
+  const moved = ids.map((id) => [id, frameDiff(frames[id], golden[id])]).filter(([, d]) => d.maxChannel > 0 || d.units > 0);
   assert.deepEqual(moved, []);
 });
 

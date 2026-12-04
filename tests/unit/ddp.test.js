@@ -249,7 +249,7 @@ test('mixed DDP formats pad RGB across universe and 1440-byte packet boundaries'
   assert.deepStrictEqual([...packets[2].data], [1, 2, 3, 4, 5, 6, 7, 8]);
 });
 
-test('a wash or zones: each cell lights its share of the LEDs, on the wire', () => {
+test('a wash or zones: each cell lights its share of the LEDs, in the encoded DDP packets', () => {
   const wash = { id: 'wash', name: 'W', channelCount: 3, channelMap: { red: 0, green: 1, blue: 2 } };
   const zones = strip(3);
   const bands = strip(2);
@@ -279,11 +279,12 @@ test('a wash or zones: each cell lights its share of the LEDs, on the wire', () 
   tx.send(2, frame(1, 2, 3), config);
   tx.send(3, frame(1, 2), config);
   tx.endFrame(config);
-  const leds = (d) => Array.from({ length: d.data.length / 3 }, (_, i) => d.data[i * 3]);
-  assert.deepStrictEqual(leds(sent.ddp[0]), [9, 9, 9, 9, 9], 'one colour on every LED');
-  assert.deepStrictEqual(leds(sent.ddp[1]), [1, 1, 1, 2, 2, 3, 3], 'three zones along seven LEDs');
-  assert.deepStrictEqual([leds(sent.ddp[2]), sent.ddp[2].runs], [[1, 2, 1, 2], [{ at: 6, from: 0, bytes: 6 }, { at: 18, from: 6, bytes: 6 }]],
-    'bands across each row of the rectangle');
+  // What the sender encodes from each frame: per packet, its byte offset on the device and one value per LED.
+  const packets = (d) => buildDdpPackets(d.data, d).map(parseDdpPacket)
+    .map((p) => [p.offset, Array.from({ length: p.data.length / 3 }, (_, i) => p.data[i * 3])]);
+  assert.deepStrictEqual(packets(sent.ddp[0]), [[0, [9, 9, 9, 9, 9]]], 'one colour on every LED');
+  assert.deepStrictEqual(packets(sent.ddp[1]), [[0, [1, 1, 1, 2, 2, 3, 3]]], 'three zones along seven LEDs');
+  assert.deepStrictEqual(packets(sent.ddp[2]), [[6, [1, 2]], [18, [1, 2]]], 'bands across each row of the rectangle');
 
   // Gone from the patch: every LED it lit goes dark, not just its one cell.
   tx.endFrame(outputs([]));
@@ -315,7 +316,8 @@ test('strobe panel zones map to RGB WLED rectangles', () => {
   assert.deepStrictEqual(leds.slice(8), Array(4).fill([0, 0, 150]));
 });
 
-test('frames reach a WLED over UDP', async () => {
+// The receiver is a socket of this process on loopback, read with this repository's parser: no WLED is involved.
+test('a frame reaches a loopback UDP receiver as its DDP packets', { timeout: 5000 }, async () => {
   const receiver = dgram.createSocket('udp4');
   await new Promise((resolve) => receiver.bind(0, '127.0.0.1', resolve));
   const got = [];

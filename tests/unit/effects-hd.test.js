@@ -132,9 +132,11 @@ test("Simple ADSR normalizes its RGB envelopes", () => {
 test('one lamp, one colour: every family renders finite values', () => {
   const room = buildRoom(1, () => 0.5, () => 0.5, () => 0.5, null);
   for (const kind of Object.keys(HD_DEFAULTS)) {
-    const out = [{ colour: PAL[0], level: 0, strength: 0 }];
+    // An empty slot: what is read back is what the family wrote, not a value put there beforehand.
+    const out = new Array(1);
     renderEffect({ id: kind, spec: validateSpec({ kind }), seed: seedFrom('one'), anchorBeat: 0, startedAtMs: 0, targets: null }, frame(0.3, { lookPalette: [PAL[0]] }), room, new EffectStepper(), out);
-    assert.ok(Number.isFinite(out[0].level) && Number.isFinite(out[0].colour.r), kind);
+    assert.ok(out[0], `${kind} writes the lamp`);
+    assert.ok([out[0].level, out[0].strength, out[0].colour.r, out[0].colour.g, out[0].colour.b].every(Number.isFinite), kind);
   }
 });
 

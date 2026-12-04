@@ -163,6 +163,19 @@ test('a Spatial case measured in one pair only is refused', () => {
   assert.throws(() => comparePairedMeasurements(listed), /every Spatial case is measured in every pair/);
 });
 
+test('Spatial cases the two sources do not share leave no paired verdict to pass', () => {
+  const cases = { reference: ['reference-only'], candidate: ['candidate-only'] };
+  const result = comparePairedMeasurements(pairs(undefined, undefined, cases));
+  assert.deepEqual(result.cases, { added: ['candidate-only'], removed: ['reference-only'] });
+  assert.equal(result.groups.spatial.ratio, null);
+  assert.deepEqual(result.failures, [{ kind: 'not-compared', group: 'spatial', reason: 'no case is measured by both sources' }]);
+  assert.equal(result.pass, false);
+  assert.throws(() => assertBudgetVerdicts({ candidate: result }, false), /no case both sources measure/);
+  const one = comparePairedMeasurements(pairs(undefined, undefined, { reference: ['kept', 'reference-only'], candidate: ['kept', 'candidate-only'] }));
+  assert.equal(one.pass, true, 'one shared case is a comparison');
+  assert.equal(one.groups.spatial.ratio, 1);
+});
+
 test('a preset added, removed or renamed by the candidate is paired by id, not by position', () => {
   const candidateCases = [...CASES.slice(2), 'v2.added', 'spatial-1 renamed'];
   const cases = { reference: CASES, candidate: candidateCases };

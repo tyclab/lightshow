@@ -109,7 +109,7 @@ export function compareMeasurements(reference, candidate, profile = PROFILE) {
 export function assertBudgetVerdicts(verdicts, qualification) {
   assert.ok(verdicts.candidate.pass, qualification
     ? 'unchanged source failed qualification; preserve evidence without retry or refitting'
-    : 'render cost exceeds the normalized 8 ms target or fixed relative limit; see report.json');
+    : 'render cost exceeds the normalized 8 ms target or fixed relative limit, or a group has no case both sources measure; see report.json');
   if (qualification) {
     const mutation = verdicts['slowdown-30-percent'];
     assert.ok(!mutation.pass && mutation.failures.some(({ kind }) => kind === 'frame-budget' || kind === 'relative-cost'),

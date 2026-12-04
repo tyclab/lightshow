@@ -42,6 +42,10 @@ export function frameBudget(report, { perFrameMs = 170, maxRenderMs = 200 } = {}
   if (!(frames > 0)) failures.push('no actual scene draws observed');
   const perFrame = longTaskMsPerFrame(report);
   if (perFrame >= perFrameMs) failures.push(`long-task time per frame ${Math.round(perFrame)} ms reaches ${perFrameMs} ms`);
-  if ((report.timings['scene.renderSubmit']?.max || 0) >= maxRenderMs) failures.push('render submission exceeds budget');
+  // The scene times every draw it counts, so a draw without a time is a missing measurement, never a fast frame.
+  const submit = report.timings['scene.renderSubmit'];
+  if (frames > 0 && (submit?.count ?? 0) !== frames) failures.push(`render submission was timed for ${submit?.count ?? 0} of ${frames} draws`);
+  else if (frames > 0 && !Number.isFinite(submit.max)) failures.push('render submission has no longest time');
+  else if (submit?.max >= maxRenderMs) failures.push('render submission exceeds budget');
   return { ok: failures.length === 0, failures };
 }

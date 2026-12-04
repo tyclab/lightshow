@@ -78,7 +78,7 @@ export interface PreflightSubjects {
  * is still time to fix the answer.
  *
  * Statuses:
- *   ok    working
+ *   ok    what the check read is in order; its detail says what it read
  *   warn  works, but degraded — or we could not prove it either way
  *   fail  will not work; fix before the show
  *   info  nothing to verify, just worth seeing
@@ -187,7 +187,7 @@ async function checkArtnet({ probe = probeSend, discover = discoverNodes, discov
 }
 
 /**
- * The engine: is it rendering, where, and have its frames been going out on
+ * The engine: has it timed a frame, where, and have its frames been going out on
  * time? A frame half a period late is visibly off the beat grid, and on the
  * main thread that is what a busy server does to the rig — which is why the
  * engine has a thread of its own, and why this says so when it has not.
@@ -203,7 +203,15 @@ function checkEngine(status: EngineStatus = engineStatus(), { standalone = false
     return { id: 'engine', label, status: FAIL, detail: 'Not rendering.', fix: 'Restart the server.' };
   }
   const where = status.thread === 'worker' ? 'on its own thread' : 'on the main thread';
-  const timing = status.frames && status.renderMs && status.lateMs
+  // A thread is not a frame: until one has been timed there is no rendering to report.
+  if (!status.frames) {
+    return {
+      id: 'engine', label, status: WARN,
+      detail: `Started ${where}${status.fellBack ? `, because ${status.fellBack}` : ''}, but no frame has been timed yet.`,
+      fix: 'Run the check again in a few seconds. If it still times none, restart the server.',
+    };
+  }
+  const timing = status.renderMs && status.lateMs
     ? ` ${status.rate} frames a second; ${status.renderMs.p95} ms to render a frame (p95), `
       + `${status.lateMs.p95} ms late at most on 19 frames of 20.`
     : '';
@@ -237,8 +245,8 @@ function checkEngine(status: EngineStatus = engineStatus(), { standalone = false
 }
 
 /**
- * Whether anything leaves the machine (armed.ts). Disarmed is how the server
- * spends its days, so it is a warning here rather than a failure: worth
+ * Whether the outputs are armed (armed.ts): the switch, not a frame seen leaving. Disarmed is how the
+ * server spends its days, so it is a warning here rather than a failure: worth
  * seeing before doors open, and one press to put right.
  */
 function checkOutputsArmed(armed: boolean = isArmed(), { standalone = false } = {}): Check {
@@ -249,11 +257,11 @@ function checkOutputsArmed(armed: boolean = isArmed(), { standalone = false } = 
   if (!armed) {
     return {
       id: 'armed', label, status: WARN,
-      detail: 'Outputs disarmed: the show renders, but nothing goes out to the rig.',
+      detail: 'Outputs disarmed: nothing goes out to the rig.',
       fix: 'Arm the outputs before doors open: Arm in the header, or POST /api/control with the action arm.',
     };
   }
-  return { id: 'armed', label, status: OK, detail: 'Armed: frames go out to the rig.' };
+  return { id: 'armed', label, status: OK, detail: 'Armed: the outputs may send.' };
 }
 
 function checkSacn(): Check {
@@ -298,7 +306,8 @@ function checkSacn(): Check {
  * The WLEDs in the patch: does each answer, and is it still the length it was
  * patched as? A WLED re-set to fewer LEDs takes the pixels past its end
  * nowhere; one given more leaves them to its own effects. Another DDP
- * receiver has no API to ask, so it is left out.
+ * receiver has no API to ask, so it is left out. Only the WLED's API is
+ * asked: no DDP frame is sent.
  */
 async function checkWled(client: Pick<WledClient, 'info'> = wledClient): Promise<Check> {
   const wleds = state.fixtures.filter(isWled);
@@ -342,7 +351,9 @@ async function checkWled(client: Pick<WledClient, 'info'> = wledClient): Promise
   }
   return {
     id: 'wled', label: 'WLED', status: OK,
-    detail: answers.map((a) => `"${a.fix.label}" at ${a.host}, ${a.leds} LEDs`).join('; ') + ', sent over DDP.',
+    detail: answers.map((a) => `"${a.fix.label}" at ${a.host} answers with ${a.leds} LEDs, `
+      + (a.segment ? `enough for the patch, which reaches LED ${a.patched}` : 'as patched')).join('; ')
+      + '.',
   };
 }
 
@@ -350,7 +361,7 @@ async function checkWled(client: Pick<WledClient, 'info'> = wledClient): Promise
  * The OpenRGB devices in the patch: does each server answer, does it still
  * list each device, and is the device still the length it was patched as? A
  * PC that is off is a warning, not a failure: the rest of the show goes on
- * without its RGB.
+ * without its RGB. Only the server's device list is read: no colour is sent.
  */
 async function checkOpenRgb(client: Pick<OpenRgbClient, 'discover'> = openrgbClient): Promise<Check> {
   const fixtures = state.fixtures.filter((f) => openrgbOutputOf(f));
@@ -417,7 +428,10 @@ async function checkOpenRgb(client: Pick<OpenRgbClient, 'discover'> = openrgbCli
         + 'One gone for good, or patched by number alone and renumbered: remove the fixture and add the device again under Rig → Outputs → OpenRGB.',
     };
   }
-  return { id: 'openrgb', label: 'OpenRGB', status: OK, detail: `${fine.join('; ')}, sent over the OpenRGB SDK.` };
+  return {
+    id: 'openrgb', label: 'OpenRGB', status: OK,
+    detail: `${fine.join('; ')}. Each is listed by its OpenRGB server with the LED count patched.`,
+  };
 }
 
 /**
@@ -573,7 +587,24 @@ async function checkHueBridge(bridge: Settings['hue']['bridges'][number], lamps:
     };
 }
 
+/** The fixtures whose flash and fade limits are configured without a measurement behind them. */
+function checkHardware(): Check {
+  if (!state.fixtures.length) {
+    return { id: 'hardware-capability', label: 'Hardware capability', status: INFO, detail: 'Nothing to check: no fixture is patched.' };
+  }
+  const unverified = state.fixtures.filter((f) => !hardwareOf(f, getProfile(f), settings.group('hardware')).measured);
+  const constrained = state.fixtures.filter((f) => f.admission === 'hold' || f.admission === 'exclude');
+  return {
+    id: 'hardware-capability', label: 'Hardware capability', status: unverified.length ? WARN : OK,
+    detail: `${unverified.length} fixtures have limits without measurements verifying the configured rate. ${constrained.length} fixtures hold or exclude effects they cannot follow.`,
+    fix: unverified.length ? 'Review Hardware limits in Rig → Outputs and each fixture in Rig → Plan & patch.' : null,
+  };
+}
+
 function checkPatch(): Check {
+  if (!state.fixtures.length) {
+    return { id: 'patch', label: 'Fixture patch', status: INFO, detail: 'Nothing to check: no fixture is patched. Add fixtures in Rig → Plan & patch.' };
+  }
   const problems = [];
 
   for (const fix of state.fixtures) {
@@ -683,7 +714,8 @@ function checkMidi(midi: PreflightSubjects['midi']): Check {
 
 /**
  * The live input, when it is on: a capture library the service can import,
- * and the device it is set to among those it finds.
+ * and the device it is set to among those it finds, or the default it names.
+ * The device is not opened.
  */
 async function checkLiveInput({ list = listLiveDevices }: { list?: () => Promise<LiveDevices> } = {}): Promise<Check> {
   const config = settings.group('live');
@@ -718,11 +750,21 @@ async function checkLiveInput({ list = listLiveDevices }: { list?: () => Promise
       fix: 'Plug it in, or pick another in Music → Live input.',
     };
   }
-  const which = found ? (found === wanted ? found : `${found} (${wanted})`)
-    : (loopback ? devices.defaultOutput : devices.defaultInput) || 'the default device';
+  const kind = loopback ? 'output' : 'input';
+  const fallback = loopback ? devices.defaultOutput : devices.defaultInput;
+  if (!found && !fallback) {
+    return {
+      id: 'live', label: 'Live input', status: WARN,
+      detail: `No ${kind} is picked and the capture library (${devices.backend}) names no default ${kind}`
+        + `${listed.length ? ` among ${listed.join(', ')}` : '; it lists none'}.`,
+      fix: 'Plug one in, or pick one in Music → Live input.',
+    };
+  }
+  const which = found ? (found === wanted ? found : `${found} (${wanted})`) : `the default ${kind}, ${fallback}`;
   return {
     id: 'live', label: 'Live input', status: OK,
-    detail: `${config.source === 'loopback' ? 'Hears what' : 'Listens to'} ${which}${config.source === 'loopback' ? ' plays' : ''} (${devices.backend}).`,
+    detail: `${loopback ? 'Set to hear what' : 'Set to listen to'} ${which}${loopback ? `${found ? '' : ','} plays` : ''}, `
+      + `which the capture library (${devices.backend}) ${found ? 'lists' : 'names'}.`,
   };
 }
 
@@ -780,12 +822,8 @@ async function runPreflight({ midi, standalone = false }:
     checkLiveInput(),
   ]);
 
-  const unverified = state.fixtures.filter((f) => !hardwareOf(f, getProfile(f), settings.group('hardware')).measured);
-  const constrained = state.fixtures.filter((f) => f.admission === 'hold' || f.admission === 'exclude');
   const checks: Check[] = [
-    { id: 'hardware-capability', label: 'Hardware capability', status: unverified.length ? 'warn' : 'ok',
-      detail: `${unverified.length} fixtures have limits without measurements verifying the configured rate. ${constrained.length} fixtures hold or exclude effects they cannot follow.`,
-      fix: unverified.length ? 'Review Hardware limits in Rig → Outputs and each fixture in Rig → Plan & patch.' : null },
+    checkHardware(),
     checkEngine(engineStatus(), { standalone }),
     checkOutputsArmed(isArmed(), { standalone }),
     artnet,
@@ -812,6 +850,7 @@ export const STATUSES = { OK, WARN, FAIL, INFO };
 export {
   runPreflight,
   checkPatch,
+  checkHardware,
   checkEngine,
   checkOutputsArmed,
   checkArtnet,

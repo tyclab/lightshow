@@ -188,16 +188,23 @@ jobs:
   # (tests/unit/ci-gate.test.js). `always()`: a failed job would otherwise leave
   # this one skipped, and a skipped required check counts as passed. Only the
   # qualification may be skipped, and only when the benchmark is untouched.
+  # The results have to be those of exactly the jobs on the `needs` line, which
+  # the step reads from this file: a job without a result fails like a red one.
   gate:
     if: always()
     needs: [check, e2e, python, audit, qualification-scope, qualification]
     runs-on: ubuntu-latest
     steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
       - name: Every job succeeded
         env:
           NEEDS: ${{ toJSON(needs) }}
         run: |
+          waited=$(sed -n '/^  gate:$/,$ s/^    needs: \[\(.*\)\]$/\1/p' .github/workflows/ci.yml)
+          echo "gate waits for: ${waited:-nothing it could read}"
           jq -r 'to_entries[] | "\(.key): \(.value.result)"' <<<"$NEEDS"
-          jq -e '(.["qualification-scope"].outputs.run == "false") as $untouched
-            | all(to_entries[]; .value.result == "success"
-              or (.key == "qualification" and $untouched and .value.result == "skipped"))' <<<"$NEEDS" >/dev/null
+          jq -e --arg waited "$waited" '($waited | split(",") | map(gsub("^ +| +$"; "")) | sort) as $jobs
+            | (.["qualification-scope"].outputs.run == "false") as $untouched
+            | ($jobs | length) > 0 and keys == $jobs
+              and all(to_entries[]; .value.result == "success"
+                or (.key == "qualification" and $untouched and .value.result == "skipped"))' <<<"$NEEDS" >/dev/null

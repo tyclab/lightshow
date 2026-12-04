@@ -178,7 +178,7 @@ for (const [title, label, roomFor, walls, emission] of ROOMS) test(title, async 
     await attach('steady-timing.json', steady);
     const longest = (report) => ({ task: report.timings['longtask.duration']?.max ?? 0, tasks: report.timings['longtask.duration']?.count ?? 0,
       perFrame: Math.round(longTaskMsPerFrame(report) * 10) / 10,
-      submit: Math.round(report.timings['scene.renderSubmit']?.max ?? 0), draws: report.counts['scene.draws'], ms: Math.round(report.elapsedMs) });
+      submit: report.timings['scene.renderSubmit'] ? Math.round(report.timings['scene.renderSubmit'].max) : null, draws: report.counts['scene.draws'], ms: Math.round(report.elapsedMs) });
     console.log(`stage budget ${JSON.stringify({ room: label, rebuild: longest(rebuild), steady: longest(steady) })}`);
     // One line a window, and its frames: every CI attempt leaves them in its log, pass or fail.
     const cores = await page.evaluate(() => navigator.hardwareConcurrency ?? null);

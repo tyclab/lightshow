@@ -14,8 +14,9 @@ test('each pattern writes valid colours for every fixture count it is offered at
 
   for (const id of Object.keys(PATTERN_FUNCS)) {
     for (const fixtureCount of [1, 2, 4, 8]) {
-      const written = new Map();
+      const every = Array.from({ length: fixtureCount }, (_, i) => i);
       for (let step = 0; step < 8; step++) {
+        const written = new Map();
         PATTERN_FUNCS[id]({
           colors,
           fixtureCount,
@@ -24,15 +25,14 @@ test('each pattern writes valid colours for every fixture count it is offered at
           twinkle: new Array(fixtureCount).fill(0),
           write: (idx, color, dim, strobe) => written.set(idx, { color, dim, strobe }),
         });
-      }
-
-      for (const [idx, { color, dim }] of written) {
-        assert.ok(idx >= 0 && idx < fixtureCount, `${id}: wrote fixture ${idx} of ${fixtureCount}`);
-        for (const ch of ['r', 'g', 'b']) {
-          assert.ok(Number.isFinite(color[ch]) && color[ch] >= 0 && color[ch] <= 255,
-            `${id}: ${ch}=${color[ch]} out of range`);
+        assert.deepStrictEqual([...written.keys()].sort((a, b) => a - b), every, `${id}: step ${step} writes each of ${fixtureCount} fixtures`);
+        for (const { color, dim } of written.values()) {
+          for (const ch of ['r', 'g', 'b']) {
+            assert.ok(Number.isFinite(color[ch]) && color[ch] >= 0 && color[ch] <= 255,
+              `${id}: ${ch}=${color[ch]} out of range`);
+          }
+          assert.ok(Number.isFinite(dim) && dim >= 0 && dim <= 255, `${id}: dim=${dim} out of range`);
         }
-        assert.ok(Number.isFinite(dim) && dim >= 0 && dim <= 255, `${id}: dim=${dim} out of range`);
       }
     }
   }

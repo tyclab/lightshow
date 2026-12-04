@@ -4,7 +4,7 @@ import assert from 'node:assert';
 import { state } from '../../src/server/state.ts';
 import * as output from '../../src/server/output.ts';
 import {
-  checkPatch, checkSacn, checkHue, checkAccess, checkMidi, checkArtnet, checkLiveInput, STATUSES,
+  checkPatch, checkHardware, checkSacn, checkHue, checkAccess, checkMidi, checkArtnet, checkLiveInput, STATUSES,
 } from '../../src/server/preflight.ts';
 import { buildArtPoll, parseArtPollReply } from '../../src/server/artnet.ts';
 import { settings } from '../../src/server/settings.ts';
@@ -123,6 +123,18 @@ test('the same address on different universes is not a conflict', () => {
   assert.strictEqual(result.status, STATUSES.OK);
 });
 
+test('an empty patch is nothing to check, not a passed patch', () => {
+  const patch = withFixtures([], checkPatch);
+  assert.deepStrictEqual([patch.id, patch.status], ['patch', STATUSES.INFO]);
+  assert.match(patch.detail, /^Nothing to check: no fixture is patched\./);
+  const hardware = withFixtures([], checkHardware);
+  assert.deepStrictEqual([hardware.id, hardware.status], ['hardware-capability', STATUSES.INFO]);
+  assert.match(hardware.detail, /^Nothing to check: no fixture is patched\./);
+  const one = withFixtures([fixture({ id: 0, address: 1 })], checkHardware);
+  assert.ok([STATUSES.OK, STATUSES.WARN].includes(one.status));
+  assert.match(one.detail, /^[01] fixtures have limits without measurements/);
+});
+
 test('a fixture running past the end of its universe is a failure', () => {
   const result = withFixtures([fixture({ label: 'Tail', address: 510 })], checkPatch);
 
@@ -199,7 +211,28 @@ test('the live device is accepted the way the capture opens it: by the backend i
   const result = await checkLiveInput({ list: pulse });
 
   assert.strictEqual(result.status, STATUSES.OK);
-  assert.match(result.detail, /Hears what Null Output \(auto_null\) plays/);
+  assert.strictEqual(result.detail, 'Set to hear what Null Output (auto_null) plays, which the capture library (soundcard) lists.');
+});
+
+test('with no device picked, the live input is set to the default the capture library names', async (t) => {
+  withLive(t, { device: '' });
+  const result = await checkLiveInput({ list: pulse });
+
+  assert.strictEqual(result.status, STATUSES.OK);
+  assert.strictEqual(result.detail, 'Set to hear what the default output, Null Output, plays, which the capture library (soundcard) names.');
+});
+
+test('with no device picked and no default named, there is nothing for the live input to listen to', async (t) => {
+  withLive(t, { source: 'input', device: '' });
+  const none = async () => ({ backend: 'sounddevice', outputs: [], outputIds: [], inputs: [], inputIds: [], defaultOutput: null, defaultInput: null });
+  const result = await checkLiveInput({ list: none });
+
+  assert.strictEqual(result.status, STATUSES.WARN);
+  assert.strictEqual(result.detail, 'No input is picked and the capture library (sounddevice) names no default input; it lists none.');
+  assert.ok(result.fix);
+  const listed = await checkLiveInput({ list: async () => ({ ...await none(), inputs: ['Mic'], inputIds: ['mic'] }) });
+  assert.strictEqual(listed.status, STATUSES.WARN);
+  assert.match(listed.detail, /names no default input among Mic\.$/);
 });
 
 test('a live device the capture cannot open is a warning', async (t) => {
@@ -489,6 +522,7 @@ test('frames dropped in the last minute, or many late ones, are a warning with t
 test('a stall at start-up stops warning once it is a minute old', () => {
   let now = 0;
   const stats = new FrameStats(1000 / 44, 60, () => now);
+  stats.record(0, 0.2);
   stats.skip(120, now);
   const engine = () => ({ thread: 'worker', fellBack: null, rate: 44, ...stats.summary() });
   now = 5_000;
@@ -509,6 +543,18 @@ test('an engine that fell back to the main thread says why', () => {
   const r = checkEngine({ thread: 'main', fellBack: 'the engine thread could not start (exit 1)', lateFrames: 0, skippedFramesLastMinute: 0, skippedFramesTotal: 0, ...timing });
   assert.strictEqual(r.status, 'warn');
   assert.ok(r.detail);
+});
+
+test('an engine with a thread and no frame timed yet is not reported as rendering', () => {
+  for (const frames of [0, undefined]) {
+    const r = checkEngine({ thread: 'worker', fellBack: null, rate: 44, lateFrames: 0, skippedFramesLastMinute: 0, frames });
+    assert.strictEqual(r.status, 'warn');
+    assert.strictEqual(r.detail, 'Started on its own thread, but no frame has been timed yet.');
+    assert.ok(r.fix);
+  }
+  const fellBack = checkEngine({ thread: 'main', fellBack: 'the engine thread could not start (exit 1)', frames: 0 });
+  assert.strictEqual(fellBack.status, 'warn');
+  assert.strictEqual(fellBack.detail, 'Started on the main thread, because the engine thread could not start (exit 1), but no frame has been timed yet.');
 });
 
 test('an engine that is not running fails', () => {

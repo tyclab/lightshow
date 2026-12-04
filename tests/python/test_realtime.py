@@ -81,6 +81,7 @@ class Vocabulary(unittest.TestCase):
         show engine is expected to spend a smaller gesture on it."""
         _analyzer, events = run(synth.four_on_the_floor(bars=32))
         drops = [e for e in events if e.type == 'DROP']
+        self.assertTrue(drops, 'this track has a drop for the live analyser to mark')
         for drop in drops:
             self.assertTrue(drop.data.get('unconfirmed'))
             self.assertLess(drop.confidence, 0.7)
@@ -93,10 +94,19 @@ class Vocabulary(unittest.TestCase):
 
 @needs_numpy
 class Robustness(unittest.TestCase):
-    def test_silence_produces_a_silence_event_and_no_beats(self):
+    def test_input_that_is_silent_from_the_start_produces_no_beats_and_no_lock(self):
         analyzer, events = run(synth.silence(6.0))
         self.assertFalse([e for e in events if e.type == 'BEAT'])
         self.assertFalse(analyzer.state().locked)
+
+    def test_music_that_stops_produces_one_silence_event_from_where_it_stopped(self):
+        """Silence is heard against the music before it, so it takes music to
+        fall silent from: the event is timed at the first silent frame."""
+        track = synth.arrangement([('loud', 8, synth.LOUD), ('rest', 2, synth.REST)])
+        _analyzer, events = run(track)
+        silences = [e for e in events if e.type == 'SILENCE']
+        self.assertEqual(len(silences), 1)
+        self.assertAlmostEqual(silences[0].t, track.sections[1]['start'], delta=1024 / float(synth.SR))
 
     def test_white_noise_does_not_produce_a_confident_grid(self):
         """Anything periodic enough to lock onto in noise is the detector

@@ -1256,7 +1256,7 @@ test('OpenRGB preflight reports connection and device health', async () => {
     state.fixtures = [on(1, 'RAM A', 0, 8), on(2, 'Board', 5, 85)];
     const ok = await checkOpenRgb();
     assert.strictEqual(ok.status, 'ok', ok.detail);
-    assert.ok(ok.detail);
+    assert.match(ok.detail, /^"RAM A" at 127\.0\.0\.1:\d+ #0 .+, 8 LEDs; "Board" at 127\.0\.0\.1:\d+ #5 .+, 85 LEDs\. Each is listed by its OpenRGB server with the LED count patched\.$/);
 
     state.fixtures = [on(1, 'RAM A', 0, 9), on(2, 'Board', 99, 85)];
     const changed = await checkOpenRgb();

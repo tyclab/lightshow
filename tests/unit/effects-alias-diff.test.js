@@ -23,3 +23,14 @@ test('classic and party ids diff against a v2 preset', () => {
   assert.throws(() => aliasFrameDiffs([['chase', 'chase']]), /not a preset/);
   assert.equal(lookDiff('chase', presetById('v2.chase.2d').spec, presetById('v2.chase.2d').spec).maxChannel, 0);
 });
+
+test('frames that cannot be compared are an error, not a zero difference', () => {
+  assert.throws(() => frameDiff([], []), /no frames/);
+  assert.throws(() => frameDiff([[1]], [[1], [255]]), /1 frames against 2/);
+  assert.throws(() => frameDiff([[1], [2]], [[1]]), /2 frames against 1/);
+  assert.throws(() => frameDiff([[1]], [[1, 255]]), /frame 0: 1 channels against 2/);
+  assert.throws(() => frameDiff([[1, 255]], [[1]]), /frame 0: 2 channels against 1/);
+  assert.throws(() => frameDiff([[]], [[]]), /frame 0: no channels/);
+  assert.throws(() => frameDiff([[1, NaN]], [[1, 2]]), /frame 0, channel 1: not a finite value/);
+  assert.throws(() => frameDiff([[1, 2]], [[1, undefined]]), /frame 0, channel 1: not a finite value/);
+});

@@ -147,7 +147,7 @@ function createApplier({ midi, live = null, midiClock = null, applyPatch, broadc
     if (!output.setArmed(wanted)) return;
     const from = { armed: wanted, via: 'unknown', ...origin };
     if (wanted) {
-      outputsLog.info(from, 'armed: frames go out to the rig');
+      outputsLog.info(from, 'armed: the outputs may send');
       return;
     }
     outputsLog.info(from, 'disarmed: the streams are being ended');

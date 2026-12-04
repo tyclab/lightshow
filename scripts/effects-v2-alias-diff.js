@@ -38,12 +38,20 @@ export function renderDiffRig(id, spec, beats = DIFF_BEATS) {
   }
 }
 
-/** Largest channel difference, mean absolute difference over every channel of every frame, and frames that differ. */
+/**
+ * Largest channel difference, mean absolute difference over every channel of every frame, and frames that differ.
+ * Both sides come from the same rig and beat list, so frames or channels that do not pair up are an error.
+ */
 export function frameDiff(before, after) {
+  if (!before.length) throw new Error('frameDiff: no frames to compare');
+  if (before.length !== after.length) throw new Error(`frameDiff: ${before.length} frames against ${after.length}`);
   let maxChannel = 0, sum = 0, values = 0, framesDiffering = 0;
   before.forEach((frame, k) => {
+    if (!frame.length) throw new Error(`frameDiff: frame ${k}: no channels`);
+    if (frame.length !== after[k].length) throw new Error(`frameDiff: frame ${k}: ${frame.length} channels against ${after[k].length}`);
     let differs = false;
     frame.forEach((value, i) => {
+      if (!Number.isFinite(value) || !Number.isFinite(after[k][i])) throw new Error(`frameDiff: frame ${k}, channel ${i}: not a finite value`);
       const d = Math.abs(value - after[k][i]);
       sum += d; values++;
       if (d) differs = true;
@@ -51,7 +59,7 @@ export function frameDiff(before, after) {
     });
     if (differs) framesDiffering++;
   });
-  return { maxChannel, meanAbs: Math.round(sum / Math.max(1, values) * 1000) / 1000, framesDiffering, frames: before.length };
+  return { maxChannel, meanAbs: Math.round(sum / values * 1000) / 1000, framesDiffering, frames: before.length };
 }
 
 /** How far `b` draws `id` from `a`; a null spec is the id's own pattern function. */
