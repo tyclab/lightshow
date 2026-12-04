@@ -40,8 +40,8 @@ test('a rig placed in one column falls back to even spacing', () => {
   assert.strictEqual(spatialLayout([at(50, 10), at(50, 60), at(50, 90)]).xs, null);
 });
 
-test('unplaced rigs preserve rendering from before spatial positioning', () => {
-  // The identity order and no xs must be a no-op, value for value.
+test('with nothing placed, the layout\'s order and positions change no pattern value', () => {
+  // The identity order and no xs must be a no-op, value for value, against the same pattern called without them.
   const colors = [COLOR_PRESETS[1], COLOR_PRESETS[4], COLOR_PRESETS[6], COLOR_PRESETS[10]];
   const dynamics = { level: .8, bass: .6, vocal: .4, air: .5, width: .7, motion: .5, decay: .3 };
   for (const [name, fn] of Object.entries(PATTERN_FUNCS)) {
@@ -57,7 +57,9 @@ test('unplaced rigs preserve rendering from before spatial positioning', () => {
       const routed = [];
       fn({ colors, fixtureCount: 6, step, hue: 60, phase: .37, dynamics, twinkle: new Array(6).fill(0),
         xs, write: (k, c, d) => { routed[order[k]] = [c, d]; } });
-      assert.deepStrictEqual(routed, run({}), `${name} at step ${step}`);
+      const plain = run({});
+      assert.strictEqual(Object.keys(plain).length, 6, `${name} at step ${step} writes every fixture`);
+      assert.deepStrictEqual(routed, plain, `${name} at step ${step}`);
     }
   }
 });
