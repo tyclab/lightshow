@@ -45,6 +45,9 @@ these rulings came from (#108, #113, #126, #204 to #210) are in git history.
   scales with the window, "we scale dynamic" and "we donnt do hardoced shit".
 - 2026-11-14 (02:39), the utility effects (the catalogue's `own.energy` family) are not offered
   on Show: "uv wash is brocken effect? dop we need it at all? we have button for that right?"
+- 2026-12-04, replacing the top-right palette placement above: "also reduce Palettes down so home
+  3d viiew gets bigger and more space Palettes moves down?" The room spans the view, with effects
+  and two rows of palettes below it.
 - 2026-11-14 (15:17), the open colour editor makes the page longer and does not take the
   palettes' room: "the colour wheel should move or resize the panel not go over it"; asked which,
   the operator chose "Push down".
