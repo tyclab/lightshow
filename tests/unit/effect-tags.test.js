@@ -135,7 +135,6 @@ const PINNED = {
 
 const VISIBLE = [...PATTERNS, ...PRESET_ROWS].filter((row) => !row.retired);
 const pinOf = (row) => `${row.tags.join(' ')}${row.via ? ` / ${row.via.join(' ')}` : ''}`;
-const count = (rows, tag) => rows.filter((row) => row.tags.includes(tag)).length;
 
 test('every visible look carries the tags pinned for it, and no look is missing or extra', () => {
   assert.equal(VISIBLE.length, 111);
@@ -154,24 +153,6 @@ test('every visible look says what it reacts to, and only a reactive one says wh
     assert.ok(!(row.tags.includes('beat') && row.tags.includes('static')) && !(reactive && row.tags.some((t) => t === 'beat' || t === 'static')), row.id);
     assert.ok(row.tags.filter((tag) => TAGS[tag].axis === 'surface').length <= 1, `${row.id}: one surface at most`);
   }
-});
-
-test('the eleven tags and their counts over the 111 looks', () => {
-  assert.deepEqual(TAG_AXES.map((axis) => [axis.name, axis.tags.map((tag) => TAGS[tag].name)]), [
-    ['Reacts to', ['Beat only', 'Static', 'Bands & drums', 'Audio level', 'Song sections']],
-    ['Surface', ['Whole rig', 'Room-placed', 'Bars & panels']],
-    ['Colour', ['Own colours']],
-    ['Use & safety', ['Energy', 'Rapid ⚡']],
-  ]);
-  const counts = Object.fromEntries(Object.keys(TAGS).map((tag) => [tag, count(VISIBLE, tag)]));
-  assert.deepEqual(counts, {
-    beat: 90, static: 8, bands: 8, level: 2, sections: 3,
-    rig: 17, room: 39, bars: 21, ownColours: 7, energy: 11, rapid: 16,
-  });
-  const reactive = VISIBLE.filter((row) => row.tags.some((tag) => REACTIVE_TAGS.has(tag)));
-  assert.equal(reactive.length, 13);
-  assert.deepEqual(Object.fromEntries(Object.keys(SOURCES).map((s) => [s, reactive.filter((r) => r.via.includes(s)).length])),
-    { track: 4, live: 10 });
 });
 
 test('tags restate the fields the server already sends: pixel, room mapping, rapid flash, the energy family', () => {

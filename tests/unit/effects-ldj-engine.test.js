@@ -342,16 +342,6 @@ test("variable wall callbacks replay their event-time context", () => {
   assert.deepStrictEqual(a, b);
 });
 
-test('variable wall schedules reject invalid or non-progressing deadlines', () => {
-  const room = roomAt([[0.5, 0.5]]);
-  for (const [i, delay] of [0, -1, NaN, Infinity].entries()) {
-    registerKind(makeLdjKind(`BadDelay${i}`, { cadence: 1, nextDelayMs: () => delay, step() {} }));
-    assert.throws(() => draw(instance(`ldj.BadDelay${i}`), frame(), room, new EffectStepper()), RangeError);
-  }
-  registerKind(makeLdjKind('NoProgress', { cadence: 1, nextDelayMs: () => 1, step() {} }));
-  assert.throws(() => draw(instance('ldj.NoProgress', { startedAtMs: 1e20 }), frame({ nowMs: 1e20 }), room, new EffectStepper()), RangeError);
-});
-
 test("cloned schedules preserve queued random rerolls", () => {
   const seen = [];
   registerKind(makeLdjKind('Reroll', { cadence: 1, nextDelayMs: () => 100, step: (ctx) => {

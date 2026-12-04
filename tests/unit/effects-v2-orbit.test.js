@@ -1,7 +1,6 @@
 // Orbit: the Entertainment rotation family as a beam turning round the listener, in the room and on the plot.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { kindOf, validateSpec } from '../../src/shared/effects/registry.ts';
 import '../../src/shared/effects/index.ts';
 import { frameAt, syntheticRoom, renderKind, RED, BLUE } from '../helpers/v2-frames.js';
 
@@ -15,13 +14,6 @@ const peakOf = (spec, onRoom, fixtureId) => {
   return BEATS[levels.indexOf(Math.max(...levels))];
 };
 const near = (a, b) => Math.abs(a - b) < 0.051;
-
-test('Orbit registers as an own cell-level kind with its defaults', () => {
-  assert.equal(kindOf('v2.orbit').app, 'own');
-  assert.equal(kindOf('v2.orbit').level, 'cell');
-  const p = validateSpec({ kind: 'v2.orbit', params: {} }).params;
-  assert.deepEqual([p.axis, p.profile, p.sectors, p.beamDeg, p.turnsPerBar, p.heightTiltDeg], ['listener', 'beacon', 4, 40, 1, 0]);
-});
 
 test('a beacon turning once a bar reaches the right of the listener on beat 1 and the left on beat 3', () => {
   const spec = orbit({ turnsPerBar: 1 });

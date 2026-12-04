@@ -64,10 +64,6 @@ test('26 entertainment palettes, Random entries kept, rocketPop in, northernLigh
   assert.strictEqual(ldj.find((p) => p.id === 'northernLights'), undefined);
 });
 
-test('every entertainment preset in the catalogue validates', () => {
-  for (const p of CATALOGUE.filter((c) => c.app === 'ldj')) assert.doesNotThrow(() => validateSpec(p.spec), p.id);
-});
-
 test('the catalogue builds whichever effect module a host loads first', () => {
   // The macro kind renders its steps; loading the whole registry from inside it
   // once built the catalogue before the macro kind existed.

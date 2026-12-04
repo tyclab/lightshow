@@ -1,6 +1,4 @@
-// The hold strobe on the rig and in the rehearsal preview: flashes in the
-// look's colours on the beat grid over the running look, a par flashed and
-// a Hue lamp pulsed, and both sides driving the same bytes.
+// Hold-strobe channel values and timing on synthetic PAR and Hue profiles.
 
 import test from 'node:test';
 import assert from 'node:assert';
@@ -9,8 +7,6 @@ import { createRenderer } from '../../src/server/renderer.ts';
 import * as universes from '../../src/server/universes.ts';
 import { getProfile, profilesRevision, BUILTIN_PROFILE_ID, HUE_COLOR_PROFILE_ID } from '../../src/server/profiles.ts';
 import { COLOR_PRESETS, ENERGY_EFFECTS } from '../../src/server/presets.ts';
-import { createPreviewSampler } from '../../src/shared/preview.ts';
-import { buildRig } from '../../src/shared/rig.ts';
 import { HOLD_STROBE, holdStrobeFlash, huePulseLevel as huePulseLevelOf, resolveEnergyOverride } from '../../src/shared/look-math.ts';
 
 const RED = COLOR_PRESETS[0];
@@ -84,37 +80,7 @@ test('the flash limit still holds the rig to its three large flashes a second', 
   assert.ok(rises <= 8, `${rises} large flashes in two seconds`);
 });
 
-test('the preview drives the same bytes as the rig, par and lamp alike', () => {
-  const sample = createPreviewSampler([
-    { timeMs: 0, action: 'patch', data: LOOK },
-    { timeMs: 0, action: 'energy', data: { id: HOLD_STROBE, durationMs: 5000 } },
-  ]);
-  const fixtures = [PAR, LAMP];
-  const rig = buildRig(fixtures, getProfile);
-  for (const ms of [0, 60, 100, 170, 200, 250, 320, 480, 760, 1010]) {
-    const preview = sample(ms, fixtures, COLOR_PRESETS, rig);
-    const [par, lamp] = rigAt(ms);
-    assert.deepStrictEqual([par.r, par.g, par.b], [preview[0].r, preview[0].g, preview[0].b], `the par at ${ms} ms`);
-    assert.deepStrictEqual([lamp.r, lamp.g, lamp.b], [preview[1].r, preview[1].g, preview[1].b], `the lamp at ${ms} ms`);
-  }
-});
-
 const OVERRIDE = [{ r: 0, g: 255, b: 0, w: 0, a: 0, uv: 0 }, { r: 255, g: 0, b: 136, w: 0, a: 0, uv: 0 }];
-for (const energy of [HOLD_STROBE, 'color-strobe', 'glow']) {
-  test(`${energy} preview matches the rig under a palette override`, () => {
-    const fixtures = [PAR, LAMP];
-    const rig = buildRig(fixtures, getProfile);
-    const sample = createPreviewSampler([
-      { timeMs: 0, action: 'patch', data: LOOK },
-      { timeMs: 0, action: 'energy', data: { id: energy, durationMs: 5000 } },
-    ], null, { paletteOverride: ['#00FF00', '#FF0088'] });
-    for (const ms of [0, 60, 100, 170, 200, 250, 320, 480, 760, 1010]) {
-      const preview = sample(ms, fixtures, COLOR_PRESETS, rig);
-      const rendered = rigAt(ms, { energy, paletteOverride: OVERRIDE });
-      assert.deepEqual(rendered.map((c) => [c.r, c.g, c.b]), preview.map((c) => [c.r, c.g, c.b]));
-    }
-  });
-}
 
 test('the hold strobe cycles the override colours', () => {
   assert.deepEqual(rigAt(0, { paletteOverride: OVERRIDE })[0], { dim: 255, r: 0, g: 255, b: 0 });

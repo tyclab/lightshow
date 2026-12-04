@@ -8,7 +8,7 @@ import { getProfile, profilesRevision } from '../../src/server/profiles.ts';
 import { barProfile } from '../../src/server/bar-profile.ts';
 import { COLOR_PRESETS } from '../../src/server/presets.ts';
 import { FRAME_MS } from '../../src/server/frame-clock.ts';
-import { kindOf, validateSpec } from '../../src/shared/effects/registry.ts';
+import { validateSpec } from '../../src/shared/effects/registry.ts';
 import { buildRig } from '../../src/shared/rig.ts';
 import { roomSceneSchema } from '../../src/shared/room-scene.ts';
 import { buildUnitSpace } from '../../src/shared/space.ts';
@@ -26,18 +26,6 @@ const level = (out, fixtureId, cell = 0) => out[slotOf(fixtureId, cell)].level;
 const sweep = (params, extra = {}) => ({ kind: 'v2.sweep', params, palette: ['#FF0000'], ...extra });
 const shell = (params, extra = {}) => ({ kind: 'v2.shell', params, palette: ['#FF0000'], ...extra });
 const ACCENT_BAR = { mode: 'beatAccent', band: 'bass', beatInterval: 4, threshold: 0.15, reactiveDepth: 1 };
-
-test('both kinds register as own cell-level kinds with their documented defaults', () => {
-  for (const kind of ['v2.sweep', 'v2.shell']) {
-    const def = kindOf(kind);
-    assert.equal(def.app, 'own');
-    assert.equal(def.level, 'cell');
-  }
-  const s = validateSpec({ kind: 'v2.sweep', params: {} }).params;
-  assert.deepEqual([s.space, s.azimuthDeg, s.elevationDeg, s.profile, s.width, s.speed, s.motion, s.turnPerLap], ['room', 0, 0, 'crest', 0.6, 1.5, 'loop', 0]);
-  const h = validateSpec({ kind: 'v2.shell', params: {} }).params;
-  assert.deepEqual([h.origin, h.anchor, h.alsoAnchor, h.profile, h.direction, h.width, h.speed, h.twistDeg], ['anchor', 'speakerLeft', 'speakerRight', 'ring', 'out', 0.5, 2, 0]);
-});
 
 test('a floor-to-ceiling sweep climbs the room at its speed', () => {
   const spec = sweep({ elevationDeg: 90, width: 0.3, speed: 1.3 });

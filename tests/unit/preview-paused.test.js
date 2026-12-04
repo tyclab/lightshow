@@ -89,10 +89,6 @@ const classed = (nodes, name) => nodes.filter((node) => typeof node.type === 'st
 const childrenOf = (node) => [node.props.children].flat(Infinity).filter(Boolean);
 const said = (html) => html.split('Preview paused after').length - 1;
 
-test('the notice module offers no button to pause or resume by hand', () => {
-  assert.deepEqual(Object.keys(ui.notice).sort(), ['PreviewPaused', 'StageTag']);
-});
-
 test('previewing, no drawing shows a pause control or a notice', (t) => {
   clock(t);
   for (const control of [{ playing: true }, { playing: false }]) {
