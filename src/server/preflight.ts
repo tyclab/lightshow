@@ -187,7 +187,7 @@ async function checkArtnet({ probe = probeSend, discover = discoverNodes, discov
 }
 
 /**
- * The engine: is it rendering, where, and have its frames been going out on
+ * The engine: has it timed a frame, where, and have its frames been going out on
  * time? A frame half a period late is visibly off the beat grid, and on the
  * main thread that is what a busy server does to the rig — which is why the
  * engine has a thread of its own, and why this says so when it has not.
@@ -203,7 +203,15 @@ function checkEngine(status: EngineStatus = engineStatus(), { standalone = false
     return { id: 'engine', label, status: FAIL, detail: 'Not rendering.', fix: 'Restart the server.' };
   }
   const where = status.thread === 'worker' ? 'on its own thread' : 'on the main thread';
-  const timing = status.frames && status.renderMs && status.lateMs
+  // A thread is not a frame: until one has been timed there is no rendering to report.
+  if (!status.frames) {
+    return {
+      id: 'engine', label, status: WARN,
+      detail: `Started ${where}${status.fellBack ? `, because ${status.fellBack}` : ''}, but no frame has been timed yet.`,
+      fix: 'Run the check again in a few seconds. If it still times none, restart the server.',
+    };
+  }
+  const timing = status.renderMs && status.lateMs
     ? ` ${status.rate} frames a second; ${status.renderMs.p95} ms to render a frame (p95), `
       + `${status.lateMs.p95} ms late at most on 19 frames of 20.`
     : '';

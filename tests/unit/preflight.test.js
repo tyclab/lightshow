@@ -489,6 +489,7 @@ test('frames dropped in the last minute, or many late ones, are a warning with t
 test('a stall at start-up stops warning once it is a minute old', () => {
   let now = 0;
   const stats = new FrameStats(1000 / 44, 60, () => now);
+  stats.record(0, 0.2);
   stats.skip(120, now);
   const engine = () => ({ thread: 'worker', fellBack: null, rate: 44, ...stats.summary() });
   now = 5_000;
@@ -509,6 +510,18 @@ test('an engine that fell back to the main thread says why', () => {
   const r = checkEngine({ thread: 'main', fellBack: 'the engine thread could not start (exit 1)', lateFrames: 0, skippedFramesLastMinute: 0, skippedFramesTotal: 0, ...timing });
   assert.strictEqual(r.status, 'warn');
   assert.ok(r.detail);
+});
+
+test('an engine with a thread and no frame timed yet is not reported as rendering', () => {
+  for (const frames of [0, undefined]) {
+    const r = checkEngine({ thread: 'worker', fellBack: null, rate: 44, lateFrames: 0, skippedFramesLastMinute: 0, frames });
+    assert.strictEqual(r.status, 'warn');
+    assert.strictEqual(r.detail, 'Started on its own thread, but no frame has been timed yet.');
+    assert.ok(r.fix);
+  }
+  const fellBack = checkEngine({ thread: 'main', fellBack: 'the engine thread could not start (exit 1)', frames: 0 });
+  assert.strictEqual(fellBack.status, 'warn');
+  assert.strictEqual(fellBack.detail, 'Started on the main thread, because the engine thread could not start (exit 1), but no frame has been timed yet.');
 });
 
 test('an engine that is not running fails', () => {
