@@ -282,17 +282,6 @@ main {
 }
 
 /* =============================================================
-   COMMAND BAR (sticky, always-visible live ops)
-   ============================================================= */
-
-/* — Tempo block — */
-/* What the pattern clock keeps time by: Live / Tap. */
-
-/* — Transport block — */
-
-/* — Energy strip — */
-
-/* =============================================================
    MODE TABS
    ============================================================= */
 .mode-nav {
@@ -545,15 +534,7 @@ main {
 .perform-pad:focus-visible { outline: .125rem solid var(--accent); outline-offset: .1875rem; }
 .perform-pad.active { background: var(--accent-fill); border-color: var(--accent); color: var(--text-on-accent); }
 .perform-pad.active .perform-pad-hint { color: var(--text-on-accent); opacity: .9; }
-.pad-blackout { border-color: var(--amber); }
-.pad-blackout.active { background: var(--wash-amber); border-color: var(--amber); color: var(--text-amber); }
-.pad-blinder.active, .pad-white-strobe.active { background: var(--text); border-color: var(--text); color: var(--bg); }
-.pad-blinder.active .perform-pad-hint, .pad-white-strobe.active .perform-pad-hint { color: var(--bg); opacity: .75; }
-.pad-uv-wash.active { background: #7c3aed; border-color: #7c3aed; }
-.pad-kill.active { background: #000; border-color: var(--text); }
 .pad-tap { border-style: dashed; }
-.perform-latch { grid-column: 1 / -1; display: inline-flex; align-items: center; gap: 10px; min-height: 44px; font-size: 15px; cursor: pointer; }
-.perform-latch input { width: 24px; height: 24px; accent-color: var(--accent); }
 
 /* Clear of the floating shortcuts button. */
 .perform-view { padding-bottom: 48px; }
@@ -802,7 +783,6 @@ button { font-family: inherit; cursor: pointer; }
 .btn.sm   { padding: 4px 9px;  font-size: 11px; border-radius: var(--radius-sm); }
 .btn.xs   { padding: 0 6px;    font-size: 11px; border-radius: 5px; line-height: 1.5; }
 .btn.icon { padding: 5px 10px; font-size: 13px; }
-.btn.block { width: 100%; justify-content: center; }
 
 /* =============================================================
    SLIDERS
@@ -2566,7 +2546,6 @@ input[type=range]::-moz-range-thumb {
 .override-swatches span { flex: 1; }
 .override-swatches .random { background: repeating-linear-gradient(45deg, #f43f5e 0 4px, #22d3ee 4px 8px, #facc15 8px 12px); }
 .override-name { font-size: 13px; text-align: left; }
-.override-custom { font-size: 13px; color: var(--muted); }
 .perform-audio { display: flex; flex-direction: column; gap: 8px; padding: 10px 12px; background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); }
 .audio-master summary { cursor: pointer; min-height: 44px; display: flex; align-items: center; }
 .audio-master fieldset { border: 0; padding: 0; margin: 0; display: grid; gap: 12px; grid-template-columns: repeat(auto-fit, minmax(min(100%, 180px), 1fr)); }
