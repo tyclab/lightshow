@@ -236,6 +236,104 @@ class Sections(unittest.TestCase):
 
 
 @needs_numpy
+class Silence(unittest.TestCase):
+    """SILENCE when the music stops and SOUND when it is back, in turn: the show is dark between the two."""
+
+    LOUD_SEC = 15.0
+
+    def told(self, name, *parts):
+        import numpy as np
+        samples = np.concatenate([np.asarray(part, dtype=np.float32) for part in parts])
+        track = synth.Track(samples, synth.SR, 0.0, [], [], [])
+        return called(hear(name, track), 'SILENCE', 'SOUND')
+
+    def setUp(self):
+        import numpy as np
+        self.loud = synth.even(bars=8).samples
+        self.next = self.loud[:len(self.loud) // 2]
+        self.gap = lambda seconds: np.zeros(int(seconds * synth.SR), dtype=np.float32)
+        self.frame = 1024 / float(synth.SR)
+        self.assertEqual(len(self.loud) / synth.SR, self.LOUD_SEC)
+
+    def assertAt(self, event, kind, second, within=0.1):
+        self.assertEqual(event.type, kind)
+        self.assertGreater(event.t, second - self.frame, f'{kind} at {event.t}')
+        self.assertLess(event.t, second + within, f'{kind} at {event.t}')
+
+    def test_a_far_quieter_track_is_back_at_its_first_sound(self):
+        """After a pause of digital silence, long or short, the next track is sound however quiet it is against the last."""
+        events = self.told('quieter-tracks', self.loud, self.gap(5.0), self.next * 0.08, self.gap(1.0), self.next * 0.02)
+        second = self.LOUD_SEC + 5.0 + len(self.next) / synth.SR
+        self.assertEqual([e.type for e in events], ['SILENCE', 'SOUND', 'SILENCE', 'SOUND'])
+        self.assertAt(events[0], 'SILENCE', self.LOUD_SEC)
+        self.assertAt(events[1], 'SOUND', self.LOUD_SEC + 5.0)
+        self.assertAt(events[2], 'SILENCE', second)
+        self.assertAt(events[3], 'SOUND', second + 1.0)
+
+    def test_hiss_in_a_pause_is_not_sound(self):
+        """Steady hiss is what the pause holds, at the floor of digital silence or far over it: the music ends the pause."""
+        for level in (0.001, 0.01, 0.05):
+            with self.subTest(hiss=level):
+                hiss = synth.noise(20.0).samples * level
+                events = self.told(f'hiss-{level}', self.loud, hiss, self.next)
+                self.assertEqual([e.type for e in events], ['SILENCE', 'SOUND'])
+                self.assertAt(events[1], 'SOUND', self.LOUD_SEC + 20.0)
+
+    def test_a_quiet_track_over_hiss_is_sound(self):
+        import numpy as np
+        hiss = synth.noise(30.0).samples * 0.001
+        quiet = self.next * 0.08 + hiss[:len(self.next)]
+        events = self.told('quiet-over-hiss', self.loud, hiss[:int(6.0 * synth.SR)], quiet)
+        self.assertEqual([e.type for e in events], ['SILENCE', 'SOUND'])
+        self.assertAt(events[1], 'SOUND', self.LOUD_SEC + 6.0)
+
+    def test_a_click_in_a_long_pause_is_silence_again(self):
+        """Once the last seconds hold only the pause, no loud level is left to fall under: digital silence after a sound is silence."""
+        click = synth.kick() * 0.5
+        events = self.told('click', self.loud, self.gap(15.0), click, self.gap(15.0), self.next)
+        at = self.LOUD_SEC + 15.0
+        self.assertEqual([e.type for e in events], ['SILENCE', 'SOUND', 'SILENCE', 'SOUND'])
+        self.assertAt(events[1], 'SOUND', at)
+        self.assertAt(events[2], 'SILENCE', at + len(click) / synth.SR, within=0.2)
+        self.assertAt(events[3], 'SOUND', at + len(click) / synth.SR + 15.0)
+
+    def test_a_soft_passage_with_no_pause_before_it_is_back_once_it_is_the_music(self):
+        """Under a twentieth of the last track with no gap it is first a silence; when the last seconds hold it alone, it is the music."""
+        from analysis.config import RealtimeConfig
+        events = self.told('soft-no-gap', self.loud, synth.four_on_the_floor(bars=8).samples * 0.03)
+        self.assertEqual([e.type for e in events], ['SILENCE', 'SOUND'])
+        self.assertGreater(events[1].t, self.LOUD_SEC + 1.0)
+        self.assertLess(events[1].t, self.LOUD_SEC + RealtimeConfig().history_sec)
+
+    def test_a_passage_between_the_two_shares_keeps_the_dark(self):
+        """Called under a twentieth of the loud level, a silence ends at a fifth of it: a tenth is neither."""
+        steps = [self.loud, self.loud[:2 * synth.SR] * 0.03, self.loud[:4 * synth.SR] * 0.1, self.loud[:4 * synth.SR] * 0.3]
+        events = self.told('between-the-shares', *steps)
+        self.assertEqual([e.type for e in events], ['SILENCE', 'SOUND'])
+        self.assertAt(events[1], 'SOUND', self.LOUD_SEC + 2.0 + 4.0)
+
+    def test_a_rest_in_the_music_is_dark_and_the_return_is_sound_before_its_drop(self):
+        track = synth.arrangement([('intro', 8, synth.QUIET), ('loud', 8, synth.LOUD),
+                                   ('rest', 1, synth.REST), ('drop', 8, synth.LOUD)])
+        events = called(hear('rest-loud', track), 'SILENCE', 'SOUND', 'DROP')
+        self.assertEqual([e.type for e in events], ['SILENCE', 'SOUND', 'DROP'])
+        self.assertAt(events[1], 'SOUND', track.drops[0]['t'])
+
+    def test_a_hush_stays_dark_until_the_music_is_back(self):
+        """Four bars far under the music, with notes of their own, do not reach a fifth of it."""
+        hush = dict(kick=False, snare=False, hats=False, bass=0.004)
+        track = synth.arrangement([('intro', 8, synth.QUIET), ('loud', 8, synth.LOUD),
+                                   ('hush', 4, hush), ('drop', 8, synth.LOUD)])
+        events = called(hear('hush', track), 'SILENCE', 'SOUND')
+        self.assertEqual([e.type for e in events], ['SILENCE', 'SOUND'])
+        self.assertAt(events[1], 'SOUND', track.drops[0]['t'])
+
+    def test_music_without_a_pause_and_silence_from_the_start_tell_nothing(self):
+        self.assertEqual(called(hear('even', synth.even()), 'SILENCE', 'SOUND'), [])
+        self.assertEqual(called(hear('silence', synth.silence(6.0)), 'SILENCE', 'SOUND'), [])
+
+
+@needs_numpy
 class Bands(unittest.TestCase):
     def test_a_band_the_sample_rate_cannot_carry_reads_none(self):
         """At 22.05 kHz nothing above 11 kHz is heard: `air`, 12-20 kHz, is not

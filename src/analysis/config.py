@@ -43,6 +43,14 @@ class RealtimeConfig:
     quiet_rms: float = 1e-4
     #: Longer than any rest within a track, so music is never thinned out, yet short enough to idle soon after it stops.
     quiet_after_sec: float = 3.0
+    #: A silence is called under this share of the loud level of the last `history_sec`, held for `silence_after_sec`.
+    silence_share: float = 0.05
+    silence_after_sec: float = 0.4
+    #: Sound is back at four times the share the silence was called under, so a passage at that edge does not flicker.
+    sound_share: float = 0.2
+    #: ... and at this multiple of the quietest quarter second the pause held. Measured on the test tracks: hiss
+    #: peaks at 1.09 of it, a sustained tone at 1.07, the flattest drum mix at 1.53, a kick and bass pattern at 4.
+    sound_over_pause: float = 1.5
     #: A section is judged on its last two seconds, a bar at 120 BPM: the rise and fall inside a bar average out.
     section_recent_sec: float = 2.0
     #: How far those seconds must leave the passage before them, as a share of its level: 3.8 dB up, 6.9 dB down.
