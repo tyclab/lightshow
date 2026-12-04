@@ -168,7 +168,7 @@ const PRESET_ROWS = ui.CATALOGUE.filter((p) => !p.legacy).map((p) => ({
   ...ui.tagFields(ui.specTags(p.spec, { pixel: !!p.pixel })),
 }));
 const LEGACY_ROWS = ui.CATALOGUE.filter((p) => p.legacy)
-  .map(({ id, name, desc, party, preset }) => ({ id, name, desc, party, ...(preset ? { preset } : {}), legacy: true, ...ui.tagFields(ui.legacyTags(id)) }));
+  .map(({ id, name, desc, party }) => ({ id, name, desc, party, legacy: true, ...ui.tagFields(ui.legacyTags(id)) }));
 const UPSTREAM_ROWS = [
   { id: 'chase', name: 'Chase →', desc: 'One fixture at a time, forward', legacy: true, ...ui.tagFields(ui.legacyTags('chase')) },
   { id: 'gradient', name: 'Gradient', desc: 'The look\'s colours as a gradient scrolling across the rig', pixel: true, legacy: true, ...ui.tagFields(ui.legacyTags('gradient')) },
@@ -659,20 +659,16 @@ test("recommended settings preserve the name and copy family defaults", () => {
 
 // ── Perform: pads and the strobe ─────────────────────────────────────────────
 
-test('pad editor offers playable presets and migrated legacy looks', () => {
+test('pad editor offers playable presets, and no classic look', () => {
   const rows = [{ id: 'u1', name: 'My Domino', user: true }, ...PATTERN_ROWS];
-  const presets = ui.padChoices(rows, ['chase', 'confetti']);
+  const presets = ui.padChoices(rows, ['chase', 'confetti', 'hd.voltageConfetti']);
   const values = presets.map((c) => c.value);
   // Every saved and built-in preset once, by its own id, whatever the id looks like.
   assert.deepStrictEqual([...values].sort(), ['preset:u1', ...PRESET_ROWS.map((r) => `preset:${r.id}`)].sort());
-  // The favourites lead: chase is no preset and offers none; confetti offers Voltage Confetti, under its own name.
+  // The favourites lead: chase and confetti are classic looks, which no pad plays, and offer nothing.
   assert.deepStrictEqual(presets.slice(0, 2), [
     { value: 'preset:hd.voltageConfetti', name: 'Voltage Confetti' }, { value: 'preset:u1', name: 'My Domino' },
   ]);
-  // Then the other looks' presets in the looks' order, before the rest of the catalogue.
-  const linked = LEGACY_ROWS.filter((r) => r.preset && r.id !== 'confetti').map((r) => `preset:${r.preset}`);
-  assert.deepStrictEqual(values.slice(2, 2 + linked.length), linked);
-  assert.ok(values.every((value) => value.startsWith('preset:')), 'presets only: a pad plays no pattern');
 });
 
 test("pad editor serializes the fields stored by the server", () => {

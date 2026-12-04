@@ -88,7 +88,8 @@ these rulings came from (#108, #113, #126, #204 to #210) are in git history.
   variant of a listed effect) are listed under Setup → Effect settings, by family, to be judged
   on the lamps: asked whether to show them again for judging or to delete them now, the operator
   answered "Show for judging". Nothing else changes for them: Show's list and the other pickers
-  leave out a `retired` row as before. He says per family what stays; no control records a
+  leave out a `retired` row as before, and Show's Audio-reactive group still offers that family's
+  seven looks while one of them is selected. He says per family what stays; no control records a
   verdict.
 - 2026-12-02, no stage has a Pause preview or a Resume preview button; the preview pauses only by
   idleness (replacing "A preview can be paused" of 2026-11-15). On the button beside the

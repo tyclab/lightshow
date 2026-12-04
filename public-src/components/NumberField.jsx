@@ -30,7 +30,7 @@ export function NumberField({ label, value, step = 1, min, max, onChange }) {
   const [, redraw] = useState(0);
   const done = () => { draft.commit(parseNumber, onChange); redraw((n) => n + 1); };
   return (
-    <label class="seq-field">
+    <label class="automation-field">
       <span>{label}</span>
       <input type="number" step={step} min={min} max={max} value={draft.shown(value)}
         onFocus={() => draft.focus(value)}

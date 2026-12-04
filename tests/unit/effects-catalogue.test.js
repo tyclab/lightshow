@@ -3,7 +3,7 @@
 // and the pattern list the pickers receive.
 import test from 'node:test';
 import assert from 'node:assert';
-import { LEGACY_PRESETS, V2_ALIASES } from '../../src/shared/effects/catalogue.ts';
+import { LEGACY_PRESETS } from '../../src/shared/effects/catalogue.ts';
 import { CLASSIC_REDIRECTS } from '../../src/shared/effects/v2/classic.ts';
 import { V2_PRESETS } from '../../src/shared/effects/v2/presets.ts';
 import { CATALOGUE, FAMILIES, presetById } from '../../src/shared/effects/index.ts';
@@ -48,7 +48,6 @@ test("preset picker rows carry catalogue metadata", () => {
   assert.ok(row.family);
   assert.strictEqual(row.rapidFlash, true);
   assert.strictEqual(presetById('hd.auroraDrift').id, 'v2.grooveWave.2d');
-  assert.strictEqual(presetById('position-chase').preset, LEGACY_PRESETS.find((p) => p.name === 'Neon Domino').id);
   assert.ok(PRESET_ROWS.some((p) => p.id === 'palette-strobe' && !('legacy' in p)));
 });
 
@@ -220,12 +219,6 @@ test("Disco presets share their genre catalogue", () => {
 
 });
 
-// The own looks modelled on a Party preset, and the preset they offer beside them.
-const LINKS = {
-  'position-chase': 'Neon Domino', 'radial-pulse': 'Bass Bloom', 'spatial-wash': 'Aurora Drift', 'bounce-scan': 'Prism Ricochet',
-  streak: 'Meteor Shower', starlight: 'Starlight Scatter', breathe: 'Velvet Breath', 'volume-gate': 'Afterglow Gate', confetti: 'Voltage Confetti',
-};
-
 test("own looks retain legacy pattern metadata", () => {
   const legacy = CATALOGUE.filter((p) => p.legacy);
   assert.deepStrictEqual(legacy.map((p) => p.id), LOOKS);
@@ -234,17 +227,10 @@ test("own looks retain legacy pattern metadata", () => {
     assert.ok(p.id in PATTERN_FUNCS, p.id);
     assert.deepStrictEqual([p.app, p.family, p.party], ['own', 'own.party', true], p.id);
     const pattern = PATTERNS.find((x) => x.id === p.id);
-    assert.deepStrictEqual({ id: p.id, name: p.name, desc: p.desc, party: true, legacy: true, ...(p.preset ? { preset: p.preset } : {}),
+    assert.deepStrictEqual({ id: p.id, name: p.name, desc: p.desc, party: true, legacy: true,
       ...(RAPID_PATTERNS.has(p.id) ? { rapidFlash: true } : {}), ...tagFields(legacyTags(p.id)) }, pattern, p.id);
-    if (p.id in LINKS) {
-      const target = presetById(p.preset);
-      assert.strictEqual(target.id, V2_ALIASES[p.preset], p.id);
-      assert.ok(target.app === 'own' && !target.legacy, p.id);
-    } else {
-      assert.ok(!('preset' in p), `${p.id} claims no equivalent`);
-    }
   }
-  // A link is an offer in the picker, never an alias.
+  // A classic look's id names its own row, never a preset.
   assert.strictEqual(presetById('position-chase').id, 'position-chase');
 });
 

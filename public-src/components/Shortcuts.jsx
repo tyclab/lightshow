@@ -12,7 +12,7 @@ const DIGITS = [...VIEWS.map((view) => ({ view: view.id, keys: [view.key], what:
 
 export const SHORTCUTS = [
   {
-    group: 'Transport',
+    group: 'Tempo and views',
     items: [
       { keys: ['Space'], what: 'Tap tempo — tap along to set the BPM (also after clicking a button)' },
       { keys: ['E'], what: 'Choose the main effect: Show with its effects search ready (not while the Visualizer picture arrives)' },

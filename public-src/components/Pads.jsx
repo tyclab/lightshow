@@ -36,20 +36,10 @@ function contentRows(rows, favourites = []) {
 /**
  * What the editor offers, as { value, name }: every saved and built-in preset
  * once under kind `preset`, in contentRows' order. A legacy row has no spec
- * and plays from no pad: one modelled on a preset offers that preset in its
- * place, under the preset's name; the rest offer nothing.
+ * and plays from no pad, so it offers nothing.
  */
 export function padChoices(rows, favourites = []) {
-  const byId = new Map(rows.map((r) => [r.id, r]));
-  const seen = new Set();
-  const presets = [];
-  for (const row of contentRows(rows, favourites)) {
-    const target = row.legacy ? byId.get(row.preset) : row;
-    if (!target || target.legacy || target.retired || seen.has(target.id)) continue;
-    seen.add(target.id);
-    presets.push({ value: `preset:${target.id}`, name: target.name });
-  }
-  return presets;
+  return contentRows(rows, favourites).filter((row) => !row.legacy && !row.retired).map((row) => ({ value: `preset:${row.id}`, name: row.name }));
 }
 
 /** What PUT /api/pads/:bank/:slot takes, from the editor's fields. */

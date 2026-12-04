@@ -86,6 +86,20 @@ test('a built-in, changed and saved as a copy, lists as a preset of your own', a
   expect(violations).toEqual([]);
 });
 
+// The deleted preset's row leaves the list: the focus goes to the row of what plays, not to the page (show-settings.spec.js
+// holds both orders in which the sheet and the row can go).
+test('a preset deleted from its own sheet leaves the focus on the row of what plays', async ({ page, request }) => {
+  const chase = (await (await request.get('/api/effects')).json()).builtin.find((preset) => preset.id === 'v2.chase');
+  const { preset } = await (await request.post('/api/effects', { data: { name: NAME, spec: chase.spec } })).json();
+  await open(page, 'effects');
+  await editRow(page, preset.id, NAME).click();
+  const sheet = page.getByRole('dialog', { name: 'Edit effect' });
+  await sheet.getByRole('button', { name: 'Delete', exact: true }).click();
+  await expect(sheet).toHaveCount(0);
+  await expect(page.locator(`.pattern-btn[data-id="${preset.id}"]`)).toHaveCount(0);
+  await expect(page.locator('.effects-catalogue .pattern-btn.active')).toBeFocused();
+});
+
 async function editedDomino(page) {
   await open(page, 'effects');
   await page.getByLabel('Search effects').fill('Chase');

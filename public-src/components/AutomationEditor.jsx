@@ -22,8 +22,8 @@ export function AutomationEditor({ name, kind, unit, value, onChange }) {
     onChange(next.mode === 'none' ? null : next);
   };
   return (
-    <div class="seq-automation">
-      <label class="seq-field"><span>{name}</span>
+    <div class="automation-editor">
+      <label class="automation-field"><span>{name}</span>
         <select aria-label={`${name} automation mode`} value={a.mode} onChange={(e) => set({ mode: e.currentTarget.value })}>
           {AUTOMATION_MODES.map((m) => <option key={m} value={m}>{m}</option>)}
         </select></label>
@@ -31,7 +31,7 @@ export function AutomationEditor({ name, kind, unit, value, onChange }) {
       <NumberField label="min" value={a.min} min={range.lo} max={range.hi} step={1} onChange={(v) => set({ min: v })} />
       <NumberField label="max" value={a.max} min={range.lo} max={range.hi} step={1} onChange={(v) => set({ max: v })} />
       {a.mode === 'target' && <NumberField label="target" value={a.target} min={range.lo} max={range.hi} step={1} onChange={(v) => set({ target: v })} />}
-      {a.mode !== 'none' && a.mode !== 'target' && <label class="seq-field"><span>Direction</span>
+      {a.mode !== 'none' && a.mode !== 'target' && <label class="automation-field"><span>Direction</span>
         <select aria-label={`${name} automation direction`} value={a.growing ? 'up' : 'down'} onChange={(e) => set({ growing: e.target.value === 'up' })}>
           <option value="up">Increasing first</option><option value="down">Decreasing first</option>
         </select></label>}

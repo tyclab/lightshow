@@ -119,6 +119,11 @@ export function ShowEffects() {
   const focused = found.find((row) => row.id === focusId) || found.find((row) => row.id === playingId) || found[0];
   const choose = (row) => tapRow(row, !!s.safety?.photosensitivityAcknowledged, setConfirm);
   const editing = editingSig.value;
+  // The tile of what plays, or the first: where the focus goes when a deleted preset's tile leaves.
+  const afterDelete = (gone) => {
+    const left = [...(list.current?.querySelectorAll('.contained-row') || [])].filter((button) => button.dataset.effect !== gone);
+    return left.find((button) => button.getAttribute('aria-current') === 'true') || left[0];
+  };
   // What the editor has settings for, read once for every tile: from the library and the rows the editor itself reads.
   const editable = useMemo(() => new Set([...(s.effects || []), ...(s.patterns || [])].map((row) => row.id)
     .filter((effect) => effectHasSettings(effect, lib, s.patterns || []))), [lib, s.patterns, s.effects]);
@@ -228,7 +233,8 @@ export function ShowEffects() {
       </div>
       <p class="contained-help" id={`${id}-help`}>Arrow keys to browse · Enter or Space to select. Enter in search moves into the list.</p>
     </section>}
-    {editing && <InspectorSheet id={editing} onSelect={editEffect} onPlay={(effect) => playId(effect, allRows, choose)} onClose={() => editEffect(null)} />}
+    {editing && <InspectorSheet id={editing} onSelect={editEffect} onPlay={(effect) => playId(effect, allRows, choose)} onClose={() => editEffect(null)}
+      afterDelete={afterDelete} />}
     {confirm && <Photosensitivity preset={confirm} onCancel={() => setConfirm(null)}
       onConfirm={async () => { const row = confirm; setConfirm(null); await acknowledgeThen(() => send({ pattern: row.id })); }} />}
   </>;

@@ -53,11 +53,9 @@ const COMMON_RULES = {
 export default [
   {
     ignores: [
-      'node_modules/**',
       '.render-reference/**',
       'public/app.bundle.js',      // generated
       'public/chunks/**',          // generated
-      'tests/fixtures/**',
       '.venv/**',
     ],
   },

@@ -222,14 +222,23 @@ export function usePress(onTap, onLongPress) {
   return press.current.handlers;
 }
 
-/** The inspector as a sheet over the page: opened by Edit or a long press, closed by Close, Escape or the veil. */
-export function InspectorSheet({ id, onSelect, onPlay, onClose }) {
+/**
+ * The inspector as a sheet over the page: opened by Edit or a long press, closed by Close, Escape or the veil. A preset
+ * deleted in it takes its tile or row from the page, before the sheet closes or after: the focus then goes to the
+ * element `afterDelete` names for that id, not back to the pencil that leaves.
+ */
+export function InspectorSheet({ id, onSelect, onPlay, onClose, afterDelete }) {
   const box = useRef(null);
-  useFocusTrap(box, true, onClose);
+  const deleted = useRef(null);
+  const host = useRef(null);
+  host.current = afterDelete;
+  useFocusTrap(box, true, onClose, () => (deleted.current && host.current ? host.current(deleted.current) : null));
+  // The editor selects nothing only after it deleted its preset.
+  const select = (next) => { if (next === null) deleted.current = id; onSelect(next); };
   return (
     <div class="effect-sheet-veil" onClick={(e) => { if (e.target === e.currentTarget) onClose(); }}>
       <div ref={box} class="effect-sheet" role="dialog" aria-modal="true" aria-label="Edit effect" tabIndex={-1}>
-        <Inspector id={id} onSelect={onSelect} onPlay={onPlay} onClose={onClose} stage />
+        <Inspector id={id} onSelect={select} onPlay={onPlay} onClose={onClose} stage />
       </div>
     </div>
   );
@@ -241,7 +250,7 @@ function TagName({ tag }) {
   return name.endsWith(' ⚡') ? <>{name.slice(0, -2)} <span aria-hidden="true">⚡</span></> : name;
 }
 
-/** A look's tags as badges, on its pad and its row alike; a reaction says where its input comes from. */
+/** A look's tags as badges on its row; a reaction says where its input comes from. */
 function TagBadges({ row }) {
   const tags = tagsOf(row).filter((tag) => TAGS[tag]);
   if (!tags.length && !row.user) return null;
@@ -257,7 +266,7 @@ function TagBadges({ row }) {
           </span>
         );
       })}
-      {row.user && <span class="effect-tag effect-pad-yours">Yours</span>}
+      {row.user && <span class="effect-tag effect-tag-yours">Yours</span>}
     </span>
   );
 }
@@ -324,6 +333,7 @@ export function Effects() {
   const filters = filtersSig.value;
   const [favourites, setFavourites] = useState(readFavourites);
   const [confirm, setConfirm] = useState(null);
+  const card = useRef(null);
   const acknowledged = !!(s.safety && s.safety.photosensitivityAcknowledged);
 
   const { allRows, rows, playingId, savedPins, pins, familyId } = catalogueOf(s, lib, families, favourites);
@@ -345,6 +355,11 @@ export function Effects() {
     await acknowledgeThen(() => send({ pattern: row.id }));
   };
   const canEdit = (id) => effectHasSettings(id, lib, s.patterns || []);
+  // The row of what plays, or the first: where the focus goes when a deleted preset's row leaves.
+  const afterDelete = (gone) => {
+    const left = [...(card.current?.querySelectorAll('.pattern-btn') || [])].filter((button) => button.dataset.id !== gone);
+    return left.find((button) => button.classList.contains('active')) || left[0];
+  };
   const toggleFavourite = (id) => {
     const next = pins.includes(id) ? savedPins.filter((x) => familyId(x) !== familyId(id)) : [...savedPins, id];
     setFavourites(next);
@@ -370,7 +385,7 @@ export function Effects() {
   });
 
   return <>
-    <div class="card effects">
+    <div class="card effects" ref={card}>
       <div class="card-title">Effects</div>
       <div class="effects-tools">
         <div class="effects-now" role="status" aria-live="polite">
@@ -443,7 +458,8 @@ export function Effects() {
       )}
     </div>
     <Strobe />
-    {editing && <InspectorSheet id={editing} onSelect={editEffect} onPlay={(id) => playId(id, allRows, tap)} onClose={() => editEffect(null)} />}
+    {editing && <InspectorSheet id={editing} onSelect={editEffect} onPlay={(id) => playId(id, allRows, tap)} onClose={() => editEffect(null)}
+      afterDelete={afterDelete} />}
     {confirm && <PhotosensitivityConfirm preset={confirm} onConfirm={confirmPlay} onCancel={() => setConfirm(null)} />}
   </>;
 }

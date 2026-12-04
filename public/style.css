@@ -22,9 +22,7 @@
   --ink:          #eceef6;
   --dim:          #9aa2b8;
   --faint:        #939bb0;
-  --poles:        linear-gradient(90deg, var(--red), var(--violet) 45%, var(--blue));
   --glow-blue:    0 0 .75rem rgba(90, 162, 255, .9);
-  --glow-amber:   0 0 .5rem rgba(255, 179, 64, .8);
   --glow-red:     0 0 .5rem rgba(255, 74, 61, .8);
   --wash-blue:    rgba(90, 162, 255, .08);
   --wash-amber:   rgba(255, 179, 64, .08);
@@ -58,17 +56,14 @@
   --text-on-accent: var(--ground);
   --accent-2:       var(--violet);
   --accent-3:       var(--led-amber);
-  --accent-4:       var(--red);
 
   /* states: lit is blue, attention is amber, wrong is red; no green */
   --text-red:      var(--red);
   --text-green:    var(--blue);
   --text-amber:    var(--led-amber);
   --text-blue:     var(--blue);
-  --text-on-red:   var(--red);
   --text-on-amber: var(--led-amber);
   --text-on-green: var(--blue);
-  --text-hover:    var(--ink);
   --green:         var(--blue);
   --amber:         var(--led-amber);
 
@@ -81,10 +76,6 @@
   --radius-sm: .5rem;
   --radius-lg: .875rem;
 
-  /* depth comes from the hairline edge; the drawers alone cast a shadow */
-  --shadow-sm: none;
-  --shadow:    none;
-  --shadow-lg: none;
   --glow:      var(--glow-blue);
 }
 
@@ -98,7 +89,7 @@
   --wash-blue: rgba(18, 53, 111, .08);
   --bg-grad: none;
   --text-red: #b3261e; --text-amber: #8a5a00;   /* --red and --led-amber darkened to read on white */
-  --text-on-red: #b3261e; --text-on-amber: #8a5a00;
+  --text-on-amber: #8a5a00;
   --scheme: light;
 }
 @media (prefers-color-scheme: light) {
@@ -110,7 +101,7 @@
     --wash-blue: rgba(18, 53, 111, .08);
     --bg-grad: none;
     --text-red: #b3261e; --text-amber: #8a5a00;
-    --text-on-red: #b3261e; --text-on-amber: #8a5a00;
+    --text-on-amber: #8a5a00;
     --scheme: light;
   }
 }
@@ -280,17 +271,6 @@ main {
   flex: 1;
   padding: 10px 12px 56px;
 }
-
-/* =============================================================
-   COMMAND BAR (sticky, always-visible live ops)
-   ============================================================= */
-
-/* — Tempo block — */
-/* What the pattern clock keeps time by: Live / Tap. */
-
-/* — Transport block — */
-
-/* — Energy strip — */
 
 /* =============================================================
    MODE TABS
@@ -545,15 +525,7 @@ main {
 .perform-pad:focus-visible { outline: .125rem solid var(--accent); outline-offset: .1875rem; }
 .perform-pad.active { background: var(--accent-fill); border-color: var(--accent); color: var(--text-on-accent); }
 .perform-pad.active .perform-pad-hint { color: var(--text-on-accent); opacity: .9; }
-.pad-blackout { border-color: var(--amber); }
-.pad-blackout.active { background: var(--wash-amber); border-color: var(--amber); color: var(--text-amber); }
-.pad-blinder.active, .pad-white-strobe.active { background: var(--text); border-color: var(--text); color: var(--bg); }
-.pad-blinder.active .perform-pad-hint, .pad-white-strobe.active .perform-pad-hint { color: var(--bg); opacity: .75; }
-.pad-uv-wash.active { background: #7c3aed; border-color: #7c3aed; }
-.pad-kill.active { background: #000; border-color: var(--text); }
 .pad-tap { border-style: dashed; }
-.perform-latch { grid-column: 1 / -1; display: inline-flex; align-items: center; gap: 10px; min-height: 44px; font-size: 15px; cursor: pointer; }
-.perform-latch input { width: 24px; height: 24px; accent-color: var(--accent); }
 
 /* Clear of the floating shortcuts button. */
 .perform-view { padding-bottom: 48px; }
@@ -802,7 +774,6 @@ button { font-family: inherit; cursor: pointer; }
 .btn.sm   { padding: 4px 9px;  font-size: 11px; border-radius: var(--radius-sm); }
 .btn.xs   { padding: 0 6px;    font-size: 11px; border-radius: 5px; line-height: 1.5; }
 .btn.icon { padding: 5px 10px; font-size: 13px; }
-.btn.block { width: 100%; justify-content: center; }
 
 /* =============================================================
    SLIDERS
@@ -956,7 +927,7 @@ input[type=range]::-moz-range-thumb {
 .pattern-btn .desc { display: none; }
 
 /* =============================================================
-   EFFECTS — the deck, the tagged catalogue, the inspector
+   EFFECTS — the tagged catalogue, the inspector
    ============================================================= */
 /* The search stays in reach while the catalogue scrolls by; the filters scroll with it, so the list keeps the screen. */
 .effects-tools {
@@ -1028,7 +999,6 @@ input[type=range]::-moz-range-thumb {
 .effects-chip.active { background: var(--accent-fill); border-color: transparent; color: var(--text-on-accent); }
 .effects-chip:focus-visible { outline: .125rem solid var(--accent); outline-offset: .1875rem; }
 
-.effect-pad-yours { color: var(--text-amber); }
 /* A row's star and its pencil, at the row's end. */
 .effect-star, .effect-edit {
   appearance: none;
@@ -1076,7 +1046,7 @@ input[type=range]::-moz-range-thumb {
 }
 .effect-tag-via { font-weight: 400; color: var(--text-blue); }
 .effect-tag.badge-rapid { border-color: var(--amber); color: var(--text-amber); }
-.effect-tag.effect-pad-yours { border-color: var(--amber); }
+.effect-tag.effect-tag-yours { border-color: var(--amber); }
 .effect-row { display: flex; align-items: center; gap: 2px; min-width: 0; }
 .effect-row .pattern-btn { flex: 1; min-width: 0; }
 .effect-mapping { display: block; font-size: 10px; color: var(--muted); }
@@ -2524,9 +2494,9 @@ input[type=range]::-moz-range-thumb {
 /* ── Matrix view, and the automation editor's fields ── */
 .matrix-view { display: flex; flex-direction: column; gap: .86rem; padding: .86rem; min-width: 0; }
 .matrix-now { flex: none; font-size: 1.29rem; color: var(--text); }
-.seq-automation { display: flex; flex-wrap: wrap; gap: .71rem; padding: .71rem; border: var(--hairline) solid var(--border); border-radius: var(--radius); background: var(--card); }
-.seq-field { display: flex; flex-direction: column; gap: 4px; font-size: 12px; color: var(--muted); }
-.seq-field input, .seq-field select { min-height: 44px; min-width: 80px; }
+.automation-editor { display: flex; flex-wrap: wrap; gap: .57rem; padding: .71rem; border: var(--hairline) solid var(--border); border-radius: var(--radius); background: var(--card); }
+.automation-field { display: flex; flex-direction: column; flex: 1 1 5.71rem; gap: .29rem; min-width: 0; font-size: .86rem; color: var(--muted); }
+.automation-field input, .automation-field select { width: 100%; min-width: 5.71rem; min-height: 3.15rem; }
 .matrix-modes { display: flex; flex-wrap: wrap; gap: 8px; }
 .matrix-mode { min-height: 48px; padding: 0 18px; border-radius: 999px; border: 1px solid var(--border-hi); background: var(--card); color: var(--text); font-size: 15px; }
 .matrix-mode.active { background: var(--accent-fill); border-color: var(--accent); color: var(--text-on-accent); }
@@ -2560,9 +2530,6 @@ input[type=range]::-moz-range-thumb {
 .picture-grade-label { font-size: 11px; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; color: var(--muted); }
 .picture-grade-value { font: 650 15px var(--mono); text-align: right; }
 .picture-grade .btn { min-height: 44px; justify-self: start; }
-.live-automation .seq-automation { display: flex; flex-wrap: wrap; gap: 8px; }
-.live-automation .seq-field { flex: 1 1 80px; min-width: 0; }
-.live-automation .seq-field input, .live-automation .seq-field select { width: 100%; }
 .perform-override { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
 .override-pad { display: flex; flex-direction: column; align-items: stretch; gap: 4px; min-width: 88px; min-height: 56px; padding: 6px 8px; border-radius: var(--radius); border: 2px solid var(--border-hi); background: transparent; color: inherit; }
 .override-pad.active { border-color: var(--accent); box-shadow: 0 0 0 2px var(--accent) inset; }
@@ -2570,7 +2537,6 @@ input[type=range]::-moz-range-thumb {
 .override-swatches span { flex: 1; }
 .override-swatches .random { background: repeating-linear-gradient(45deg, #f43f5e 0 4px, #22d3ee 4px 8px, #facc15 8px 12px); }
 .override-name { font-size: 13px; text-align: left; }
-.override-custom { font-size: 13px; color: var(--muted); }
 .perform-audio { display: flex; flex-direction: column; gap: 8px; padding: 10px 12px; background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); }
 .audio-master summary { cursor: pointer; min-height: 44px; display: flex; align-items: center; }
 .audio-master fieldset { border: 0; padding: 0; margin: 0; display: grid; gap: 12px; grid-template-columns: repeat(auto-fit, minmax(min(100%, 180px), 1fr)); }
@@ -2895,7 +2861,6 @@ input[type=range]::-moz-range-thumb {
 .background-controls > label > input[type=range] { flex: 1 1 150px; min-width: 0; }
 .background-controls > label > select { flex: 1; min-width: 0; }
 .background-controls > .hint { margin-top: 10px; }
-.background-controls:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 
 /* =============================================================
    BANDS — the main effect's colours: band channels, colour bars, palettes
