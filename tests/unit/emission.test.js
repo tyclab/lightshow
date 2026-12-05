@@ -376,6 +376,17 @@ test('a shell drawn for a light filters what the light gives the room: its pools
   [(1 + 1) / 2, (tint[1] + 1) / 2, (0 + 1) / 2].forEach((value, c) => assert.ok(Math.abs(out[c] - value) < 1e-6, `${[...out]}`));
 });
 
+test('a fixture of one light on DDP or OpenRGB without a light shape is drawn at the pixel lumen; a Hue lamp and a chosen shape are not', () => {
+  const level = (extra, binding = {}) => inRoom([plain(1, extra)], [at(1, { x: 0, y: 2.6, z: 0 }, binding)]).pools[0].pool.level;
+  const bulb = levelOf(luxOf(BULB_LUMEN, 2.6)), led = levelOf(luxOf(PIXEL_LUMEN, 2.6));
+  close(level({}), bulb, 'a lamp of unknown lumen: a bulb');
+  for (const protocol of ['openrgb', 'ddp']) close(level({ output: { protocol } }), led, `${protocol}: one LED`);
+  close(level({ output: { protocol: 'hue' } }), bulb, 'a Hue lamp without a product stays a bulb');
+  close(level({ output: { protocol: 'openrgb' }, emission: { kind: 'bulb' } }), bulb, 'a chosen shape wins');
+  const aimed = inRoom([plain(1, { output: { protocol: 'openrgb' } })], [at(1, { x: 0, y: 2, z: 0 }, { lightTarget: { x: 0, y: 0, z: 0 } })]).pools[0].pool;
+  close(aimed.level, levelOf(luxOf(PIXEL_LUMEN, 2)), 'aimed, it is still one LED');
+  assert.ok(aimed.level < 0.01);
+});
 test('a pool on the floor is cut to the room its light stands in, and a light on a room\'s edge belongs to the nearest', () => {
   const rooms = [{ id: 'west', label: 'West', polygon: [[-4, -4], [0, -4], [0, 4], [-4, 4]] }, { id: 'east', label: 'East', polygon: [[0.2, -4], [4, -4], [4, 4], [0.2, 4]] }];
   const clip = (x) => inRoom([plain(1)], [at(1, { x, y: 2, z: 0 })], { rooms }).pools[0].pool.clip.room;

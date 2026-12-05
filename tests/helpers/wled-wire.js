@@ -1,5 +1,5 @@
 // What a WLED fixture puts on the wire: its profile, its output span, its DDP route and the DDP packets of one
-// deterministic frame. The same cases ran on the code before ledmaps were read give tests/fixtures/golden/wled-wire.json.
+// deterministic frame. The same cases run on the code before ledmaps were read (b3d63c16, main on 2026-11-09) give tests/fixtures/golden/wled-wire.json.
 import fs from 'node:fs';
 import { readInfo, readSegments, wledProfile, wledSpan } from '../../src/server/wled.ts';
 import { ddpRoutes } from '../../src/server/ddp-routes.ts';

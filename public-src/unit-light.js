@@ -1,4 +1,5 @@
 // Preview RGB is normalized by 255, scaled by the supply gain and encoded for the display by lightCss.
+// A Hue lamp is drawn like every other output, byte / 255, by the operator's choice of 2026-11-24 ("switch hue to linear"), not from a measurement of its bridge's curve.
 
 const encode = (v) => (v <= 0.0031308 ? v * 12.92 : 1.055 * v ** (1 / 2.4) - 0.055);
 

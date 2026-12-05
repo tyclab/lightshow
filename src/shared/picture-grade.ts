@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import { ACHROMATIC, SRGB_DECODE, fromLch, srgbLight, toLch } from './color.ts';
 
-// Input peak below which the picture contribution is zero.
+// Input peak at or below which the picture contribution is zero.
 export const PICTURE_BLACK_POINT_DEFAULT = 0.12;
 export const pictureBlackPointSchema = z.number().min(0).max(0.5);
 

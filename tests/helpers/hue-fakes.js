@@ -10,7 +10,7 @@ export const PAIRED = {
   clientKey: 'aabb', applicationId: 'app-id', entertainmentId: AREA,
 };
 export const RED = [{ id: 0, r: 255, g: 0, b: 0 }];
-/** Synthetic 403 HTML response for rejected-key handling. */
+/** A key the bridge does not know, as two bridge models answered one on 2026-12-03: 403 with this page, not JSON. */
 export const KEY_REFUSED = { status: 403, headers: { 'content-type': 'text/html' },
   raw: '<html><head><title>hue personal wireless lighting</title></head><body><div class="error">Oops, there appears to be no lighting here</div></body></html>' };
 /** Our area, active: channels 0–9, each lighting a lamp of its own. */

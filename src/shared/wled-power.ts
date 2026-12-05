@@ -1,4 +1,4 @@
-// Stage model of WLED 16 current-limiter arithmetic; firmware source locations are cited below.
+// Stage model of WLED's automatic brightness limiter as WLED 16.0.1 computes it: integer steps as in wled00/bus_manager.cpp (bare line numbers below are that file's) and color_fade in wled00/colors.cpp.
 
 /** One digital LED output of a board. */
 export interface SupplyBus {

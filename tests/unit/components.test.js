@@ -335,6 +335,17 @@ test("the entertainment Swirl inspector omits a backlit variant", () => {
   assert.doesNotMatch(html, />Backlit</);
 });
 
+test("Audio-reactive inspector exposes activity and automatic colours", () => {
+  givenLibrary({});
+  const html = ui.html(ui.h(ui.Inspector, { id: 'ldj.visualizer.firework' }));
+  for (const label of ['Active', 'Mellow', 'Auto colours']) assert.match(html, new RegExp(`>${label}<`), label);
+});
+
+test("Disco inspector exposes channels and detectors", () => {
+  givenLibrary({});
+  const html = ui.html(ui.h(ui.Inspector, { id: 'hd.disco.pop' }));
+  for (const label of ['Style', 'Channels', 'Bands', 'Globals', 'Par 1', 'Par 2']) assert.match(html, new RegExp(`>${label}<`), label);
+});
 test("saved preset inspectors permit replacement and deletion", () => {
   givenLibrary({});
   const html = ui.html(ui.h(ui.Inspector, { id: 'u1' }));

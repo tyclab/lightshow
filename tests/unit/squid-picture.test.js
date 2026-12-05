@@ -19,7 +19,7 @@ const ASSETS = path.join(import.meta.dirname, '..', '..', 'assets', 'squid');
 const LOOPS = ['breathing', 'ink', 'deepsea', 'eyes', 'skin', 'skin-water'];
 test.after(() => stopEngine());
 
-// Stored RGB frame hashes for the bundled GIFs.
+// SHA-256, first 16 hex digits, of the frames ImageMagick decodes from the same files (`magick f.gif -coalesce -depth 8 rgb:- | sha256sum`).
 const DECODED = { breathing: [200, 80, '8c194e2545ece88a'], ink: [120, 80, '4cfe0802b36f044d'], deepsea: [200, 80, 'da75e4d3604140a1'],
   eyes: [200, 80, 'f8c2f4461f27a796'], skin: [120, 100, 'e9f9d24972c57032'], 'skin-water': [128, 120, '988695544a66e489'] };
 const decoded = Object.fromEntries(LOOPS.map((name) => [name, decodeGif(fs.readFileSync(path.join(ASSETS, `squid-${name}.gif`)))]));
