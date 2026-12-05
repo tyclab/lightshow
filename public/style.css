@@ -553,6 +553,9 @@ main {
 main.mode-show { --show-top: .71rem; --show-bottom: 3rem; padding-block: var(--show-top) var(--show-bottom); }
 .show-view {
   --show-gap: .86rem; --show-tile: 3.15rem; --show-tile-gap: .43rem; --show-list-pad: .29rem; --show-stage-min: 15rem;
+  /* What stands on the first screen beside the stage and the list: the room card's toolbar and cues, and the effects
+     card from its top edge to its list. */
+  --show-room-rest: 7.75rem; --show-effects-head: 7.82rem;
   --show-effect-min: 13rem; --show-palette-min: 8rem; --show-edit: 2.3rem;
   --show-list-floor: calc(4 * var(--show-tile) + 3 * var(--show-tile-gap) + 2 * var(--show-list-pad) + 2 * var(--hairline));
   container: show / inline-size;
@@ -679,6 +682,12 @@ html:has(.show-fold-toggle[aria-expanded="true"]) { scrollbar-gutter: stable; }
 @container show (min-width: 68.75em) {
   .show-body { grid-template-columns: minmax(0, 1.6fr) minmax(21rem, 1fr); }
   .show-room { grid-column: 1 / -1; }
+  /* The stage gives way to the effects: it takes the height the window leaves above four rows of the list, between its
+     floor and the height it has by itself. */
+  .show-room .stage3d-wrap { height: clamp(var(--show-stage-min),
+    calc(100dvh - var(--header-height, 0rem) - var(--views-height, 0rem) - var(--show-top) - var(--show-bottom)
+      - var(--show-room-rest) - var(--show-gap) - var(--show-effects-head) - var(--show-list-floor)),
+    max(33.333cqi, 40svh)); }
   .show-main > .contained-effects { flex: 1 1 auto; }
   .show-body .contained-scroll { flex: 1 1 0; height: auto; }
   .show-body.picture .contained-effects { flex: none; }

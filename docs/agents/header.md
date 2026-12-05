@@ -48,6 +48,10 @@ these rulings came from (#108, #113, #126, #204 to #210) are in git history.
 - 2026-12-04, replacing the top-right palette placement above: "also reduce Palettes down so home
   3d viiew gets bigger and more space Palettes moves down?" The room spans the view, with effects
   and two rows of palettes below it.
+- 2026-12-05, the room gives way to the effects list: shown that the full-width room left no row
+  of effects on the first screen of a laptop window, the operator chose "Limit height". Beside
+  the palettes the stage takes the height the window leaves above four rows of effects, between
+  15rem and the height it has by itself.
 - 2026-11-14 (15:17), the open colour editor makes the page longer and does not take the
   palettes' room: "the colour wheel should move or resize the panel not go over it"; asked which,
   the operator chose "Push down".
