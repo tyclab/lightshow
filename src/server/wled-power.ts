@@ -1,4 +1,4 @@
-// Stage supply estimates from WLED configuration using the supported arithmetic model in shared/wled-power.ts.
+// Stage supply estimates, for the Stage preview only: read from each board (/json/cfg, /json/state, /json/info and its ledmap) into a SupplyModel (src/shared/wled-power.ts), kept in memory and never written to the patch or an output. Citations are WLED 16.0.1's, by file and line.
 
 import { busLimits, MA_FOR_ESP } from '../shared/wled-power.ts';
 import { channelPlace, hasNoAddress, isWled, stripOf } from '../shared/placement.ts';

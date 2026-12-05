@@ -109,7 +109,7 @@ test('ordinary blackout immediately clears Hue output through transitions', () =
   assertRate(frames);
 });
 
-test('admission counts crossings of computed quantized levels after transitions and mixing', () => {
+test('under a 1 Hz limit, rises of the computed Hue level stay at least a second apart across voice changes, transitions and a six-channel mix', () => {
   const profile = HUE_COLOR, measure = hueLightMeasure(profile, profile.channelMap);
   const guard = new HardwareGuard(), limits = { maxFlashHz: 1, minTransitionMs: 700 };
   const mixed = { r: 255, g: 255, b: 255, w: 255, a: 255, uv: 255 };

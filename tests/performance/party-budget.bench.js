@@ -25,8 +25,9 @@ const BATCHES = 5;
 // The last channel of a universe: forty-two twelve-channel fixtures end below it.
 const SPARE = 511;
 
-// Minimum mean CPU budget per frame; calibrate() supplies the scale.
+// What calibrate() takes on a quiet machine; the budget scales by calibration / this, never below 1.
 const QUIET_CALIBRATION_MS = 2;
+// Mean CPU per frame at scale 1.
 const FRAME_BUDGET_MS = 5;
 // Longer than the strobe's flash and the black after it together (0.2 s), several times over.
 const DARK_GAP_MS = 1000;

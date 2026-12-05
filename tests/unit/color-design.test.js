@@ -44,3 +44,16 @@ test('the fourth slot is white or pale only in the looks whose name says white',
     assert.equal(isPale(bed), WHITE_LOOKS.has(id), `${id} ends on ${bed.name}`);
   }
 });
+
+test('no two looks resolve to the same colours at any size', () => {
+  // Two buttons that write identical slots are one button and a lie.
+  const key = (a) => a.slice().sort((x, y) => x - y).join(',');
+  for (const [label, bank] of [['duo', DUOS], ['triad', TRIADS], ['tetrad', TETRADS]]) {
+    const seen = new Map();
+    for (const [id, colors] of Object.entries(bank)) {
+      const k = key(colors);
+      assert.ok(!seen.has(k), `${label}s ${id} and ${seen.get(k)} are the same colours`);
+      seen.set(k, id);
+    }
+  }
+});

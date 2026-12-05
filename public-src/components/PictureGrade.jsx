@@ -48,7 +48,7 @@ export function PictureGrade() {
           <input type="checkbox" checked={decode} onChange={(e) => savePicture({ decode: e.target.checked })} />
           {decode ? 'sRGB decode (on): convert picture values to linear RGB' : 'sRGB decode (off): keep the input encoding'}
         </label>
-        <small class="setting-help">Decoding converts screen RGB values before the colour grade. Black point, grade, master and trim still apply with decoding off.</small>
+        <small class="setting-help">Decoding converts screen RGB values before the colour grade. Black point, grade, master and trim still apply with decoding off. Switch it off only for an output that decodes by itself; a WLED board does not while its "Disable realtime gamma correction" is on, the firmware's default.</small>
       </fieldset>
       <fieldset>
         <legend>Picture colour grade</legend>

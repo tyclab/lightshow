@@ -9,7 +9,7 @@ import { SquidPlayhead, squidPanel } from '../shared/squid.ts';
 import type { SquidPanel } from '../shared/squid.ts';
 import type { PixelInputFrame } from '../types/pixel-input.ts';
 
-// Bundled Squid GIFs in playback order.
+// The TycStation squid's six loops, rendered from its drawings (tyclab/tycwled curtain/squid), in the order they play.
 const DIR = path.join(import.meta.dirname, '..', '..', 'assets', 'squid');
 const LOOPS = ['breathing', 'ink', 'deepsea', 'eyes', 'skin', 'skin-water'];
 
