@@ -1,4 +1,4 @@
-import { automaticPattern, fillBeats, pickPattern, dropBurst, goldenStep } from './look.ts';
+import { automaticPattern, fillBeats, followsBands, pickPattern, dropBurst, goldenStep } from './look.ts';
 import { messageOf } from '../errors.ts';
 import type { Character } from './look.ts';
 import { LOCK_HOLD_MS } from '../live-input.ts';
@@ -220,6 +220,11 @@ class LiveDirector {
       this._generation = r.generation;
       this._sound();
     }
+
+    // The audio mode left Reactive under a look that follows the bands: it draws nothing now, so it gives way here and
+    // not at its sixteenth bar. A hand's look is not in _look, and in a silence the rig is dark until SOUND picks anew.
+    const playing = this._look?.pattern;
+    if (!this._silent && typeof playing === 'string' && followsBands(playing) && !this._reactive()) this._newLook();
   }
 
   /** Sound after silence: the rig comes back with something new. */

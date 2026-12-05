@@ -38,6 +38,7 @@ const INPUT_ONLY = new Set(V2_PRESETS.filter((p) => p.spec.kind === 'v2.neural')
 const PARTICLE_PATHS = new Set(V2_PRESETS.filter((p) => p.spec.kind === 'v2.particles').map((p) => p.id));
 // Stems in Space follows the reactive bands (zones.ts stemsLevels): in another audio mode it draws nothing.
 const FOLLOWS_BANDS = new Set(V2_PRESETS.filter((p) => p.spec.kind === 'v2.zones' && p.spec.params.partition === 'stems').map((p) => p.id));
+export const followsBands = (id: string): boolean => FOLLOWS_BANDS.has(id);
 
 // A measured rig plays the looks that light a real share of its fixtures (look-coverage.ts), independently of fixture
 // count or pixel capability; until one is measured (no set, or an empty one), every look but the particle paths.

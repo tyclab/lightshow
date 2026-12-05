@@ -345,6 +345,19 @@ test('live passages advance every sixteen bars and release on stop', () => {
   assert.strictEqual(t.last().energyOverride, 'color-strobe', 'a silence that ended while Auto was stopped cannot suppress the next drop');
 });
 
+test('stopping while a drop\'s burst plays ends it there: its timer brings nothing to the rig afterwards', () => {
+  const t = director();
+  t.hear({ energy: 0.9, seconds: 3 });
+  t.d.start();
+  t.event('DROP');
+  assert.ok(ENERGY_EFFECT_IDS.includes(t.last().energyOverride), 'the burst is on the rig');
+  t.d.stop();
+  assert.deepStrictEqual(t.last(), { energyOverride: null, beatDivision: 1 });
+  const n = t.patches.length;
+  t.run(5000);
+  assert.strictEqual(t.patches.length, n);
+});
+
 test('a look picked by hand holds for half a minute: accents play on, another pick counts anew', () => {
   const t = director();
   t.hear({ seconds: 3, bpm: 120 });

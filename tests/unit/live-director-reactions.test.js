@@ -40,7 +40,8 @@ function director(music, { patterns, usable, pixels = false, reactive = true }) 
     patterns,
     pixels: () => pixels,
     usablePatterns: () => usable,
-    reactive: () => reactive,
+    // A function is the audio mode as the test holds it: it may change while the director plays.
+    reactive: () => (typeof reactive === 'function' ? reactive() : reactive),
     now: () => now,
     setTimer: (fn, ms) => { const t = { fn, at: now + ms }; timers.push(t); return t; },
     clearTimer: (t) => { const i = timers.indexOf(t); if (i >= 0) timers.splice(i, 1); },
@@ -189,6 +190,54 @@ test('outside the Reactive audio mode Auto leaves out Stems in Space, which woul
     }
     assert.equal(played.has('v2.stemsSpace'), reactive, `reactive ${reactive}`);
   }
+});
+
+test('Stems in Space gives way at the next reading when the audio mode leaves Reactive while Auto plays it', () => {
+  let reactive = true;
+  const groove = { ...HEARD['a loud groove'], bpm: 128, lock: 'locked' };
+  const t = director(groove, { patterns: LOOKS, usable: new Set(['v2.stemsSpace']), reactive: () => reactive });
+  t.d.start();
+  assert.equal(t.d.status().pattern, 'v2.stemsSpace');
+  t.hear(0.1, groove, true);
+  assert.equal(t.patches.length, 1, 'in Reactive it stays');
+  reactive = false;
+  t.hear(0.1, groove, true);
+  assert.equal(t.patches.length, 2, 'one new look, without waiting for the sixteen bars');
+  assert.notEqual(t.d.status().pattern, 'v2.stemsSpace');
+  assert.ok(typeof t.patches[1].pattern === 'string' && !('fadeMs' in t.patches[1]), 'a cut: the look it replaces drew nothing');
+  t.hear(0.1, groove, true);
+  assert.equal(t.patches.length, 2, 'and that look stays');
+});
+
+test('outside the Reactive audio mode a look picked by hand stays, a silence stays dark, and a stopped Auto sets nothing', () => {
+  const groove = { ...HEARD['a loud groove'], bpm: 128, lock: 'locked' };
+  const playing = () => {
+    const mode = { reactive: true };
+    const t = director(groove, { patterns: LOOKS, usable: new Set(['v2.stemsSpace']), reactive: () => mode.reactive });
+    t.d.start();
+    assert.equal(t.d.status().pattern, 'v2.stemsSpace');
+    return { t, mode };
+  };
+  const held = playing();
+  held.t.d.hold();
+  held.mode.reactive = false;
+  held.t.hear(0.1, groove, true);
+  assert.equal(held.t.patches.length, 1, 'the hand\'s look is not the director\'s to replace');
+
+  const silent = playing();
+  silent.t.event('SILENCE');
+  silent.mode.reactive = false;
+  silent.t.hear(0.1, groove, true);
+  assert.equal(silent.t.patches.length, 2, 'the first look and the dark: nothing is set under it');
+  silent.t.event('SOUND');
+  assert.notEqual(silent.t.d.status().pattern, 'v2.stemsSpace', 'sound brings a look that draws in this mode');
+
+  const stopped = playing();
+  stopped.t.d.stop();
+  const n = stopped.t.patches.length;
+  stopped.mode.reactive = false;
+  stopped.t.hear(0.1, groove, true);
+  assert.equal(stopped.t.patches.length, n);
 });
 
 // Six passages on the unmeasured rig without pixels at 128 BPM, over the events in play().
