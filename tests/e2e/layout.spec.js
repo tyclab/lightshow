@@ -1,7 +1,9 @@
 import { test, expect } from '@playwright/test';
 import { open, reset, set } from './helpers.js';
 
-// The room has the full width; effects and compact palettes follow it, side by side where they fit.
+// The room has the full width; effects and compact palettes follow it, side by side where they fit. There the stage
+// gives way to the effects (the operator, 2026-12-05, "Limit height"): it takes the height the window leaves above four
+// rows of the list, between 15rem and the height it has by itself, a third of its width or two fifths of the window.
 const SHOW_SIZES = [[320, 844], [390, 844], [768, 1024], [1100, 900], [1280, 720], [1440, 900], [1701, 1370], [1920, 1080],
   [2560, 1440]];
 
@@ -42,6 +44,7 @@ const showLayout = (page) => page.evaluate(() => {
     rem: parseFloat(getComputedStyle(document.documentElement).fontSize),
     fourRows: 4 * tile.height + 3 * rowGap, list: list.clientHeight,
     paletteList: rect('.show-palettes .band-palette-list'),
+    listTop: list.getBoundingClientRect().top + window.scrollY, window: window.innerHeight, tall: Math.max(rect('.show-room .stage3d-wrap').w / 3, 0.4 * window.innerHeight),
     twoColumns: view.clientWidth >= 68.75 * parseFloat(getComputedStyle(view).fontSize),
     scrollHeight: document.documentElement.scrollHeight, scrollWidth: document.documentElement.scrollWidth,
   };
@@ -52,7 +55,14 @@ function expectArrangement(m, label = '') {
   const { room, effects, palettes, fold, background } = m;
   expect(m.outside, label).toEqual([]);
   expect(m.wrap.h, `${label} the preview keeps 15rem`).toBeGreaterThanOrEqual(15 * m.rem - 0.5);
-  expect(m.wrap.h, `${label} the preview is never flatter than 3:1`).toBeGreaterThanOrEqual(m.wrap.w / 3 - 0.5);
+  if (m.twoColumns) {
+    expect(m.wrap.h, `${label} the preview is no taller than by itself`).toBeLessThanOrEqual(m.tall + 0.5);
+    // Above its floor the stage has given way far enough, and by no more than the page's bottom margin and a row. From the
+    // page's own top: a click may have scrolled it.
+    const rowsEnd = m.listTop + m.fourRows;
+    if (m.wrap.h > 15 * m.rem + 0.5) expect(rowsEnd, `${label} four rows of effects on the first screen`).toBeLessThanOrEqual(m.window + 0.5);
+    if (m.wrap.h < m.tall - 0.5 && m.wrap.h > 15 * m.rem + 0.5) expect(m.window - rowsEnd, `${label} the stage takes what the rows leave`).toBeLessThan(5 * m.rem);
+  } else expect(m.wrap.h, `${label} the preview is never flatter than 3:1`).toBeGreaterThanOrEqual(m.wrap.w / 3 - 0.5);
   expect(m.list, `${label} the effects list keeps four rows of tiles`).toBeGreaterThanOrEqual(m.fourRows - 0.5);
   expect(Math.abs(room.w - m.body.w), `${label} the room uses the full width`).toBeLessThan(1);
   expect(m.paletteList.h, `${label} palettes stay compact`).toBeLessThan(3 * 3.15 * m.rem);
@@ -181,12 +191,29 @@ test('the compact palette list shows two whole rows in the page text, at 100 % a
   }
 });
 
+// What the stage's height is computed from (style.css --show-room-rest, --show-effects-head) against the page itself.
+test('the first screen the stage is sized by is the page\'s: the room card around the stage and the effects card above its list', async ({ page, request }) => {
+  for (const [width, height, stage] of [[1440, 900, 'limited'], [1920, 1080, 'limited'], [2560, 1440, 'limited'], [1701, 1370, 'by itself']]) {
+    await openShow(page, request, width, height);
+    const m = await showLayout(page);
+    const css = await page.evaluate(() => {
+      const view = document.querySelector('.show-view'), rem = parseFloat(getComputedStyle(document.documentElement).fontSize);
+      const length = (name) => parseFloat(getComputedStyle(view).getPropertyValue(name)) * rem;
+      return { rest: length('--show-room-rest'), head: length('--show-effects-head'), effectsTop: document.querySelector('.contained-effects').getBoundingClientRect().top + window.scrollY };
+    });
+    const label = `${width}×${height}`;
+    expect(Math.abs(m.room.h - m.wrap.h - css.rest), `${label} the room card around the stage`).toBeLessThan(2);
+    expect(Math.abs(m.listTop - css.effectsTop - css.head), `${label} the effects card above its list`).toBeLessThan(2);
+    expect(m.wrap.h < m.tall - 0.5 ? 'limited' : 'by itself', label).toBe(stage);
+    expect(m.listTop + m.fourRows, `${label} four rows of effects on the first screen`).toBeLessThanOrEqual(height + 0.5);
+  }
+});
+
 test('at 1280 by 720 the stage and the effects list keep their floors', async ({ page, request }) => {
   await openShow(page, request, 1280, 720);
   const m = await showLayout(page);
   expect(m.twoColumns).toBe(true);
-  expect(m.wrap.h, 'never flatter than 3:1').toBeGreaterThanOrEqual(m.wrap.w / 3 - 0.5);
-  expect(m.wrap.h).toBeGreaterThanOrEqual(15 * m.rem - 0.5);
+  expect(Math.abs(m.wrap.h - 15 * m.rem), 'the stage at its floor: this window leaves it no more').toBeLessThan(0.5);
   expect(m.list, 'four rows of tiles').toBeGreaterThanOrEqual(m.fourRows - 0.5);
   expect(m.scrollHeight, 'the page scrolls rather than squeezing them').toBeGreaterThan(720);
 });
