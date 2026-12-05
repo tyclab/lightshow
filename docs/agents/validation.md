@@ -11,7 +11,9 @@ Do not update golden outputs merely to make a failing check pass.
   --use-angle=swiftshader --enable-unsafe-swiftshader --ignore-gpu-blocklist`, after
   `npm i --no-save @playwright/test@<version of the installed browsers>`. Under
   WSLg those flags give no WebGL while `WAYLAND_DISPLAY` is set (ANGLE's Vulkan back
-  end asks for `VK_KHR_wayland_surface`): run the tests with it unset. Check that the configured
+  end asks for `VK_KHR_wayland_surface`): run the tests with it unset (measured 2026-12-04, Chromium
+  156.0.8078.4). The flags recorded on 2026-11-14 as the way out for another build, `--use-gl=angle
+  --use-angle=vulkan --enable-features=Vulkan`, gave no WebGL there, set or unset. Check that the configured
   browser creates a `webgl2` context before trusting a motion test.
 - Stage motion is `stageMotion` in `tests/e2e/stage-image.js`. A stage draws the
   server's feed, armed or disarmed, so a stopped show does not move. The zero

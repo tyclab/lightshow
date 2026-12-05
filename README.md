@@ -54,7 +54,8 @@ subprocess under a Python that has the packages in `requirements.txt`:
 python -m pip install -r requirements.txt
 ```
 
-Select that interpreter under Music → Live input → Python.
+`live.pythonPath` (Music → Live input → Python) names the interpreter; blank detects one, trying a `.venv` in the
+data directory first and preferring an interpreter that has those packages.
 
 ## MIDI
 
