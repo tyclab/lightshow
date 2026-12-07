@@ -98,7 +98,8 @@ test('Windows shutdown requests graceful exit before timeout', async (t) => {
   assert.deepEqual(endings(), ['asked (SIGINT)']);
 });
 
-test('servers exit when their supervisor disappears', async (t) => {
+/** A supervisor in a process of its own, killed outright once its server has started. */
+async function orphaned(t, serverEnv = {}) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'orphan-'));
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
   const record = path.join(dir, 'runs.jsonl');
@@ -108,7 +109,7 @@ test('servers exit when their supervisor disappears', async (t) => {
     supervise({ script: ${JSON.stringify(FAKE)}, log: () => {} });
     setInterval(() => {}, 1000);
   `;
-  const env = { ...process.env, NODE_OPTIONS: '', FAKE_SERVER_PLAN: 'stay', FAKE_SERVER_RECORD: record };
+  const env = { ...process.env, NODE_OPTIONS: '', FAKE_SERVER_PLAN: 'stay', FAKE_SERVER_RECORD: record, ...serverEnv };
   const parent = spawn(process.execPath, ['--input-type=module', '-e', script], { env, stdio: 'ignore' });
   t.after(() => { try { parent.kill('SIGKILL'); } catch (_) { /* gone */ } });
   const until = async (what, fn) => {
@@ -121,7 +122,13 @@ test('servers exit when their supervisor disappears', async (t) => {
   await until('the server noticed', () => endings().length === 1);
   assert.deepEqual(endings(), ['the supervisor has gone']);
   await until('the server is gone', () => { try { process.kill(pid, 0); return false; } catch (_) { return true; } });
-});
+}
+
+test('servers exit when their supervisor disappears', (t) => orphaned(t));
+
+// The server was still starting: its first message finds nobody. Node reports a message that could
+// not be sent after the call returned, so no `try` around the call catches it.
+test('a server that has said nothing yet exits when its supervisor disappears', (t) => orphaned(t, { FAKE_SERVER_SPEAKS: 'orphaned' }));
 
 test('the server hears a stop, and its supervisor going, over the channel', () => {
   const channel = new EventEmitter();

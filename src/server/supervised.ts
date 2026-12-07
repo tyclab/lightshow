@@ -29,13 +29,29 @@ export function supervision(env: NodeJS.ProcessEnv = process.env): Supervision {
   };
 }
 
-type Send = (message: unknown) => unknown;
+type Send = (message: unknown, sent?: (err: Error | null) => void) => unknown;
 
-export function startHeartbeat(send: Send | undefined = process.send?.bind(process), everyMs = 1000): () => void {
+/** The channel to the supervisor, when the server runs under one. */
+function supervisorChannel(): Send | undefined {
+  if (!process.send) return undefined;
+  return (message, sent) => process.send?.(message, undefined, undefined, sent);
+}
+
+/** Say something to the supervisor; false when there is none. A message to a supervisor that has just
+ *  gone fails after the call has returned. Without a callback Node raises that as an 'error' event on
+ *  the process, which no `try` around the call catches and which ends a process that does not handle
+ *  it. Given one, the failure is dropped here, and the channel's 'disconnect' ends the server
+ *  (listenToSupervisor). */
+export function tellSupervisor(message: unknown, send: Send | undefined = supervisorChannel()): boolean {
+  if (!send) return false;
+  try { send(message, () => {}); } catch (_) { return false; }
+  return true;
+}
+
+export function startHeartbeat(send: Send | undefined = supervisorChannel(), everyMs = 1000): () => void {
   if (!send) return () => {};
-  const beat = () => { try { send({ type: 'heartbeat' }); } catch (_) { /* the supervisor is gone */ } };
-  try { send({ type: 'ready' }); } catch (_) { /* the supervisor is gone */ }
-  const timer = setInterval(beat, everyMs);
+  tellSupervisor({ type: 'ready' }, send);
+  const timer = setInterval(() => tellSupervisor({ type: 'heartbeat' }, send), everyMs);
   timer.unref();
   return () => clearInterval(timer);
 }

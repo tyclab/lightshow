@@ -6,7 +6,7 @@
 // run that stays is recorded too.
 
 import fs from 'node:fs';
-import { listenToSupervisor } from '../../src/server/supervised.ts';
+import { listenToSupervisor, startHeartbeat, tellSupervisor } from '../../src/server/supervised.ts';
 
 const run = Number(process.env.LIGHTSHOW_RESTARTS) || 0;
 const plan = (process.env.FAKE_SERVER_PLAN || '0').split(',');
@@ -21,22 +21,29 @@ fs.appendFileSync(process.env.FAKE_SERVER_RECORD, `${JSON.stringify({
 })}\n`);
 
 if (step === 'nostart') process.exit(1);
-process.send({ type: 'ready' });
-const beat = setInterval(() => process.send({ type: 'heartbeat' }), 50);
+// FAKE_SERVER_SPEAKS=orphaned: the run says nothing until its supervisor is gone, as a server does
+// that was still starting when the supervisor died.
+if (process.env.FAKE_SERVER_SPEAKS === 'orphaned') {
+  const under = process.ppid;
+  const nap = new Int32Array(new SharedArrayBuffer(4));
+  for (const giveUp = Date.now() + 5000; process.ppid === under && Date.now() < giveUp;) Atomics.wait(nap, 0, 0, 5);
+}
+// Ready and the beat go out as the server's own do (src/server/supervised.ts).
+const stopBeat = startHeartbeat(undefined, 50);
 
 if (step === 'hang') {
-  clearInterval(beat);
+  stopBeat();
   for (;;) { /* the main thread stuck */ }
 } else if (step === 'stay') {
   const end = (how) => {
-    clearInterval(beat);
+    stopBeat();
     fs.appendFileSync(process.env.FAKE_SERVER_RECORD, `${JSON.stringify({ ended: how })}\n`);
     process.exit(0);
   };
   process.on('SIGTERM', () => end('SIGTERM'));
   listenToSupervisor({ stop: (signal) => end(`asked (${signal})`), gone: () => end('the supervisor has gone') });
 } else if (step === 'restart') {
-  process.send({ type: 'restart', reason: 'a setting' });
+  tellSupervisor({ type: 'restart', reason: 'a setting' });
   setTimeout(() => process.exit(75), 20);
 } else {
   setTimeout(() => process.exit(Number(step)), 30);
