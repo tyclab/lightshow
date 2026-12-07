@@ -47,7 +47,11 @@ these rulings came from (#108, #113, #126, #204 to #210) are in git history.
   on Show: "uv wash is brocken effect? dop we need it at all? we have button for that right?"
 - 2026-12-04, replacing the top-right palette placement above: "also reduce Palettes down so home
   3d viiew gets bigger and more space Palettes moves down?" The room spans the view, with effects
-  and two rows of palettes below it.
+  and the palettes below it.
+- 2026-12-07, on the two-row palette box the change of 2026-12-04 had built from that sentence:
+  "also look whjy so mane colouirs schemas got removed? didnt ask for it?" No palette is hidden
+  beside the effects: the list shows every palette, as many side by side as their names allow.
+  In one column of cards it shows seven rows and scrolls past them.
 - 2026-12-05, the room gives way to the effects list: shown that the full-width room left no row
   of effects on the first screen of a laptop window, the operator chose "Limit height". Beside
   the palettes the stage takes the height the window leaves above four rows of effects, between

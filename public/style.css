@@ -556,7 +556,7 @@ main.mode-show { --show-top: .71rem; --show-bottom: 3rem; padding-block: var(--s
   /* What stands on the first screen beside the stage and the list: the room card's toolbar and cues, and the effects
      card from its top edge to its list. */
   --show-room-rest: 7.75rem; --show-effects-head: 7.82rem;
-  --show-effect-min: 13rem; --show-palette-min: 8rem; --show-edit: 2.3rem;
+  --show-effect-min: 13rem; --show-palette-min: 9.5rem; --show-edit: 2.3rem;
   --show-list-floor: calc(4 * var(--show-tile) + 3 * var(--show-tile-gap) + 2 * var(--show-list-pad) + 2 * var(--hairline));
   container: show / inline-size;
   display: flex; flex-direction: column; gap: var(--show-gap);
@@ -653,9 +653,13 @@ html:has(.show-fold-toggle[aria-expanded="true"]) { scrollbar-gutter: stable; }
 .show-palettes .band-palettes { display: flex; flex-direction: column; gap: .43rem; }
 .show-palettes .band-search { padding: .43rem .71rem; background: var(--card); color: var(--text); border: var(--hairline) solid var(--border-hi);
   border-radius: var(--radius-sm); font: inherit; }
-.show-palettes .band-palette-list { --show-palette-floor: calc(2 * var(--show-tile) + var(--show-tile-gap));
-  height: var(--show-palette-floor); min-height: var(--show-palette-floor); max-height: none; gap: var(--show-tile-gap); align-content: start;
-  grid-template-columns: repeat(auto-fill, minmax(min(100%, max(var(--show-palette-min), calc((100% - var(--show-tile-gap)) / 2))), 1fr)); }
+/* As many palette tiles side by side as their names allow. One column of cards: the list is as tall as its rows up to
+   seven and scrolls past that. Beside the effects it shows every palette (below). A row is as tall as its tallest
+   name: under the cap a row sized `auto` would stay at the tile's floor and cut a name of two lines. */
+.show-palettes .band-palette-list { --show-palette-cap: calc(7 * var(--show-tile) + 6 * var(--show-tile-gap));
+  height: auto; min-height: var(--show-tile); max-height: var(--show-palette-cap); gap: var(--show-tile-gap); align-content: start;
+  grid-auto-rows: min-content;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, var(--show-palette-min)), 1fr)); }
 .show-palettes .band-palette { min-height: var(--show-tile); padding: .57rem .86rem 1rem; border-radius: calc(var(--show-tile) / 2); font: inherit; font-weight: 600; }
 .show-palettes .band-palette-strip { left: .71rem; right: .71rem; bottom: .29rem; height: .43rem; border-radius: .21rem; }
 .show-palettes .band-manage { align-self: start; }
@@ -678,7 +682,7 @@ html:has(.show-fold-toggle[aria-expanded="true"]) { scrollbar-gutter: stable; }
 }
 
 /* Below the room, effects and colours share a row. An open colour editor grows that row, leaving the room and the
-   compact palette list their height. A picture's short status cards keep their content height. */
+   palette list their height. A picture's short status cards keep their content height. */
 @container show (min-width: 68.75em) {
   .show-body { grid-template-columns: minmax(0, 1.6fr) minmax(21rem, 1fr); }
   .show-room { grid-column: 1 / -1; }
@@ -690,6 +694,7 @@ html:has(.show-fold-toggle[aria-expanded="true"]) { scrollbar-gutter: stable; }
     max(33.333cqi, 40svh)); }
   .show-main > .contained-effects { flex: 1 1 auto; }
   .show-body .contained-scroll { flex: 1 1 0; height: auto; }
+  .show-palettes .band-palette-list { max-height: none; }
   .show-body.picture .contained-effects { flex: none; }
 }
 
