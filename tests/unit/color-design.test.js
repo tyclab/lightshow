@@ -4,7 +4,7 @@ import test from 'node:test';
 import assert from 'node:assert';
 
 import { COLOR_PRESETS } from '../../src/server/presets.ts';
-import { TETRADS, TRIADS, DUOS, PALETTE_IDS, PALETTE_NAMES, WHITE_LOOKS } from '../../src/server/palettes.ts';
+import { TETRADS, TRIADS, DUOS, PALETTE_IDS, PALETTE_NAMES } from '../../src/server/palettes.ts';
 
 /** Synthetic swatch proxy using the coefficients in public-src/utils.js. */
 function mixed(i) {
@@ -33,15 +33,14 @@ test('every named look has a duo, a triad and a tetrad, and no bank holds a look
   assert.ok(LOOKS.length > 0, 'the looks have names');
   for (const bank of [DUOS, TRIADS, TETRADS]) assert.deepEqual(Object.keys(bank).sort(), [...LOOKS].sort());
   assert.deepEqual([...PALETTE_IDS].sort(), [...LOOKS].sort());
-  for (const id of WHITE_LOOKS) assert.ok(LOOKS.includes(id), `${id} is a named look`);
 });
 
-test('the fourth slot is white or pale only in the looks whose name says white', () => {
+test('the fourth slot is never white or pale', () => {
   // No white except where white is what was picked (the operator, 2026-11-18): slot D, the bed the classic
-  // looks rest on, is a saturated hue or UV everywhere else.
+  // looks rest on, is a saturated hue or UV.
   for (const id of LOOKS) {
     const bed = mixed(TETRADS[id][3]);
-    assert.equal(isPale(bed), WHITE_LOOKS.has(id), `${id} ends on ${bed.name}`);
+    assert.equal(isPale(bed), false, `${id} ends on ${bed.name}`);
   }
 });
 

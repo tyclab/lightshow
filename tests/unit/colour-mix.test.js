@@ -13,8 +13,7 @@ const KEYS = ['r', 'g', 'b', 'w', 'a', 'uv'];
 const pick = (c) => Object.fromEntries(KEYS.map((k) => [k, c[k] || 0]));
 const chromaOf = (c) => toLch(c).C;
 
-// The banks whose A and B are both genuinely coloured: a white end has no
-// saturation to lose.
+// Each look's A and B, both genuinely coloured: a white end would have no saturation to lose.
 const pairs = Object.entries(TETRADS)
   .map(([name, [a, b]]) => ({ name, A: COLOR_PRESETS[a], B: COLOR_PRESETS[b] }))
   .filter(({ A, B }) => chromaOf(A) >= 0.1 && chromaOf(B) >= 0.1);
@@ -37,7 +36,7 @@ function worstAlong(A, B, blend) {
 const average = (A, B) => (t) => Object.fromEntries(['r', 'g', 'b'].map((k) => [k, A[k] + (B[k] - A[k]) * t]));
 
 test('no bank\'s blend loses more colour than the per-channel average did', () => {
-  assert.ok(pairs.length >= 10, `expected many coloured pairs, got ${pairs.length}`);
+  assert.equal(pairs.length, Object.keys(TETRADS).length, 'every look\'s A and B are coloured');
   for (const { name, A, B } of pairs) {
     const before = worstAlong(A, B, average(A, B));
     const after = worstAlong(A, B, colourMixer(A, B));
@@ -90,10 +89,9 @@ test('fading a colour into a neutral white die keeps the colour\'s hue', () => {
   assert.strictEqual(mid.w, 128);
 });
 
-test('sampled ribbon output retains at least half the lesser endpoint’s computed Oklab chroma', () => {
-  const [a, b] = TETRADS.emeraldCity;
-  const colors = [COLOR_PRESETS[a], COLOR_PRESETS[b], COLOR_PRESETS[a], COLOR_PRESETS[b]];
-  const ends = Math.min(chromaOf(COLOR_PRESETS[a]), chromaOf(COLOR_PRESETS[b]));
+test('sampled ribbon output of the worst pair, green and magenta, retains at least half the lesser endpoint’s computed Oklab chroma', () => {
+  const colors = [P.Green, P.Magenta, P.Green, P.Magenta];
+  const ends = Math.min(chromaOf(P.Green), chromaOf(P.Magenta));
   let worst = Infinity;
   for (let phase = 0; phase < 1; phase += 0.05) {
     PATTERN_FUNCS.ribbon({

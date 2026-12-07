@@ -45,16 +45,16 @@ test('an unknown look resolves to nothing rather than throwing', () => {
 // Four slots always get a colour: the four-colour patterns read all of them,
 // and an undefined slot would render as black rather than as the look.
 test('a palette smaller than four slots wraps to fill them all', () => {
-  const duo = paletteSlots('arctic', 2);
+  const duo = paletteSlots('aurora', 2);
   assert.deepStrictEqual(duo, {
-    colorA: DUOS.arctic[0], colorB: DUOS.arctic[1],
-    colorC: DUOS.arctic[0], colorD: DUOS.arctic[1],
+    colorA: DUOS.aurora[0], colorB: DUOS.aurora[1],
+    colorC: DUOS.aurora[0], colorD: DUOS.aurora[1],
   });
 
-  const triad = paletteSlots('arctic', 3);
+  const triad = paletteSlots('aurora', 3);
   assert.deepStrictEqual(triad, {
-    colorA: TRIADS.arctic[0], colorB: TRIADS.arctic[1],
-    colorC: TRIADS.arctic[2], colorD: TRIADS.arctic[0],
+    colorA: TRIADS.aurora[0], colorB: TRIADS.aurora[1],
+    colorC: TRIADS.aurora[2], colorD: TRIADS.aurora[0],
   });
 });
 
@@ -71,8 +71,8 @@ test('applying a palette writes all four slots and names the look', () => {
 // makes it a lie, and a lit palette button that is not what is on stage is worse
 // than no button at all.
 test('editing a colour slot by hand drops the palette name', () => {
-  applyPatch({ palette: 'deepOcean' });
-  assert.strictEqual(state.palette, 'deepOcean');
+  applyPatch({ palette: 'midnight' });
+  assert.strictEqual(state.palette, 'midnight');
 
   applyPatch({ colorC: 0 });
   assert.strictEqual(state.palette, null, 'a hand-edited slot is no longer the named look');
@@ -80,17 +80,17 @@ test('editing a colour slot by hand drops the palette name', () => {
 });
 
 test('re-selecting the colour a slot already holds is not an edit', () => {
-  applyPatch({ palette: 'royal' });
+  applyPatch({ palette: 'strobeLab' });
   applyPatch({ colorA: state.colorA });
-  assert.strictEqual(state.palette, 'royal', 'clicking the lit swatch changes nothing');
+  assert.strictEqual(state.palette, 'strobeLab', 'clicking the lit swatch changes nothing');
 });
 
 // "This look, but slot A in red" is one patch, and it should land that way
 // round rather than depending on key order.
 test('a palette and an explicit slot in one patch let the slot win', () => {
-  applyPatch({ palette: 'candyPop', colorA: 0 });
+  applyPatch({ palette: 'midnight', colorA: 0 });
   assert.strictEqual(state.colorA, 0, 'the explicit slot wins');
-  assert.strictEqual(state.colorB, TETRADS.candyPop[1], 'the rest come from the look');
+  assert.strictEqual(state.colorB, TETRADS.midnight[1], 'the rest come from the look');
 });
 
 test('an unknown palette id is refused rather than silently ignored', () => {
@@ -98,7 +98,7 @@ test('an unknown palette id is refused rather than silently ignored', () => {
 });
 
 test('a null palette clears the label without touching the slots', () => {
-  applyPatch({ palette: 'lunar' });
+  applyPatch({ palette: 'solarPunch' });
   const before = [state.colorA, state.colorB, state.colorC, state.colorD];
   applyPatch({ palette: null });
   assert.strictEqual(state.palette, null);
@@ -108,22 +108,22 @@ test('a null palette clears the label without touching the slots', () => {
 // "Same look, two colours" is the obvious reading of a size change with no
 // palette named, and the only alternative was a silent no-op.
 test('a size change on its own re-resolves the look on stage', () => {
-  applyPatch({ palette: 'arctic', paletteSize: 4 });
+  applyPatch({ palette: 'aurora', paletteSize: 4 });
   assert.deepStrictEqual(
-    [state.colorA, state.colorB, state.colorC, state.colorD], TETRADS.arctic,
+    [state.colorA, state.colorB, state.colorC, state.colorD], TETRADS.aurora,
   );
 
   applyPatch({ paletteSize: 2 });
-  assert.strictEqual(state.palette, 'arctic', 'still the same look');
+  assert.strictEqual(state.palette, 'aurora', 'still the same look');
   assert.deepStrictEqual(
     [state.colorA, state.colorB, state.colorC, state.colorD],
-    [DUOS.arctic[0], DUOS.arctic[1], DUOS.arctic[0], DUOS.arctic[1]],
+    [DUOS.aurora[0], DUOS.aurora[1], DUOS.aurora[0], DUOS.aurora[1]],
   );
 
   applyPatch({ paletteSize: 3 });
   assert.deepStrictEqual(
     [state.colorA, state.colorB, state.colorC, state.colorD],
-    [...TRIADS.arctic, TRIADS.arctic[0]],
+    [...TRIADS.aurora, TRIADS.aurora[0]],
   );
 });
 

@@ -95,15 +95,15 @@ test('a fixture restore is bounded like every other patch write', () => {
 // a palette that quietly does nothing reads as the colour buttons being broken,
 // so the schema names the looks it accepts.
 test('palette patches accept saved ids and bound palette sizes', () => {
-  assert.ok(ok(patchSchema, { palette: 'arctic' }));
-  assert.ok(ok(patchSchema, { palette: 'arctic', paletteSize: 2 }));
+  assert.ok(ok(patchSchema, { palette: 'aurora' }));
+  assert.ok(ok(patchSchema, { palette: 'aurora', paletteSize: 2 }));
   assert.ok(ok(patchSchema, { palette: null }));
   assert.ok(ok(patchSchema, { palette: 'user.saved-palette' }));
   rejects(patchSchema, { palette: '' });
   rejects(patchSchema, { palette: 'x'.repeat(65) });
   rejects(patchSchema, { palette: 7 });
-  rejects(patchSchema, { palette: 'arctic', paletteSize: 5 });
-  rejects(patchSchema, { palette: 'arctic', paletteSize: 0 });
+  rejects(patchSchema, { palette: 'aurora', paletteSize: 5 });
+  rejects(patchSchema, { palette: 'aurora', paletteSize: 0 });
 });
 
 test('the planned show\'s fields are no patch fields', () => {

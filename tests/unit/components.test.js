@@ -77,7 +77,7 @@ function given(state) {
   ui.store.applySnapshot({ versions: {}, state: {
     bpm: 124.5, beatDivision: 2, running: true, masterDimmer: 128, masterBlackout: false,
     energyEffects: EFFECTS, energyOverride: null, clock: { source: 'tap', bpm: 124.5 },
-    palettes: [{ id: 'arctic', name: 'Arctic', colors: { 4: [1, 2, 3, 4] } }, { id: 'volcanic', name: 'Volcanic', colors: { 4: [5, 6, 7, 8] } }],
+    palettes: [{ id: 'aurora', name: 'Aurora', colors: { 4: [1, 2, 3, 4] } }, { id: 'volcanic', name: 'Volcanic', colors: { 4: [5, 6, 7, 8] } }],
     palette: 'volcanic', colorPresets: [],
     pads: { layout: LAYOUT, lit: Array(16).fill(null) }, voices: [], strobe: STROBE,
     ...state,

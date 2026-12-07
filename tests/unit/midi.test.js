@@ -559,11 +559,11 @@ test('a max-brightness control is driven to the trim it holds', () => {
 // ── Palettes ────────────────────────────────────────────────────────────────
 
 test('a button bound to a palette selects it', () => {
-  const h = harness({ cc: {}, notes: { 40: { action: 'setPalette', value: 'arctic' } } });
+  const h = harness({ cc: {}, notes: { 40: { action: 'setPalette', value: 'aurora' } } });
 
   h.input.emit('noteon', { note: 40, velocity: 127, channel: 0 });
 
-  assert.deepStrictEqual(h.patches, [{ palette: 'arctic' }]);
+  assert.deepStrictEqual(h.patches, [{ palette: 'aurora' }]);
 });
 
 test('a palette button with no palette bound does nothing', () => {
@@ -578,7 +578,7 @@ test('the palette button for the look on stage is the one that lights', () => {
   const h = harness({
     cc: {},
     notes: {
-      40: { action: 'setPalette', value: 'arctic' },
+      40: { action: 'setPalette', value: 'aurora' },
       41: { action: 'setPalette', value: 'volcanic' },
     },
   });
