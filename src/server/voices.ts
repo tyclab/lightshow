@@ -48,7 +48,7 @@ export interface StartVoice {
   maxLatchMs?: number;
   /** One voice per key: starting the same key again replaces it. */
   key?: string;
-  /** Its id, for the ids the renderer and the preview know (`energy:<id>`, `strobe`); a launch with an id replaces that voice. */
+  /** Its id, for the ids the renderer knows (`energy:<id>`, `strobe`); a launch with an id replaces that voice. */
   id?: string;
   /** The beat it plays from; the launch's beat when left out. */
   anchorBeat?: number;
@@ -87,7 +87,7 @@ export interface VoiceSummary {
   mode: VoiceMode;
   tier: VoiceTier;
   kind: string;
-  /** The effect it plays, so the stage preview draws it as the rig plays it. */
+  /** The effect it plays. */
   spec: EffectSpec;
   targets: 'shared' | number[];
   launchSeq: number;

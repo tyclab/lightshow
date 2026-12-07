@@ -181,7 +181,7 @@ test('the rehearsal preview reveals the same gaps as the renderer', () => {
     with_(hdGap(), 'dark')];
   for (const effect of effects) for (const background of [fixed, { ...fixed, fixtures: 'selected', selected: [1, 2, 5] }]) {
     const e = engine({ pattern: 'gaps-test', effect, background, paletteOverride: null });
-    const preview = createPreviewSampler([{ timeMs: 0, action: 'patch', data: { ...look, pattern: 'gaps-test', paletteOverride: null } }], null,
+    const preview = createPreviewSampler({ ...look, pattern: 'gaps-test', paletteOverride: null },
       { background, profiles: { [profile.id]: profile }, resolveEffect: () => effect, safety: look.safety });
     for (let tick = 0; tick < 30; tick++) {
       const now = tick * 1000 / 44;

@@ -93,7 +93,7 @@ for (const technology of ['ddp', 'hue']) for (const id of ['white-strobe', 'colo
     const spec = presetById(id).spec;
     const renderer = createRenderer({ profileOf: () => profile, profilesRevision: () => 0, now: 0 });
     const store = createUniverseStore(allocateShared()), rig = buildRig(fixtures, () => profile);
-    const preview = createPreviewSampler([{ timeMs: 0, action: 'patch', data: { pattern: id, bpm: 120 } }], null,
+    const preview = createPreviewSampler({ pattern: id, bpm: 120 },
       { resolveEffect: () => spec, profiles: { [profile.id]: profile }, hardware, safety, hueStrobe: 'flash' });
     const input = { running: true, pattern: id, effect: spec, colorA: 0, colorB: 0, colorC: 0, colorD: 0,
       split: null, pixelMap: 'stage', beatDivision: 1, strobeSpeed: 0, strobeFunction: 'standard',

@@ -52,10 +52,10 @@ export function useAuditionSampler(space, enabled = true) {
     if (!prepared) return null;
     const { options, space } = prepared;
     const resolve = resolverOf(library.user);
-    return createPreviewSampler([{ timeMs: 0, action: 'patch', data: {
+    return createPreviewSampler({
       pattern: a.id, bpm: DEMO_BPM, colorA: 0, colorB: 6, colorC: 4, colorD: 8,
       basePalette: { colours: ['#00BFFF', '#FF5090', '#FFA500', '#8C56FF'] },
-    } }], null, {
+    }, {
       hardware: options.hardware, profiles: options.profiles, hueStrobe: options.hueStrobe, space,
       safety: { ...options.safety, acknowledged: a.acknowledged || !!options.safety?.acknowledged },
       audioSource: DEMO_AUDIO_SOURCE, resolveEffect: (id) => id === a.id && a.spec ? a.spec : resolve(id), light: true,

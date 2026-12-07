@@ -64,7 +64,7 @@ function frames(pattern, acknowledged) {
   const store = createUniverseStore();
   const safety = { acknowledged, hdFlashIntervalMs: 0 };
   const rig = buildRig(fixtures, () => profile);
-  const preview = createPreviewSampler([{ timeMs: 0, action: 'patch', data: { ...look, pattern } }], null, { profiles: { rgb: profile }, safety });
+  const preview = createPreviewSampler({ ...look, pattern }, { profiles: { rgb: profile }, safety });
   return TIMES.map((now) => {
     renderer.frame(withInputDefaults({ ...look, pattern, safety }), { beatPos: now / 500, bpm: 120, epoch: 0 }, now, store);
     const wire = [...store.getBuffer(0).slice(0, fixtures.length * 3)];

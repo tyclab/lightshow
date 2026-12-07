@@ -75,9 +75,7 @@ test('ensemble finds the centre of the stage, not the middle of the patch list',
 test('the rehearsal sampler travels a chase in stage order', () => {
   // Patched right-to-left: patch index 3 stands stage-left.
   const rig = [at(90), at(60), at(30), at(10)].map((f) => ({ ...f, maxBrightness: 255 }));
-  const sample = createPreviewSampler([
-    { timeMs: 0, action: 'patch', data: { pattern: 'chase', colorA: 1, colorB: 4, colorC: 6, colorD: 10, bpm: 60, beatDivision: 1 } },
-  ]);
+  const sample = createPreviewSampler({ pattern: 'chase', colorA: 1, colorB: 4, colorC: 6, colorD: 10, bpm: 60, beatDivision: 1 });
   const lit = [];
   for (const second of [0.5, 1.5, 2.5, 3.5]) {
     const out = sample(second * 1000, rig, COLOR_PRESETS);

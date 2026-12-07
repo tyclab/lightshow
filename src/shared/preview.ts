@@ -18,30 +18,26 @@ import type { PaletteBody } from './palette-model.ts';
 import { PATTERN_FUNCS, paletteOf } from './patterns.ts';
 import { renderLayer } from './layer.ts';
 import { buildRig, rigSignature, isHueLamp } from './rig.ts';
-import { EXPRESSION_REST, resolveEnergyOverride, blendExpression, blendFixture, HOLD_STROBE } from './look-math.ts';
-import { gridFromAnalysis, beatPositionAt, localBpm, anchorStep, stepAt, motionAdvance } from './beat-clock.ts';
-import { canonical, effectContentKey, handOverStrobes, relaunchEffect, renderEffectLayer, renderVoices, voiceAnchor, voiceLaunchKey, voiceLayout } from './effects/layer.ts';
-import { energyEffectSpec } from './effects/catalogue.ts';
-import { requiresAcknowledgement, ridesLevel, validateSpec } from './effects/registry.ts';
+import { EXPRESSION_REST, blendExpression } from './look-math.ts';
+import { stepAt, motionAdvance } from './beat-clock.ts';
+import { canonical, effectContentKey, relaunchEffect, renderEffectLayer } from './effects/layer.ts';
+import { ridesLevel, validateSpec } from './effects/registry.ts';
 import { EffectStepper } from './effects/stepper.ts';
 import { seedFrom } from './effects/hash.ts';
 import { STROBE_FRAME_MS } from './effects/strobe.ts';
 import { HD_MASTER_DEFAULTS } from './effects/types.ts';
 import { parseHex } from './effects/palette.ts';
 import type { AudioFrame } from './effects/audio-frame.ts';
-import type { GridSource } from './beat-clock.ts';
 import type { Layout, Rig } from './rig.ts';
 import type { UnitLight } from './look-math.ts';
-import type { VoiceFrame, VoiceRecord } from './effects/layer.ts';
 import type { EffectInstance } from './effects/stepper.ts';
-import type { EffectSlot, EffectSpec, FrameBase, Seed } from './effects/types.ts';
+import type { EffectSpec, FrameBase, Seed } from './effects/types.ts';
 import type { ChannelMap, Colour, Expression, ShowDynamics, StageFixture } from '../types/rig.ts';
 
-/** Initial preview look supplied by audition and the effect editor. */
+/** The look the preview plays, supplied by audition and the effect editor. */
 export interface PreviewLook {
   background?: BackgroundSettings;
   basePalette?: PaletteBody | null;
-  baseSlotEdits?: Partial<Record<'colorA' | 'colorB' | 'colorC' | 'colorD', number>>;
   pattern: string;
   colorA: number;
   colorB: number;
@@ -59,38 +55,7 @@ export interface PreviewLook {
   [key: string]: unknown;
 }
 
-/** What a patch event carries: look keys, and how it arrives. */
-export type PreviewPatch = Partial<PreviewLook> & {
-  fadeMs?: number;
-  id?: string;
-  durationMs?: number;
-};
-
-export interface PreviewVoice {
-  id: string;
-  effect: EffectSpec;
-  targets: 'shared' | number[];
-  tier: 'strobe' | 'voice';
-  launchSeq: number;
-  /** Ends this long after its launch (half-open); absent runs until its `voice-end`. */
-  durationMs?: number;
-  seed?: Seed;
-}
-
-/** A `voice-end` event's data: the voice of this id stops. */
-export interface PreviewVoiceEnd {
-  id: string;
-}
-
-export interface PreviewEvent {
-  timeMs: number;
-  action?: string;
-  id?: string;
-  durationMs?: number;
-  data?: PreviewPatch | PreviewVoice | PreviewVoiceEnd | null;
-}
-
-/** A fixture as the preview needs it: where it stands, how bright it may go, and its id for the voices. */
+/** A fixture as the preview needs it: where it stands, how bright it may go, and its id for the effects. */
 export interface PreviewFixture extends StageFixture {
   id?: number;
   maxBrightness?: number;
@@ -111,7 +76,7 @@ export interface PreviewSafety {
 }
 
 export interface PreviewAudioSource {
-  /** Pure, seekable samples in timeline milliseconds; never reads the live audio input. */
+  /** Pure, seekable samples at a position in milliseconds; never reads the live audio input. */
   frameAt(positionMs: number): AudioFrame | null;
   modulationAt?(positionMs: number): FrameBase['modulation'];
 }
@@ -145,26 +110,12 @@ function overrideOf(hex: PreviewOptions['paletteOverride']): Colour[] | null {
   }
 }
 
-interface Frame {
-  timeMs: number;
-  beatPos: number;
-  look: PreviewLook;
-  anchor: number;
-  /** The beat the scene the pattern counts from was scheduled on, or null before any. */
-  anchorBeat: number | null;
-  burst: { id: string | undefined; end: number } | null;
-  expression: Expression;
-  motionPhase: number;
-  fade: { from: number; start: number; ms: number } | null;
-}
-
 interface LayerEntry {
   strobe?: number;
   color: Colour;
   dim: number;
 }
 
-const LOOK_KEYS = ['basePalette', 'pattern', 'palette', 'split', 'pixelMap', 'pixelPattern', 'panelPattern', 'colorA', 'colorB', 'colorC', 'colorD'];
 const COLOUR_KEYS = ['colorA', 'colorB', 'colorC', 'colorD'] as const;
 
 const OPENING: PreviewLook = {
@@ -173,7 +124,7 @@ const OPENING: PreviewLook = {
 
 // The engine's frame (server/frame-clock.ts), which the browser cannot import.
 const FRAME_MS = STROBE_FRAME_MS;
-// Float rounding of grid times: an event at 500 ms is due on the frame at 22 × 1000/44.
+// Float rounding of grid times: a moment at 500 ms is the frame at 22 × 1000/44.
 const SLACK_MS = 1e-6;
 const gridTime = (k: number): number => k * FRAME_MS;
 /** The last frame of the grid at or before `ms`. */
@@ -185,36 +136,8 @@ const COPY_FRAMES = 8;
 
 // The rig's clock epoch, which a reset of its clock moves: the preview's clock never resets.
 const PREVIEW_EPOCH = 0;
-
-/** What a stepped frame does with an event once it is due. */
-type EventOp = { kind: 'voice'; voice: VoiceFrame } | { kind: 'end'; id: string } | null;
-
-/** A `voice` event's voice, checked once; null for one that is not well formed. */
-function voiceOf(event: PreviewEvent, beatPos: number): VoiceFrame | null {
-  const d = event.data as Partial<PreviewVoice> | null | undefined;
-  if (!d || typeof d.id !== 'string' || !d.id) return null;
-  if (d.tier !== 'strobe' && d.tier !== 'voice') return null;
-  if (!Number.isSafeInteger(d.launchSeq)) return null;
-  let targets: number[] | null;
-  if (d.targets === 'shared') targets = null;
-  else if (Array.isArray(d.targets) && d.targets.every((id) => Number.isSafeInteger(id))) targets = Object.freeze([...d.targets]) as number[];
-  else return null;
-  let untilMs: number | null = null;
-  if (d.durationMs !== undefined) {
-    untilMs = event.timeMs + d.durationMs;
-    if (!(Number.isFinite(d.durationMs) && d.durationMs > 0 && Number.isFinite(untilMs))) return null;
-  }
-  let seed: Seed;
-  if (d.seed === undefined) seed = seedFrom(d.id);
-  else if (Array.isArray(d.seed) && d.seed.length === 4 && d.seed.every((w) => Number.isInteger(w) && w >= 0 && w <= 0xffffffff)) {
-    seed = [d.seed[0], d.seed[1], d.seed[2], d.seed[3]];
-  } else return null;
-  let spec: EffectSpec;
-  try { spec = validateSpec(d.effect); } catch { return null; }
-  // Never changed after this: checkpoints share it.
-  return Object.freeze({ id: d.id, spec, targets, tier: d.tier, launchSeq: d.launchSeq as number, startedAtMs: event.timeMs,
-    untilMs, anchorBeat: beatPos, seed });
-}
+// The step the look's pattern counts from: the look starts on beat 0.
+const ANCHOR = 0;
 
 /** An object's JSON: read afresh each time, as a caller may change an object it hands over again. */
 const contentOf = (value: unknown): string => JSON.stringify(value) ?? 'undefined';
@@ -268,11 +191,11 @@ interface Cells {
 interface Env {
   hardware?: HardwareCaps[];
   key: string;
-  stepped: boolean;
   fixtures: readonly PreviewFixture[];
   presets: readonly Colour[];
   rig: Rig;
-  specs: Map<string, EffectSpec | null>;
+  /** The look's pattern as an effect, or null for one the pattern layer draws. */
+  spec: EffectSpec | null;
   hue: boolean[];
   cells: Map<string, Cells>;
 }
@@ -283,8 +206,6 @@ interface Env {
 interface Walk {
   /** The last frame rendered (its index on the grid), or the one before the first. */
   k: number;
-  /** How many timeline events have been applied. */
-  cursor: number;
   stepper: EffectStepper;
   outputGuard: OutputGuard;
   /** The strobe's permit per lamp, as the renderer keeps it. */
@@ -295,18 +216,6 @@ interface Walk {
   lastNow: number | null;
   lastSweep: number;
   base: { key: string; id: string; kind: string; seed: Seed; startedAtMs: number } | null;
-  /** The voices launched and not ended, in launch order. */
-  voices: Map<string, VoiceFrame>;
-  records: Map<string, VoiceRecord>;
-  /** The strobe voices whose state the stepper holds, as the renderer keeps them. */
-  strobes: Set<string>;
-  /** The energy burst lane as a voice of its own. */
-  compat: { energy: string; voice: VoiceFrame } | null;
-  /** The fade in progress: which of the timeline's fades, and the base it froze. */
-  fadeOf: Frame['fade'];
-  fade: { start: number; ms: number; from: UnitLight[] } | null;
-  /** The base layer as it went out on the last frame, per light: what a fade starts from. */
-  shown: UnitLight[];
   /** The last frame's lights. */
   output: Colour[] | null;
 }
@@ -314,29 +223,22 @@ interface Walk {
 /** A checkpoint's own copy: nothing in it is shared with the walk it came from but what is never changed. */
 function copyWalk(w: Walk): Walk {
   return {
+    // The output is made afresh and never changed.
     ...w,
     stepper: w.stepper.clone(),
     outputGuard: w.outputGuard.clone(),
     hardwareClock: w.hardwareClock.clone(),
     expression: { ...w.expression },
     base: w.base && { ...w.base },
-    // Voice frames, fade sources, shown lights and outputs are made afresh and never changed.
-    voices: new Map(w.voices),
-    records: new Map([...w.records].map(([id, rec]) => [id, { ...rec }])),
-    strobes: new Set(w.strobes),
-    compat: w.compat && { ...w.compat },
-    fade: w.fade && { ...w.fade },
-    shown: [...w.shown],
   };
 }
 
-/** A copy of the walk to start from again: a scene's for good, a periodic one while it is used. */
+/** A copy of the walk to start from again: the one before the first frame for good, a periodic one while it is used. */
 interface Checkpoint { walk: Walk; periodic: boolean; used: number }
 
 const emptyWalk = (k: number, intervalMs: number): Walk => ({
-  k, cursor: 0, stepper: new EffectStepper(), outputGuard: new OutputGuard(intervalMs), hardwareClock: new HardwareClock(), expression: { ...EXPRESSION_REST }, phase: 0,
-  lastBeat: null, lastNow: null, lastSweep: -Infinity, base: null, voices: new Map(), records: new Map(), strobes: new Set(),
-  compat: null, fadeOf: null, fade: null, shown: [], output: null,
+  k, stepper: new EffectStepper(), outputGuard: new OutputGuard(intervalMs), hardwareClock: new HardwareClock(), expression: { ...EXPRESSION_REST }, phase: 0,
+  lastBeat: null, lastNow: null, lastSweep: -Infinity, base: null, output: null,
 });
 
 /** A light of the layer, as the renderer keeps one (its setUnitColor). */
@@ -364,9 +266,8 @@ function previewOutput(colour: Colour, scale: number, map: ChannelMap | undefine
     w: Math.round(emitters.w * k), a: Math.round(emitters.a * k), uv: Math.round(emitters.uv * k) };
 }
 
-function createPreviewSampler(events: readonly PreviewEvent[] = [], grid: GridSource | null = null,
-  options: PreviewOptions = {}): PreviewSample {
-  const beatGrid = gridFromAnalysis(grid);
+/** The lights of one look, playing from 0 ms on the frame grid at the look's own tempo. */
+function createPreviewSampler(given: Partial<PreviewLook>, options: PreviewOptions = {}): PreviewSample {
   const hueStrobe = options.hueStrobe === 'flash' ? 'flash' : 'pulse';
   const safetyGiven = options.safety != null;
   const givenInterval = options.safety?.hdFlashIntervalMs;
@@ -374,98 +275,17 @@ function createPreviewSampler(events: readonly PreviewEvent[] = [], grid: GridSo
   const acknowledged = options.safety?.acknowledged === true;
   const paletteOverride = options.overridePalette ? fixedColours(options.overridePalette, []) : overrideOf(options.paletteOverride);
 
-  // In time order, ties in the order given, on a copy: an event with no time is ignored.
-  const timeline = events.filter((e) => Number.isFinite(e.timeMs)).sort((a, b) => a.timeMs - b.timeMs);
-  const strobeBursts = timeline.some((event) => event.action === 'energy'
-    && energyEffectSpec(String((event.data as PreviewPatch | undefined)?.id ?? event.id ?? ''))?.kind === 'strobe');
-
-  let look: PreviewLook = { ...OPENING, ...(options.background ? { background: options.background } : {}), ...(options.basePalette ? { basePalette: options.basePalette } : {}) };
-  let anchor = 0;
-  let anchorBeat: number | null = null;
-  let burst: Frame['burst'] = null;
-  let expression: Expression = { ...EXPRESSION_REST };
-  let motionPhase = 0;
-  // The crossfade in progress, as the engine keeps it: which frame was on
-  // stage when it began, and when. A new look without a fade cuts it short.
-  let fade: Frame['fade'] = null;
-  let lastMs = events.length && Number.isFinite(events[0].timeMs) && timeline.length ? timeline[0].timeMs : 0;
-  // Without a grid, the beat count the free clock would have reached: each
-  // stretch between events at the tempo in force across it.
-  let freeBeats = 0;
-
-  const frames: Frame[] = [];
-  const ops: EventOp[] = [];
-  /** Where the music is at `timeMs`, in beats, within frame `f` (or the walk so far). */
-  const beatAt = (timeMs: number, f: Pick<Frame, 'timeMs' | 'beatPos' | 'look'>): number => (beatGrid
-    ? beatPositionAt(beatGrid, timeMs)
-    : f.beatPos + ((timeMs - f.timeMs) / 60000) * Math.max(20, f.look.bpm || 120));
-
-  for (const event of timeline) {
-    const dt = Math.max(0, (event.timeMs - lastMs) / 1000);
-    const walked = { timeMs: lastMs, beatPos: freeBeats, look };
-    const beatsBefore = beatAt(lastMs, walked);
-    const beatPos = beatAt(event.timeMs, walked);
-    freeBeats = beatPos;
-    motionPhase = (motionPhase + motionAdvance(beatPos - beatsBefore, expression.motion)) % 1;
-    expression = blendExpression(expression, look.showDynamics || null, dt);
-    lastMs = event.timeMs;
-
-    let op: EventOp = null;
-    if (event.action === 'patch') {
-      const patch = (event.data || {}) as PreviewPatch;
-      const dynamics = patch.showDynamics && { ...look.showDynamics, ...patch.showDynamics };
-      const edits = Object.fromEntries(COLOUR_KEYS.filter((key) => patch[key] !== undefined).map((key) => [key, patch[key]]));
-      const reset = patch.basePalette !== undefined || patch.palette !== undefined;
-      look = { ...look, ...(patch.palette !== undefined ? { basePalette: null } : {}), ...patch,
-        baseSlotEdits: reset ? {} : { ...look.baseSlotEdits, ...edits } };
-      if (dynamics) look.showDynamics = dynamics;
-      // As the rig anchors a scheduled scene (server/patch.js): on the step
-      // grid, at the beat the scene was due.
-      if (patch.pattern !== undefined || patch.pixelPattern !== undefined || patch.panelPattern !== undefined
-        || patch.beatDivision !== undefined) {
-        anchor = anchorStep(beatPos, look.beatDivision || 1);
-        anchorBeat = beatPos;
-      }
-      if ('energyOverride' in patch) burst = null;
-      // As the engine: a fade asked for starts one, and a new look or a fade of 0 cuts any in progress.
-      if (patch.fadeMs && patch.fadeMs > 0) fade = { from: frames.length - 1, start: event.timeMs, ms: patch.fadeMs };
-      else if (patch.fadeMs !== undefined || LOOK_KEYS.some((k) => patch[k] !== undefined)) fade = null;
-    } else if (event.action === 'energy') {
-      const patch = (event.data || {}) as PreviewPatch;
-      burst = { id: patch.id || event.id, end: event.timeMs + (patch.durationMs || event.durationMs || 200) };
-    } else if (event.action === 'voice') {
-      const voice = voiceOf(event, beatPos);
-      if (voice) op = { kind: 'voice', voice };
-    } else if (event.action === 'voice-end') {
-      const id = (event.data as Partial<PreviewVoiceEnd> | null | undefined)?.id;
-      if (typeof id === 'string') op = { kind: 'end', id };
-    }
-    frames.push({ timeMs: event.timeMs, beatPos, look, anchor, anchorBeat, burst, expression, motionPhase, fade });
-    ops.push(op);
-  }
-
-  const flashLimited = frames.some((frame) => frame.look.flashLimit);
-  // A voice event anywhere means the timeline owns its voices, as a renderer input with `voices` does.
-  const explicitVoices = timeline.some((e) => e.action === 'voice' || e.action === 'voice-end');
-  const patterns = [...new Set(frames.map((f) => f.look.pattern))];
-  // An event that launches the base again (a new pattern or anchor step: the base's id): a copy is kept before it.
-  const keyframe = timeline.map((e, i) => {
-    const before = frames[i - 1] ?? { look: OPENING, anchor: 0 };
-    return e.action === 'patch' && (frames[i].look.pattern !== before.look.pattern || frames[i].anchor !== before.anchor);
-  });
+  const s: PreviewLook = { ...OPENING, ...(options.background ? { background: options.background } : {}), ...(options.basePalette ? { basePalette: options.basePalette } : {}), ...given };
+  const bpm = Math.max(20, s.bpm || 120);
+  /** Where the music is at `timeMs`, in beats. */
+  const beatAt = (timeMs: number): number => (timeMs / 60000) * bpm;
 
   /** The look's four colours, resolved against the colour table. */
-  const coloursOf = (s: PreviewLook, presets: readonly Colour[]): Colour[] => {
-    const colours = fixedColours(s.basePalette, COLOUR_KEYS.map((key) => presets[s[key]] || presets[0]));
-    if (!s.basePalette || !Object.keys(s.baseSlotEdits ?? {}).length) return colours;
-    const slots = colourSlots(colours);
-    COLOUR_KEYS.forEach((key, i) => { if (s.baseSlotEdits?.[key] !== undefined) slots[i] = presets[s.baseSlotEdits[key]]; });
-    return slots;
-  };
+  const coloursOf = (presets: readonly Colour[]): Colour[] => fixedColours(s.basePalette, COLOUR_KEYS.map((key) => presets[s[key]] || presets[0]));
 
   /** The Background setting each unit takes: the look's inside its fixture scope, none (as authored) outside it; with `follow` and the
    * fill on, Follow fills the main effect's gaps with that colour. */
-  function backgroundOf(s: PreviewLook, rig: Rig, follow: Colour | null): (u: number) => BackgroundUse | undefined {
+  function backgroundOf(rig: Rig, follow: Colour | null): (u: number) => BackgroundUse | undefined {
     const scope = backgroundScope(s.background, rig.cellMaps, (i) => (rig.fixtures[i] as PreviewFixture | undefined)?.id);
     const scoped = follow && followFilling(s.background) ? withFollow(s.background!, follow) : s.background;
     return (u) => (!scope || scope[rig.units[u].fixture] ? scoped : undefined);
@@ -474,13 +294,12 @@ function createPreviewSampler(events: readonly PreviewEvent[] = [], grid: GridSo
   // As the renderer: a classic program that strikes flashes stays dark until the photosensitivity acknowledgement.
   const held = (id: string | null | undefined): boolean => safetyGiven && !acknowledged && !!id && RAPID_PATTERNS.has(id);
 
-  function drawPattern(f: Frame, positionMs: number, rig: Rig, colors: Colour[], expr: Expression, phase: number, bpm: number, hardware?: HardwareCaps[], hardwareClock?: HardwareClock): LayerEntry[] {
-    const s = f.look;
+  function drawPattern(positionMs: number, rig: Rig, colors: Colour[], expr: Expression, phase: number, hardware?: HardwareCaps[], hardwareClock?: HardwareClock): LayerEntry[] {
     const division = Math.max(1, s.beatDivision || 1);
-    const beatPos = beatAt(positionMs, f);
-    const step = stepAt(beatPos, f.anchor, division);
+    const beatPos = beatAt(positionMs);
+    const step = stepAt(beatPos, ANCHOR, division);
     colors = colourSlots(paletteOverride ?? colors);
-    const settingsOf = backgroundOf(s, rig, colors[0]);
+    const settingsOf = backgroundOf(rig, colors[0]);
     const layer: LayerEntry[] = rig.units.map(() => ({ color: colors[0], dim: 0 }));
     renderLayer(rig, {
       pattern: PATTERN_FUNCS[s.pattern] ? s.pattern : 'solid',
@@ -495,7 +314,7 @@ function createPreviewSampler(events: readonly PreviewEvent[] = [], grid: GridSo
     }, {
       beatPos,
       step,
-      anchor: f.anchor,
+      anchor: ANCHOR,
       division,
       phase,
       expression: expr,
@@ -513,87 +332,7 @@ function createPreviewSampler(events: readonly PreviewEvent[] = [], grid: GridSo
     return layer;
   }
 
-  function patternLayer(index: number, positionMs: number, rig: Rig, presets: readonly Colour[]): {
-    layer: LayerEntry[];
-    colors: Colour[];
-    expr: Expression;
-    dyn: ShowDynamics | null;
-  } {
-    const frame = frames[index];
-    const s = frame.look;
-    const dyn = s.showDynamics || null;
-    const since = Math.max(0, positionMs - frame.timeMs) / 1000;
-    const expr = blendExpression(frame.expression, dyn, since);
-    const beatPos = beatAt(positionMs, frame);
-    const phase = (frame.motionPhase + motionAdvance(beatPos - frame.beatPos, expr.motion)) % 1;
-    const colors = coloursOf(s, presets);
-    const layer = drawPattern(frame, positionMs, rig, colors, expr, phase, s.bpm);
-
-    // A crossfade starts from the look as it stood when the fade began, frozen
-    // there, exactly as the engine snapshots it.
-    const f = frame.fade;
-    if (f && f.from >= 0 && positionMs < f.start + f.ms) {
-      const from = patternLayer(f.from, f.start, rig, presets).layer;
-      const t = Math.max(0, positionMs - f.start) / f.ms;
-      return {
-        layer: layer.map((to, u) => {
-          const mixed = blendFixture({ ...from[u].color, dim: from[u].dim, strobe: 0 }, { ...to.color, dim: to.dim, strobe: 0 }, t);
-          return { color: mixed, dim: mixed.dim };
-        }),
-        colors, expr, dyn,
-      };
-    }
-    return { layer, colors, expr, dyn };
-  }
-
-  /** The last event at or before `positionMs`, or -1. */
-  function frameIndex(positionMs: number): number {
-    let lo = 0, hi = frames.length;
-    while (lo < hi) {
-      const mid = (lo + hi) >>> 1;
-      if (frames[mid].timeMs <= positionMs) lo = mid + 1; else hi = mid;
-    }
-    return lo - 1;
-  }
-
-  function sampleLegacy(positionMs: number, env: Pick<Env, 'fixtures' | 'presets' | 'rig' | 'hue'>): Colour[] {
-    const { fixtures, presets, rig } = env;
-    const index = frameIndex(positionMs);
-    const frame = frames[index];
-    if (!frame) return dark(rig);
-
-    const { layer, colors, expr, dyn } = patternLayer(index, positionMs, rig, presets);
-    let burstId = frame.burst && positionMs < frame.burst.end ? frame.burst.id : null;
-    if (burstId && safetyGiven && !acknowledged) {
-      const spec = energyEffectSpec(burstId);
-      if (spec && requiresAcknowledgement(spec)) burstId = null;
-    }
-    const energy = burstId ? resolveEnergyOverride(burstId, paletteOverride?.[0] ?? colors[0], expr.level) : null;
-    return layer.map(({ color, dim, strobe }, u) => {
-      const { fixture: i, cell } = rig.units[u];
-      const fixture = fixtures[i];
-      const burst = energy;
-      if (burst) {
-        color = burst.col;
-        dim = burst.dim;
-      } else {
-        dim *= expr.level;
-        if (dyn && dyn.level === 0) dim = 0;
-      }
-      const fn = String(frame.look.strobeFunction ?? 'standard');
-      const raw = frame.look.pattern === 'strobe' ? Number(frame.look.strobeSpeed) || 0 : strobe ?? 0;
-      if (!burst && raw > 0 && drawnByTheShow(fn)) {
-        const caps = hardwareOf(fixture, options.profiles?.[fixture.profileId ?? ''], options.hardware);
-        const maxHz = Math.min(caps.maxFlashHz, frame.look.flashLimit ? 3 : Infinity);
-        dim *= strobeLevel(fn, raw, beatAt(positionMs, frame), frame.look.bpm, u, 1000 / maxHz);
-      }
-      const scale = (dim / 255) * ((fixture.maxBrightness ?? 255) / 255);
-      const profile = options.profiles?.[fixture.profileId ?? ''];
-      return previewOutput(color, scale, rig.cellMaps[i]?.[cell] ?? profile?.channelMap, profile, options.light);
-    });
-  }
-
-  // ── The stepped timeline ──────────────────────────────────────────────────
+  // ── The stepped look ──────────────────────────────────────────────────────
 
   let env: Env | null = null;
   let walk: Walk | null = null;
@@ -601,31 +340,17 @@ function createPreviewSampler(events: readonly PreviewEvent[] = [], grid: GridSo
   let periodicCount = 0;
   let uses = 0;
   let tail: { positionMs: number; output: Colour[] } | null = null;
-  const firstFrame = timeline.length ? Math.ceil((timeline[0].timeMs - SLACK_MS) / FRAME_MS) : 0;
 
   /** The environment of this sample: the same one while its content is the same. */
   function environment(fixtures: readonly PreviewFixture[], presets: readonly Colour[], rig: Rig): Env {
-    const specs = new Map<string, EffectSpec | null>();
-    let effectsKey = '';
-    let anyEffect = false;
-    for (const id of patterns) {
-      const { spec, key } = options.resolveEffect ? checkedSpec(options.resolveEffect(id)) : { spec: null, key: 'null' };
-      specs.set(id, spec);
-      if (spec) anyEffect = true;
-      effectsKey += `${JSON.stringify(id)}=${key};`;
-    }
-    if (!(explicitVoices || strobeBursts || anyEffect || options.hardware || options.audioSource || flashLimited)) {
-      // Nothing steps: answered straight from the timeline, nothing kept.
-      if (env) { env = null; forgetHistory(); }
-      return { key: '', stepped: false, fixtures, presets, rig, specs, hue: rig.hue, cells: new Map() };
-    }
-    const key = `${effectsKey}\n${fixturesContent(fixtures)}\n${rigContent(rig)}\n${presets.map(contentOf).join(',')}`;
+    const { spec, key: effectKey } = options.resolveEffect ? checkedSpec(options.resolveEffect(s.pattern)) : { spec: null, key: 'null' };
+    const key = `${effectKey}\n${fixturesContent(fixtures)}\n${rigContent(rig)}\n${presets.map(contentOf).join(',')}`;
     if (env && env.key === key) {
       // The same content: keep the history, but read this call's objects.
       env.fixtures = fixtures; env.presets = presets; env.rig = rig;
       return env;
     }
-    env = { key, stepped: true, fixtures, presets, rig, specs, hue: rig.hue, cells: new Map(),
+    env = { key, fixtures, presets, rig, spec, hue: rig.hue, cells: new Map(),
       hardware: options.hardware ? fixtures.map((f) => hardwareOf(f, options.profiles?.[f.profileId ?? ''], options.hardware)) : undefined };
     forgetHistory();
     return env;
@@ -654,134 +379,57 @@ function createPreviewSampler(events: readonly PreviewEvent[] = [], grid: GridSo
     return cells;
   }
 
-  /** Apply every event due by `t` to the walk. */
-  function advance(w: Walk, t: number): void {
-    while (w.cursor < timeline.length && timeline[w.cursor].timeMs <= t + SLACK_MS) {
-      const op = ops[w.cursor++];
-      if (!op) continue;
-      if (op.kind === 'voice') {
-        // A relaunch under an id goes to the end of the table, as a new launch.
-        w.voices.delete(op.voice.id);
-        w.voices.set(op.voice.id, op.voice);
-      } else w.voices.delete(op.id);
-    }
-  }
-
-  // The timeline's voice frames never change, so each one's launch key is read once.
-  const launchKeys = new WeakMap<VoiceFrame, string>();
-  function launchOf(v: VoiceFrame): string {
-    let launch = launchKeys.get(v);
-    if (launch === undefined) {
-      launch = voiceLaunchKey(v);
-      launchKeys.set(v, launch);
-    }
-    return launch;
-  }
-
-  function playingVoices(w: Walk, t: number, beatPos: number, f: Frame): { voices: VoiceFrame[]; admitted: Set<VoiceFrame> } {
-    const energy = f.burst && t < f.burst.end ? f.burst.id ?? null : null;
-    if (!energy) w.compat = null;
-    else if (!w.compat || w.compat.energy !== energy) {
-      const spec = energyEffectSpec(energy);
-      const id = `energy:${energy}`;
-      // The hold strobe stays on the global beat grid (anchor 0), as it always flashed.
-      w.compat = spec ? { energy, voice: Object.freeze({ id, spec, targets: null, tier: energy === HOLD_STROBE ? 'strobe' : 'voice',
-        launchSeq: 0, startedAtMs: t, untilMs: null, anchorBeat: 0, seed: seedFrom(id) }) } : null;
-    }
-    const compat = w.compat?.voice ?? null;
-    const source = compat ? [...w.voices.values(), compat] : [...w.voices.values()];
-    const admitted = new Set<VoiceFrame>();
-    const seen = new Set<string>();
-    const voices: VoiceFrame[] = [];
-    for (const v of source) {
-      if (!(t >= v.startedAtMs)) continue;
-      if (v.untilMs != null && !(t < v.untilMs)) {
-        // Time only runs forward on a walk: an ended voice never plays again.
-        if (v !== compat) w.voices.delete(v.id);
-        continue;
-      }
-      if (seen.has(v.id)) continue;
-      seen.add(v.id);
-      const holdsGrid = v === compat || v.holdsGrid === true;
-      const played: VoiceFrame = { ...v, anchorBeat: voiceAnchor(w.records, w.stepper, v, launchOf(v), PREVIEW_EPOCH, f.anchorBeat ?? beatPos, holdsGrid) };
-      if (v === compat && !safetyGiven) admitted.add(played);
-      voices.push(played);
-    }
-    for (const id of w.records.keys()) if (!seen.has(id)) w.records.delete(id);
-    handOverStrobes(w.stepper, w.strobes, voices);
-    return { voices, admitted };
-  }
-
   function render(w: Walk, t: number, e: Env, lights: boolean): Colour[] | null {
-    const { fixtures, presets, rig } = e;
-    const f = frames[w.cursor - 1];
-    const s = f.look;
+    const { fixtures, presets, rig, spec } = e;
     const dt = w.lastNow === null ? 0 : Math.max(0, t - w.lastNow);
     w.lastNow = t;
     const target = s.showDynamics || null;
     w.expression = blendExpression(w.expression, target, Math.min(0.25, dt / 1000));
-    const beatPos = beatAt(t, f);
+    const beatPos = beatAt(t);
     const dBeats = w.lastBeat !== null ? Math.min(4, Math.max(0, beatPos - w.lastBeat)) : 0;
     w.lastBeat = beatPos;
     w.phase = (w.phase + motionAdvance(dBeats, w.expression.motion)) % 1;
-    const bpm = beatGrid ? localBpm(beatGrid, t) : Math.max(20, s.bpm || 120);
     if (t - w.lastSweep >= 1000 || t < w.lastSweep) {
       w.stepper.sweep(t);
       w.lastSweep = t;
     }
     w.outputGuard.setInterval(intervalMs);
-    // A fade asked for since the last frame starts from what that frame showed.
-    if (f.fade !== w.fadeOf) {
-      w.fadeOf = f.fade;
-      w.fade = f.fade ? { start: f.fade.start, ms: f.fade.ms, from: [...w.shown] } : null;
-    }
 
-    const colors = coloursOf(s, presets);
-    const spec = e.specs.get(s.pattern) ?? null;
-    const settingsOf = backgroundOf(s, rig, followColourOf(spec, paletteOverride, colors[0])), plainOf = backgroundOf(s, rig, null);
-    const { voices, admitted } = playingVoices(w, t, beatPos, f);
+    const colors = coloursOf(presets);
+    const settingsOf = backgroundOf(rig, followColourOf(spec, paletteOverride, colors[0]));
     const n = rig.units.length;
     const units: UnitLight[] = new Array<UnitLight>(n);
     const baseKind: (string | null)[] = new Array<string | null>(n).fill(null);
     const baseOwner: (string | undefined)[] = new Array(n);
-    let fb: FrameBase | null = null;
-    let voiceCells: Cells | null = null;
-    if (spec || voices.length) {
-      voiceCells = cellsOf(e, 'voices', () => voiceLayout(rig));
-      const ids = voiceCells.ids;
-      // Disco's automatic strobe stands down for any manual strobe playing.
-      const manualStrobeActive = voices.some((v) => v.spec.kind === 'strobe' && (v.targets === null || v.targets.some((id) => ids.includes(id))));
-      fb = {
+
+    if (spec) {
+      const fb: FrameBase = {
         beatPos, bpm, nowMs: t, dtMs: dt, anchorBeat: 0, lookPalette: s.basePalette?.gradients?.length ? colors : paletteOf({ colors }), paletteOverride,
         lookGradient: s.basePalette, overrideGradient: options.overridePalette,
         audio: options.audioSource?.frameAt(t) ?? null, audioMode: options.audioSource ? 'reactive' : 'tempo',
         modulation: {
           ...options.audioSource?.modulationAt?.(t),
           ...(s.pixelSpan ? { sectionProgress: Math.max(0, Math.min(1, (s.pixelFrom ?? 0)
-            + (beatPos - f.anchor / Math.max(1, s.beatDivision)) / s.pixelSpan)) } : {}),
+            + (beatPos - ANCHOR / Math.max(1, s.beatDivision)) / s.pixelSpan)) } : {}),
         },
         master: { ...HD_MASTER_DEFAULTS }, seed: [0, 0, 0, 0], acknowledged, hueStrobe,
-        manualStrobeActive, expressionLevel: w.expression.level,
+        manualStrobeActive: false, expressionLevel: w.expression.level,
         unitSpace: options.space && options.space.n === n ? options.space : null,
       };
-    }
-
-    if (spec && fb) {
       // The base effect over the look's split cells, launched as the
       // renderer launches it, the split look's wash holding colour B.
       const split = s.split ?? null;
       const pixelMap = s.pixelMap ?? 'stage';
       const cells = cellsOf(e, `${split}|${pixelMap}`, () => rig.layout(split, pixelMap));
       const division = Math.max(1, s.beatDivision || 1);
-      const id = `base:${s.pattern}:${f.anchor}`;
-      // Keyed as the renderer keys it: a new id (pattern or anchor step), content or layout launches it
-      // again; a scene sending the same pattern on the same step does not.
+      const id = `base:${s.pattern}:${ANCHOR}`;
+      // Keyed as the renderer keys it: new content or a new layout launches it again.
       const key = canonical([id, effectContentKey(spec), cells.key, PREVIEW_EPOCH]);
       if (!w.base || w.base.key !== key) {
         relaunchEffect(w.stepper, w.base, id, spec.kind);
         w.base = { key, id, kind: spec.kind, seed: seedFrom(id), startedAtMs: t };
       }
-      const instance: EffectInstance = { id, spec, seed: w.base.seed, anchorBeat: f.anchor / division, startedAtMs: w.base.startedAtMs, targets: null };
+      const instance: EffectInstance = { id, spec, seed: w.base.seed, anchorBeat: ANCHOR / division, startedAtMs: w.base.startedAtMs, targets: null };
       const modulation = s.pixelSpan ? { ...fb.modulation, spanProgress: fb.modulation?.sectionProgress } : fb.modulation;
       renderEffectLayer(rig, cells.layout, { ...fb, modulation, fixtureIds: cells.ids, hardware: cells.hardware }, instance, w.stepper, (u, colour, dim, strobe, kind, owner, background) => {
         const resolved = composeBackground(colour, dim / 255, background, settingsOf(u));
@@ -798,54 +446,26 @@ function createPreviewSampler(events: readonly PreviewEvent[] = [], grid: GridSo
         }
       }
     } else {
-      const layer = drawPattern(f, t, rig, colors, w.expression, w.phase, bpm, e.hardware, w.hardwareClock);
+      const layer = drawPattern(t, rig, colors, w.expression, w.phase, e.hardware, w.hardwareClock);
       for (let u = 0; u < n; u++) units[u] = unitLight(layer[u].color, layer[u].dim, layer[u].strobe);
     }
 
-    // The voice on top of each light, or null where the base shows.
-    let voiceTop: (EffectSlot | null)[] | null = null;
-    if (voices.length && fb && voiceCells) {
-      const winners = renderVoices(rig, voiceCells.layout, { ...fb, fixtureIds: voiceCells.ids, hardware: voiceCells.hardware }, voices, w.stepper, { admit: admitted });
-      voiceTop = new Array<EffectSlot | null>(n).fill(null);
-      const { list } = voiceCells.layout.units;
-      for (let k = 0; k < list.length; k++) voiceTop[list[k]] = winners[k];
-    }
-
-    let fadeT = 1;
-    if (w.fade) {
-      fadeT = (t - w.fade.start) / w.fade.ms;
-      if (fadeT >= 1) w.fade = null;
-    }
-    const shown: UnitLight[] = new Array<UnitLight>(n);
     const cols: Colour[] = new Array<Colour>(n);
     const dims: number[] = new Array<number>(n);
     const flashes: number[] = new Array(n);
-    const tops: (string | null)[] = new Array<string | null>(n);
     for (let u = 0; u < n; u++) {
-      // The base as it goes out, partway through any fade: what the next fade starts from.
-      const layer = w.fade && w.fade.from[u] ? blendFixture(w.fade.from[u], units[u], fadeT) : units[u];
-      shown[u] = layer;
-      const voice = voiceTop ? voiceTop[u] : null;
-      if (voice) {
-        // A voice stands where the energy burst always stood, at its own level.
-        const resolved = composeBackground(voice.colour, voice.level, voice.background, plainOf(u));
-        cols[u] = resolved.colour;
-        dims[u] = 255 * resolved.level;
-      } else {
-        cols[u] = layer;
-        // Glow rides the level on its own curve (renderer.ts lightOf): not multiplied again.
-        const rides = ridesLevel(baseKind[u]);
-        dims[u] = target?.level === 0 ? 0 : layer.dim * (rides ? 1 : w.expression.level);
-      }
-      flashes[u] = voice ? voice.strobe ?? 0 : s.pattern === 'strobe' ? Number(s.strobeSpeed) || 0 : layer.strobe;
-      tops[u] = voice ? voice.kind ?? null : baseKind[u];
+      const layer = units[u];
+      cols[u] = layer;
+      // Glow rides the level on its own curve (renderer.ts lightOf): not multiplied again.
+      const rides = ridesLevel(baseKind[u]);
+      dims[u] = target?.level === 0 ? 0 : layer.dim * (rides ? 1 : w.expression.level);
+      flashes[u] = s.pattern === 'strobe' ? Number(s.strobeSpeed) || 0 : layer.strobe;
     }
-    w.shown = shown;
     const programs = new Array<boolean>(n).fill(false);
     for (let u = 0; u < n; u++) {
       const fixture = rig.units[u].fixture;
       const fn = String(s.strobeFunction ?? 'standard');
-      if (voiceTop?.[u] || !drawnByTheShow(fn) || !(flashes[u] > 0)) continue;
+      if (!drawnByTheShow(fn) || !(flashes[u] > 0)) continue;
       programs[u] = true;
       const caps = e.hardware?.[fixture] ?? hardwareOf(fixtures[fixture], options.profiles?.[fixtures[fixture]?.profileId ?? ''], options.hardware);
       const maxHz = Math.min(caps.maxFlashHz, s.flashLimit ? 3 : Infinity);
@@ -853,9 +473,8 @@ function createPreviewSampler(events: readonly PreviewEvent[] = [], grid: GridSo
     }
     if (e.hardware) for (let u = 0; u < n; u++) {
       const { fixture: i, cell } = rig.units[u];
-      const voice = voiceTop?.[u];
-      const owner = voice?.owner ?? (spec ? baseOwner[u] ?? 'base:excluded' : `legacy:${s.pattern}`);
-      const cut = tops[u] === 'energy.kill' || !voice && target?.level === 0;
+      const owner = spec ? baseOwner[u] ?? 'base:excluded' : `legacy:${s.pattern}`;
+      const cut = baseKind[u] === 'energy.kill' || target?.level === 0;
       const guardedLight = w.outputGuard.light(`${fixtures[i]?.id ?? i}:${cell}`, cols[u], dims[u], t, e.hardware[i], owner, cut);
       cols[u] = guardedLight.colour; dims[u] = guardedLight.dim;
       if (e.hardware[i].technology !== 'hue' && !programs[u]) {
@@ -866,31 +485,28 @@ function createPreviewSampler(events: readonly PreviewEvent[] = [], grid: GridSo
     }
     for (let u = 0; u < n; u++) {
       const trim = (fixtures[rig.units[u].fixture]?.maxBrightness ?? 255) / 255;
-      dims[u] = w.outputGuard.effectLevel(u, dims[u], trim, tops[u], t);
+      dims[u] = w.outputGuard.effectLevel(u, dims[u], trim, baseKind[u], t);
     }
 
-    // As the renderer, the room's light is followed with the limit off too, when this timeline switches it on at all.
-    if (flashLimited) {
+    if (s.flashLimit) {
       const all = rig.ranges.map(({ start, count }) => Array.from({ length: count }, (_, c) => ({ col: cols[start + c], dim: dims[start + c] })));
       const measure = (gain = 1) => all.reduce((sum, lights, i) => sum + fixtureLuminance(lights,
         options.profiles?.[fixtures[i]?.profileId ?? ''] ?? { channelMap: { red: 0, green: 1, blue: 2 } },
         rig.cellMaps[i], (fixtures[i]?.maxBrightness ?? 255) / 255, gain), 0) / Math.max(1, all.length);
-      if (s.flashLimit) limitRoomFlashes(w.outputGuard, measure, (gain) => {
+      limitRoomFlashes(w.outputGuard, measure, (gain) => {
         for (let i = 0; i < all.length; i++) for (let c = 0; c < all[i].length; c++) {
           const dim = Math.min(255, all[i][c].dim * gain);
           all[i][c].dim = dim; dims[rig.ranges[i].start + c] = dim;
         }
       }, t);
-      else w.outputGuard.commitRoom(measure(), t, false);
     }
 
     if (e.hardware) for (let u = 0; u < n; u++) {
       const { fixture: i, cell } = rig.units[u], fixture = fixtures[i], caps = e.hardware[i];
       const profile = options.profiles?.[fixture?.profileId ?? ''];
       if (caps.technology !== 'hue' || !profile) continue;
-      const voice = voiceTop?.[u];
-      const owner = voice?.owner ?? (spec ? baseOwner[u] ?? 'base:excluded' : `legacy:${s.pattern}`);
-      const cut = tops[u] === 'energy.kill' || !voice && target?.level === 0;
+      const owner = spec ? baseOwner[u] ?? 'base:excluded' : `legacy:${s.pattern}`;
+      const cut = baseKind[u] === 'energy.kill' || target?.level === 0;
       const map = rig.cellMaps[i]?.[cell] ?? profile.channelMap;
       if (!programs[u]) {
         const planned = hardwareStrobe(flashes[u], caps, t, s.flashLimit ? 3 : undefined);
@@ -922,20 +538,13 @@ function createPreviewSampler(events: readonly PreviewEvent[] = [], grid: GridSo
     return lo;
   }
 
-  function checkpointBefore(k: number, lights: boolean): Checkpoint {
-    let i = checkpointIndex(k) - 1;
-    const c = checkpoints[i];
-    if (c.walk.k === k && lights && !c.walk.output) i--;
-    return checkpoints[i];
-  }
-
   /** Keep a copy of the walk as it stands, unless one of its frame is kept already (which counts as used). */
-  function keep(w: Walk, periodic: boolean): void {
+  function keep(w: Walk): void {
     const at = checkpointIndex(w.k);
     const kept = checkpoints[at - 1];
     if (kept?.walk.k === w.k) { kept.used = ++uses; return; }
-    checkpoints.splice(at, 0, { walk: copyWalk(w), periodic, used: ++uses });
-    if (!periodic || ++periodicCount <= CHECKPOINTS) return;
+    checkpoints.splice(at, 0, { walk: copyWalk(w), periodic: true, used: ++uses });
+    if (++periodicCount <= CHECKPOINTS) return;
     // Too many kept every second: the one used longest ago goes.
     let oldest = -1;
     for (let i = 0; i < checkpoints.length; i++) {
@@ -945,57 +554,49 @@ function createPreviewSampler(events: readonly PreviewEvent[] = [], grid: GridSo
     periodicCount--;
   }
 
-  function walkTo(k: number, e: Env, lights: boolean): Walk {
-    if (!checkpoints.length) checkpoints.push({ walk: emptyWalk(firstFrame - 1, intervalMs), periodic: false, used: 0 });
-    if (walk && walk.k === k && (walk.output || !lights)) return walk;
-    // A copy is the state after its frame: to see a frame it has no lights for, start before it.
-    const from = checkpointBefore(k, lights);
+  /** The walk at frame `k`, with that frame's lights: its last frame is rendered with them, as each kept second's is. */
+  function walkTo(k: number, e: Env): Walk {
+    if (!checkpoints.length) checkpoints.push({ walk: emptyWalk(-1, intervalMs), periodic: false, used: 0 });
+    if (walk && walk.k === k) return walk;
+    const from = checkpoints[checkpointIndex(k) - 1];
     // Back in time, or a copy far enough ahead of the walk: start from the copy.
-    if (!walk || walk.k > k || (walk.k === k && lights) || from.walk.k > walk.k + COPY_FRAMES) {
+    if (!walk || walk.k > k || from.walk.k > walk.k + COPY_FRAMES) {
       walk = copyWalk(from.walk);
       from.used = ++uses;
     }
     while (walk.k < k) {
       const next = walk.k + 1;
       const t = gridTime(next);
-      // Before a frame that launches the base again, keep a copy to come back to.
-      for (let i = walk.cursor; i < timeline.length && timeline[i].timeMs <= t + SLACK_MS; i++) {
-        if (keyframe[i]) { keep(walk, false); break; }
-      }
-      advance(walk, t);
       // A second's frame is kept with its lights, so that frame can be shown from it.
       const periodic = next % CHECKPOINT_FRAMES === 0 && k - next < CHECKPOINTS * CHECKPOINT_FRAMES;
       walk.output = render(walk, t, e, next === k || periodic);
       walk.k = next;
-      if (periodic) keep(walk, true);
+      if (periodic) keep(walk);
     }
     return walk;
   }
 
-  /** The stepped timeline at `positionMs`. */
+  /** The look at `positionMs`. */
   function sampleStepped(positionMs: number, e: Env): Colour[] {
     const k = frameAt(positionMs);
-    // A frame of the grid, from the first on; anything else renders on a copy.
-    if (k >= firstFrame && Math.abs(positionMs - gridTime(k)) <= SLACK_MS) return copyOut(walkTo(k, e, true).output!);
+    // A frame of the grid; anything else renders on a copy.
+    if (Math.abs(positionMs - gridTime(k)) <= SLACK_MS) return copyOut(walkTo(k, e).output!);
     if (tail && tail.positionMs === positionMs) return copyOut(tail.output);
     // Between two frames: the frame before, then this moment on a copy that is thrown away.
-    const copy = copyWalk(walkTo(Math.max(k, firstFrame - 1), e, false));
-    advance(copy, positionMs);
+    const copy = copyWalk(walkTo(k, e));
     const output = render(copy, positionMs, e, true)!;
     tail = { positionMs, output };
     return copyOut(output);
   }
 
   return (positionMs, fixtures, presets, rig = buildRig(fixtures, () => null)) => {
-    // Nothing due yet (or no colours to show): nothing plays.
-    if (!presets?.length || !timeline.length || !(timeline[0].timeMs <= positionMs + SLACK_MS)) return dark(rig);
-    const e = environment(fixtures, presets, rig);
-    if (!e.stepped) return sampleLegacy(positionMs, e);
-    return sampleStepped(positionMs, e);
+    // Before the look begins (or no colours to show): nothing plays.
+    if (!presets?.length || !(0 <= positionMs + SLACK_MS)) return dark(rig);
+    return sampleStepped(positionMs, environment(fixtures, presets, rig));
   };
 }
 
-/** Every light dark, before the timeline begins. */
+/** Every light dark, before the look begins. */
 const dark = (rig: Rig): Colour[] => rig.units.map(() => ({ r: 0, g: 0, b: 0 }));
 
 /** The caller's own copy of a frame's lights. */

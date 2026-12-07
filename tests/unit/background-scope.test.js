@@ -146,7 +146,7 @@ test('the rehearsal preview applies the same scope as the renderer', () => {
   for (const background of [{ ...fixed, fixtures: 'wash' }, { ...fixed, fixtures: 'selected', selected: [0, 4] }, { ...off, fixtures: 'wash' }]) {
     for (const [pattern, effect] of [['chase', null], ['gap-test', hdGap], ['fade', null]]) {
       const e = engine({ pattern, effect, background, paletteOverride: null });
-      const preview = createPreviewSampler([{ timeMs: 0, action: 'patch', data: { ...look, pattern, paletteOverride: null } }], null,
+      const preview = createPreviewSampler({ ...look, pattern, paletteOverride: null },
         { background, profiles, resolveEffect: () => effect, safety: look.safety });
       for (let tick = 0; tick < 12; tick++) {
         const now = tick * 1000 / 44;

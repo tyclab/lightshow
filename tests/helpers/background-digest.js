@@ -42,10 +42,11 @@ export function backgroundDigest(backgrounds) {
           hash.update(store.getBuffer(0).subarray(0, 48));
         }
       }
-      const preview = createPreviewSampler(rows.filter((row) => !row.legacy || PATTERNS.some((p) => p.id === row.id)).slice(0, 60)
-        .map((row, k) => ({ timeMs: k * 400, action: 'patch', data: { ...look, pattern: row.id } })), null,
-      { background, profiles: { [profile.id]: profile }, resolveEffect: (id) => CATALOGUE.find((row) => row.id === id)?.spec ?? null, safety: look.safety });
-      for (let t = 0; t < 60 * 400; t += 100) for (const c of preview(t, fixtures, COLOR_PRESETS, rig)) hash.update(`${c.r},${c.g},${c.b},${c.w},${c.a},${c.uv};`);
+      for (const row of rows.filter((row) => !row.legacy || PATTERNS.some((p) => p.id === row.id)).slice(0, 60)) {
+        const preview = createPreviewSampler({ ...look, pattern: row.id },
+          { background, profiles: { [profile.id]: profile }, resolveEffect: (id) => CATALOGUE.find((row) => row.id === id)?.spec ?? null, safety: look.safety });
+        for (let t = 0; t < 400; t += 100) for (const c of preview(t, fixtures, COLOR_PRESETS, rig)) hash.update(`${c.r},${c.g},${c.b},${c.w},${c.a},${c.uv};`);
+      }
     }
   } finally {
     Math.random = real;

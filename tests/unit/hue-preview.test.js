@@ -125,10 +125,10 @@ for (const profile of [HUE_COLOR, HUE_WHITE, HUE_AMBIANCE, HUE_GRADIENT]) {
 
 for (const hardware of [undefined, { technologies: {}, products: {} }]) {
   for (const profile of [HUE_COLOR, HUE_WHITE, HUE_AMBIANCE, HUE_GRADIENT]) {
-    test(`${profile.modeName} ${hardware ? 'stepped' : 'legacy'} rehearsal matches Hue output frame by frame`, () => withLamp(profile, ({ fix, ui }) => {
+    test(`${profile.modeName} rehearsal ${hardware ? 'with' : 'without'} hardware settings matches Hue output frame by frame`, () => withLamp(profile, ({ fix, ui }) => {
       fix.maxBrightness = 96;
       const look = { pattern: profile.cells ? 'gradient' : 'fade', colorA: 9, colorB: 10, colorC: 1, colorD: 0, bpm: 120, beatDivision: 1 };
-      const sample = createPreviewSampler([{ timeMs: 0, action: 'patch', data: look }], null, { profiles: ui.profiles, hardware });
+      const sample = createPreviewSampler(look, { profiles: ui.profiles, hardware });
       const renderer = createRenderer({ profileOf: getProfile, now: 0 });
       const fixtures = [{ ...fix, hue: true }];
       const rig = buildRig(fixtures, getProfile);

@@ -101,7 +101,7 @@ test('the preview reads the space the renderer reads', () => {
   const renderer = freshRenderer();
   renderer.setSpace(space);
   const bytes = renderBytes(renderer, probeInput());
-  const sample = (options) => createPreviewSampler([{ timeMs: 0, action: 'patch', data: { pattern: 'probe', bpm: 120 } }], null,
+  const sample = (options) => createPreviewSampler({ pattern: 'probe', bpm: 120 },
     { resolveEffect: (id) => (id === 'probe' ? PROBE : null), ...options })(0, pars, COLOR_PRESETS, rig);
   const spaced = sample({ space }), plain = sample({});
   const red = getProfile(pars[0]).channelMap.red;

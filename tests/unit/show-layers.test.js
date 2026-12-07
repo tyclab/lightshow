@@ -10,6 +10,7 @@ import { renderLayer } from '../../src/shared/layer.ts';
 import { CELL_PATTERNS } from '../../src/shared/patterns.ts';
 import { wledProfile, readInfo } from '../../src/server/wled.ts';
 import { createPreviewSampler } from '../../src/shared/preview.ts';
+import { presetById } from '../../src/shared/effects/catalogue.ts';
 
 // ── The layer ───────────────────────────────────────────────────────────────
 
@@ -82,14 +83,13 @@ test('a strobe panel is laid out in rows, but draws with the bars, not the scree
 test('rehearsal preserves the strobe panel\'s white-channel behavior', () => {
   const fixtures = [{ profileId: 'sp', maxBrightness: 255 }];
   const rig = buildRig(fixtures, () => STROBE_PANEL);
-  const sample = createPreviewSampler([
-    { timeMs: 0, action: 'patch', data: { pattern: 'solid', colorA: 0, bpm: 120, beatDivision: 1 } },
-    { timeMs: 1000, action: 'energy', data: { id: 'white-strobe', durationMs: 500 } },
-  ]);
-  const red = sample(500, fixtures, COLOR_PRESETS, rig);
+  const look = { colorA: 0, bpm: 120, beatDivision: 1 };
+  const red = createPreviewSampler({ pattern: 'solid', ...look })(500, fixtures, COLOR_PRESETS, rig);
   assert.deepStrictEqual([red[0].r > 200, red[16].r, red[16].w], [true, 0, 0], 'a red look: the colour zones red, the white line dark');
-  const strobe = sample(1050, fixtures, COLOR_PRESETS, rig);
+  const sample = createPreviewSampler({ pattern: 'energy.whiteStrobe', ...look },
+    { resolveEffect: (id) => presetById(id)?.spec ?? null, safety: { acknowledged: true } });
+  const strobe = sample(50, fixtures, COLOR_PRESETS, rig);
   assert.deepStrictEqual([strobe[16].r, strobe[16].w], [0, 255], 'the white strobe lights it');
-  const gap = sample(1175, fixtures, COLOR_PRESETS, rig);
-  assert.deepStrictEqual([gap[16].r, gap[16].w], [0, 0], 'the software overlay goes black between admitted flashes');
+  const gap = sample(175, fixtures, COLOR_PRESETS, rig);
+  assert.deepStrictEqual([gap[16].r, gap[16].w], [0, 0], 'the white strobe goes black between its flashes');
 });

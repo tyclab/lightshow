@@ -103,10 +103,7 @@ for (const [technology, capHz, periodFrames] of [['ddp', 20, 3], ['hue', 5, 12]]
       const renderer = createRenderer({ profileOf: () => p, profilesRevision: () => 0, now: 0 });
       const store = createUniverseStore(allocateShared()), rises = [];
       const rig = buildRig(fixtures, () => p);
-      const preview = createPreviewSampler([
-        { timeMs: 0, action: 'patch', data: { pattern: 'energy.colorStrobe', bpm: 144.5, flashLimit } },
-        { timeMs: 200 * FRAME_MS, action: 'patch', data: { bpm: 80 } },
-      ], null,
+      const preview = createPreviewSampler({ pattern: 'energy.colorStrobe', bpm: 144.5, flashLimit },
         { resolveEffect: () => spec, profiles: { [p.id]: p }, hardware: HARDWARE, safety: SAFETY });
       const input = { running: true, pattern: 'energy.colorStrobe', effect: spec,
         colorA: 0, colorB: 0, colorC: 0, colorD: 0, split: null, pixelMap: 'stage', beatDivision: 1,
@@ -121,7 +118,8 @@ for (const [technology, capHz, periodFrames] of [['ddp', 20, 3], ['hue', 5, 12]]
         const output = [...store.getBuffer(0).subarray(0, 3)], bright = Math.max(...output) > 255 * .15;
         if (bright && !previous) rises.push(now);
         previous = bright;
-        if (!jitter) {
+        // The preview plays one look at its own tempo: compared up to the tempo change.
+        if (!jitter && k < 200) {
           const visible = preview(now, fixtures, [WHITE], rig)[0];
           for (const [channel, key] of ['r', 'g', 'b'].entries()) assert.ok(Math.abs(output[channel] - visible[key]) <= 1,
             `${technology} frame ${k}, global limit ${flashLimit}: output ${output[channel]}, preview ${visible[key]}`);

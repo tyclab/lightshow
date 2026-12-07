@@ -134,8 +134,8 @@ test('the renderer and the preview pick the same units', () => {
   const renderer = createRenderer({ profileOf, profilesRevision, now: 0 });
   renderer.setSpace(space);
   const store = createUniverseStore(allocateShared());
-  const sample = createPreviewSampler([{ timeMs: 0, action: 'patch', data: { pattern: 'scatter', colorA: 0, colorB: 6, colorC: 4, colorD: 8, bpm: 120 } }],
-    null, { resolveEffect: (id) => (id === 'scatter' ? spec : null), space, safety: { acknowledged: true, hdFlashIntervalMs: 350 } });
+  const sample = createPreviewSampler({ pattern: 'scatter', colorA: 0, colorB: 6, colorC: 4, colorD: 8, bpm: 120 },
+    { resolveEffect: (id) => (id === 'scatter' ? spec : null), space, safety: { acknowledged: true, hdFlashIntervalMs: 350 } });
   const input = { ...lookInput('scatter', fixtures, () => spec) };
   for (let k = 0; k * FRAME_MS <= 2000; k++) {
     // On the preview's frame grid and its own free clock, to the last bit: steps are edges.

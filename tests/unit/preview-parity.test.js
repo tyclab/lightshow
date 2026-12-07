@@ -33,10 +33,7 @@ function rigEmitters() {
 
 /** The same look, resolved by the browser's sampler instead. */
 function previewEmitters(colorA) {
-  const timeline = [
-    { timeMs: 0, action: 'patch', data: { pattern: 'solid', colorA, bpm: 120, beatDivision: 1 } },
-  ];
-  const sample = createPreviewSampler(timeline);
+  const sample = createPreviewSampler({ pattern: 'solid', colorA, bpm: 120, beatDivision: 1 });
   const [first] = sample(10, [{ maxBrightness: 255 }], COLOR_PRESETS);
   const out = {};
   for (const name of EMITTERS) out[AS_KEY[name]] = first[AS_KEY[name]];
@@ -77,18 +74,14 @@ test('a plain lit look previews as the rig drives it', async () => {
 });
 
 test('a split look rehearses as the rig plays it', () => {
-  const sample = createPreviewSampler([
-    { timeMs: 0, action: 'patch', data: { pattern: 'solid', colorA: 0, colorB: 5, bpm: 120, beatDivision: 1, split: 1 } },
-  ]);
+  const sample = createPreviewSampler({ pattern: 'solid', colorA: 0, colorB: 5, bpm: 120, beatDivision: 1, split: 1 });
   const rig = [{ group: 'front' }, { group: 'back' }, {}];
   const out = sample(100, rig, COLOR_PRESETS);
   assert.deepStrictEqual(out.map((c) => [c.r, c.b]), [[255, 0], [0, 255], [255, 0]]);
 });
 
-test('a timeline with no grid steps at its own tempo', () => {
-  const sample = createPreviewSampler([
-    { timeMs: 0, action: 'patch', data: { pattern: 'chase', colorA: 1, colorB: 5, bpm: 120, beatDivision: 1 } },
-  ]);
+test('a look steps at its own tempo', () => {
+  const sample = createPreviewSampler({ pattern: 'chase', colorA: 1, colorB: 5, bpm: 120, beatDivision: 1 });
   const rig = [{}, {}, {}, {}];
   const brightness = (c) => Math.max(c.r, c.g, c.b, c.w, c.a);
   const lit = (ms) => sample(ms, rig, COLOR_PRESETS).findIndex((c) => brightness(c) > 200);
@@ -128,7 +121,7 @@ test('rig and preview agree on every cell of a bar', () => {
     const rig = buildRig(state.fixtures, profileFor);
     for (const pattern of ['wave', 'rainbow', 'chase', 'solid', 'gradient', 'comet', 'burst', 'plasma', 'meter']) {
       const look = { pattern, colorA: 1, colorB: 5, colorC: 3, colorD: 8, bpm: 120, beatDivision: 2, split: null };
-      const sample = createPreviewSampler([{ timeMs: 0, action: 'patch', data: look }]);
+      const sample = createPreviewSampler(look);
       beat = 0;
       now += 10000;
       // The stand-in deck keeps the beat, at the look's 120 BPM. Typed into
@@ -166,8 +159,8 @@ test('the expressive patterns rehearse without a show as the rig plays them', ()
   const rig = [{ maxBrightness: 255 }, { maxBrightness: 255 }, { maxBrightness: 255 }, { maxBrightness: 255 }, { maxBrightness: 255 }];
   for (const pattern of ['ribbon', 'ensemble']) {
     const look = { pattern, colorA: 1, colorB: 5, colorC: 1, colorD: 5, bpm: 120, beatDivision: 1 };
-    const bare = createPreviewSampler([{ timeMs: 0, action: 'patch', data: { ...look, showDynamics: null } }]);
-    const resting = createPreviewSampler([{ timeMs: 0, action: 'patch', data: { ...look, showDynamics: { ...EXPRESSION_REST } } }]);
+    const bare = createPreviewSampler({ ...look, showDynamics: null });
+    const resting = createPreviewSampler({ ...look, showDynamics: { ...EXPRESSION_REST } });
     for (const t of [0, 700, 1900]) {
       assert.deepStrictEqual(bare(t, rig, COLOR_PRESETS), resting(t, rig, COLOR_PRESETS), `${pattern} at ${t} ms`);
     }
@@ -190,7 +183,7 @@ test('solid previews as the rig drives it, with and without a unit space', async
     renderer.setSpace(space);
     const store = universes.createUniverseStore(universes.allocateShared());
     renderer.frame(lookInput('solid', pars), { beatPos: 0, bpm: 120, epoch: 0 }, 0, store);
-    const preview = createPreviewSampler([{ timeMs: 0, action: 'patch', data: { pattern: 'solid', colorA: 0, bpm: 120 } }], null, { space })(0, pars, COLOR_PRESETS, rig);
+    const preview = createPreviewSampler({ pattern: 'solid', colorA: 0, bpm: 120 }, { space })(0, pars, COLOR_PRESETS, rig);
     assert.deepStrictEqual(preview.map((c) => c.r), pars.map((f) => store.getBuffer(0)[f.address - 1 + red]));
   }
 });

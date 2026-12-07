@@ -16,7 +16,7 @@ import type { EffectSpec } from '../shared/effects/types.ts';
  * go; a stop ends both. Nothing starts before the acknowledgement.
  */
 
-/** The voice's id, which the renderer and the preview know (voices.ts). */
+/** The voice's id, which the renderer knows (voices.ts). */
 export const STROBE_VOICE_ID = 'strobe';
 /** One voice per key: a new launch replaces the last. */
 const STROBE_KEY = 'strobe';

@@ -91,7 +91,7 @@ test('the director\'s one-bar release and the live build\'s span play each wall 
 
 test('a scheduled release draws the same frames in the preview as on the rig', () => {
   const data = { pattern: 'v2.fallingWall', colorA: 0, colorB: 6, colorC: 4, colorD: 8, bpm: BPM, pixelSpan: 4 };
-  const sample = createPreviewSampler([{ timeMs: 0, action: 'patch', data }], null,
+  const sample = createPreviewSampler(data,
     { resolveEffect: resolve, space, profiles: { [LAMP.id]: LAMP }, safety: { acknowledged: true, hdFlashIntervalMs: 350 } });
   const renderer = createRenderer({ profileOf: getProfile, profilesRevision, now: 0 });
   renderer.setSpace(space);
