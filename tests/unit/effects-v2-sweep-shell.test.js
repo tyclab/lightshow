@@ -14,7 +14,6 @@ import { roomSceneSchema } from '../../src/shared/room-scene.ts';
 import { buildUnitSpace } from '../../src/shared/space.ts';
 import { effectRoom, voiceLayout } from '../../src/shared/effects/layer.ts';
 import { createPreviewSampler } from '../../src/shared/preview.ts';
-import { beatPositionAt, localBpm, makeGrid } from '../../src/shared/beat-clock.ts';
 import { lookInput } from '../../scripts/golden-party-looks.js';
 import '../../src/shared/effects/index.ts';
 import { frameAt, syntheticRoom, renderKind } from '../helpers/v2-frames.js';
@@ -127,7 +126,7 @@ test('the room and plan forms differ, and a shell plan ring starts at the speake
   assert.ok(level(planForm, 1) > 0.5, 'the lamp nearest the left speaker starts the 2D ring');
 });
 
-// A vertical strip in the room, played through a tempo change in the renderer and the preview.
+// A vertical strip in the room, played through a tempo change in the renderer, and up to it in the preview.
 const STRIP = barProfile({ id: 'v2-test-column', name: 'Column', cells: 64, firstChannel: 1, order: 'RGB' });
 const column = [{ id: 1, address: 1, universe: 0, profileId: STRIP.id, maxBrightness: 255, override: null, position: { x: 50, y: 50 }, group: null, geometry: { length: 20, angle: 90 }, hue: false }];
 const profileOf = (f) => (f.profileId === STRIP.id ? STRIP : getProfile(f));
@@ -136,27 +135,29 @@ const columnSpace = buildUnitSpace(columnRig, roomSceneSchema.parse({ version: 1
   bindings: [{ id: 'col', fixtureId: 1, position: { x: 0, y: 1.3, z: 0 }, path: [{ x: 0, y: 0.05, z: 0 }, { x: 0, y: 2.55, z: 0 }], confidence: 'measured' }] }));
 const cellY = Array.from({ length: 64 }, (_, c) => columnSpace.y[c]);
 // 120 BPM for eight beats, then 174 BPM.
-const BEATS = [...Array.from({ length: 9 }, (_, k) => k * 0.5), ...Array.from({ length: 16 }, (_, k) => 4 + ((k + 1) * 60) / 174)];
-const grid = makeGrid(BEATS);
+const CHANGE_MS = 4000;
+const reading = (ms) => (ms < CHANGE_MS ? { beatPos: (ms / 60000) * 120, bpm: 120, epoch: 0 }
+  : { beatPos: 8 + ((ms - CHANGE_MS) * 174) / 60000, bpm: 174, epoch: 0 });
 const SWEEP_UP = validateSpec(sweep({ elevationDeg: 90, motion: 'bounce', width: 0.6, speed: 1.5 }));
 const centroid = (reds) => { let w = 0, y = 0; reds.forEach((r, c) => { if (r > 128) { w += r; y += r * cellY[c]; } }); return w ? y / w : null; };
 
-test('a tempo change mid-sweep moves the crest less than one width per frame, in the renderer and the preview alike', () => {
+test('a tempo change mid-sweep moves the crest less than one width per frame', () => {
   const times = [];
   for (let t = 0; t <= 6500; t += FRAME_MS) times.push(t);
-  assert.ok(beatPositionAt(grid, 3000) < 8 && beatPositionAt(grid, 6500) > 9 && localBpm(grid, 6500) > 170);
+  assert.ok(reading(3000).beatPos < 8 && reading(6500).beatPos > 9 && reading(6500).bpm > 170);
   const renderer = createRenderer({ profileOf, profilesRevision, now: times[0] });
   renderer.setSpace(columnSpace);
   const store = universes.createUniverseStore(universes.allocateShared());
   const input = lookInput('sweep-up', column, () => SWEEP_UP);
   const rigFrames = times.map((t) => {
-    renderer.frame(input, { beatPos: beatPositionAt(grid, t), bpm: localBpm(grid, t), epoch: 0 }, t, store, 0);
+    renderer.frame(input, reading(t), t, store, 0);
     return Array.from({ length: 64 }, (_, c) => store.getBuffer(0)[c * 3]);
   });
-  const sample = createPreviewSampler([{ timeMs: 0, action: 'patch', data: { pattern: 'sweep-up', colorA: 0, colorB: 6, colorC: 4, colorD: 8, bpm: 120 } }],
-    { beats: BEATS }, { resolveEffect: (id) => (id === 'sweep-up' ? SWEEP_UP : null), space: columnSpace });
-  const previewFrames = times.map((t) => sample(t, column, COLOR_PRESETS, columnRig).map((c) => c.r));
-  assert.deepEqual(previewFrames, rigFrames, 'the preview draws what the rig drives');
+  // The preview plays one look at its own tempo: compared up to the tempo change.
+  const sample = createPreviewSampler({ pattern: 'sweep-up', colorA: 0, colorB: 6, colorC: 4, colorD: 8, bpm: 120 },
+    { resolveEffect: (id) => (id === 'sweep-up' ? SWEEP_UP : null), space: columnSpace });
+  const steady = times.filter((t) => t < CHANGE_MS);
+  assert.deepEqual(steady.map((t) => sample(t, column, COLOR_PRESETS, columnRig).map((c) => c.r)), rigFrames.slice(0, steady.length), 'the preview draws what the rig drives');
   const crests = rigFrames.map(centroid);
   assert.ok(crests.filter((c) => c !== null).length > times.length * 0.8);
   for (let k = 1; k < crests.length; k++) {

@@ -37,7 +37,7 @@ function playback(profile = PROFILE) {
 
 test('renderer and preview match RGB channel values during falling transitions', () => {
   const at = playback(), fixtures = [FIXTURE], rig = buildRig(fixtures, () => PROFILE);
-  const sample = createPreviewSampler([{ timeMs: 0, action: 'patch', data: { pattern: 'transition', bpm: 120 } }], null,
+  const sample = createPreviewSampler({ pattern: 'transition', bpm: 120 },
     { resolveEffect: () => EFFECT, hardware: HARDWARE, profiles: { [PROFILE.id]: PROFILE } });
   const seen = [];
   for (let k = 0; k <= 25; k++) {
@@ -74,10 +74,8 @@ test('preview shows native hardware strobe pulses at the capped frequency', () =
   const profile = { ...PROFILE, channelCount: 5, channelMap: { ...PROFILE.channelMap, strobe: 4 }, strobeHz: { min: 2, max: 16 } };
   const fixture = { ...FIXTURE, hardware: { maxFlashHz: 3, minTransitionMs: 0 } }, fixtures = [fixture];
   const rig = buildRig(fixtures, () => profile);
-  const sample = createPreviewSampler([
-    { timeMs: 0, action: 'patch', data: { pattern: 'solid', bpm: 120, colorA: 0 } },
-    { timeMs: 0, action: 'energy', data: { id: 'white-strobe', durationMs: 2000 } },
-  ], null, { hardware: HARDWARE, profiles: { [PROFILE.id]: profile }, safety: { acknowledged: true } });
+  const sample = createPreviewSampler({ pattern: 'strobe', strobeSpeed: 255, bpm: 120, colorA: 0 },
+    { hardware: HARDWARE, profiles: { [PROFILE.id]: profile }, safety: { acknowledged: true } });
   assert.deepEqual([0, 200, 400].map((t) => sample(t, fixtures, [WHITE], rig)[0].r), [255, 0, 255]);
 });
 

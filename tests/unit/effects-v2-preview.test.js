@@ -29,8 +29,7 @@ test('new generators and showpieces preview the same RGB values as the output re
     renderer.setSpace(space);
     const store = universes.createUniverseStore(universes.allocateShared());
     const input = lookInput(id, fixtures, resolveEffect);
-    const sample = createPreviewSampler([{ timeMs: 0, action: 'patch', data: {
-      pattern: id, colorA: 0, colorB: 6, colorC: 4, colorD: 8, bpm: DEMO_BPM } }], null,
+    const sample = createPreviewSampler({ pattern: id, colorA: 0, colorB: 6, colorC: 4, colorD: 8, bpm: DEMO_BPM },
     { resolveEffect, space, profiles: { [profile.id]: profile }, audioSource: DEMO_AUDIO_SOURCE,
       safety: { acknowledged: true, hdFlashIntervalMs: 350 } });
     for (let frame = 0; frame <= 110; frame++) {
@@ -53,8 +52,7 @@ test('authored build spans match preview without demo audio and take priority ov
     const store = universes.createUniverseStore(universes.allocateShared());
     const input = { ...lookInput(id, fixtures, resolveEffect), pixelSpan: 6, pixelFrom: 0.15, beatDivision: 2 };
     const modulation = { section: 'buildup', sectionProgress: 0.99 };
-    const sample = createPreviewSampler([{ timeMs: 0, action: 'patch', data: {
-      pattern: id, colorA: 0, colorB: 6, colorC: 4, colorD: 8, bpm: 120, pixelSpan: 6, pixelFrom: 0.15, beatDivision: 2 } }], null,
+    const sample = createPreviewSampler({ pattern: id, colorA: 0, colorB: 6, colorC: 4, colorD: 8, bpm: 120, pixelSpan: 6, pixelFrom: 0.15, beatDivision: 2 },
     { resolveEffect, space, profiles: { [profile.id]: profile }, safety: { acknowledged: true, hdFlashIntervalMs: 350 },
       ...(withSource ? { audioSource: { frameAt: () => null, modulationAt: () => modulation } } : {}) });
     if (withSource) input.modulation = modulation;

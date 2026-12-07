@@ -1086,21 +1086,18 @@ test('glow uses its expression curve exactly once, as the main effect and as a v
 test('the preview plays glow\'s own curve too, as the main effect', async () => {
   const { createPreviewSampler } = await import('../../src/shared/preview.ts');
   const { buildRig } = await import('../../src/shared/rig.ts');
-  const { beatPositionAt, localBpm, makeGrid } = await import('../../src/shared/beat-clock.ts');
   const GLOW = preset('energy.glow');
   const KEYS = { red: 'r', green: 'g', blue: 'b', white: 'w', amber: 'a', uv: 'uv' };
-  const BEATS = Array.from({ length: 41 }, (_, i) => i * 0.5);
   const half = { showDynamics: { level: 0.5, bass: 0.5, vocal: 0.5, air: 0.3, width: 0.5, motion: 0.3, decay: 0.25 } };
   const look = { pattern: 'energy.glow' };
   const store = universes.createUniverseStore(universes.allocateShared());
   const renderer = createRenderer({ profileOf: getProfile, profilesRevision, now: 0 });
-  const grid = makeGrid(BEATS);
-  const sample = createPreviewSampler([{ timeMs: 0, action: 'patch', data: { ...LOOK, ...look, ...half, bpm: 120 } }], { beats: BEATS },
+  const sample = createPreviewSampler({ ...LOOK, ...look, ...half, bpm: 120 },
     { resolveEffect: (id) => (id === 'energy.glow' ? GLOW : null) });
   const rigOf = buildRig(PARS, getProfile);
   let lit = 0;
   for (let ms = 0; ms <= 4000; ms += FRAME_MS) {
-    renderer.frame(input({ fixtures: PARS, ...look, ...half, effect: GLOW }), { beatPos: beatPositionAt(grid, ms), bpm: localBpm(grid, ms), epoch: 0 }, ms, store, 0);
+    renderer.frame(input({ fixtures: PARS, ...look, ...half, effect: GLOW }), { beatPos: (ms / 60000) * 120, bpm: 120, epoch: 0 }, ms, store, 0);
     const lights = sample(ms, PARS, COLOR_PRESETS, rigOf);
     PARS.forEach((f, u) => {
       const ch = getProfile(f).channelMap, dmx = store.getBuffer(f.universe);

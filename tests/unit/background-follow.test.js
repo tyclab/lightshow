@@ -44,11 +44,16 @@ function run(patch, times = TIMES) {
 // rows the three digests are equal on main (cd0ad5e3) and on G5.
 // All three moved again with no white unless picked: the effects' own white and pale colours, and the mixes that met in
 // pale (each of the two moves them; the cap on a composite over a gap does not).
-const BEFORE_THE_FILL = '53ee0d67d964258258f506452d10f753cf200a881b5514e8589d15e5266be417';
+// All three moved once more when the preview lost its timeline: the helper previews each row as a look of its own. On
+// main (242314df), handed the same looks one at a time, 57 of its 60 rows preview the same bytes under each of these
+// Backgrounds, and the renderer's bytes are the same once the dice are seeded again per Background. Twinkle, Sparkle and
+// Random Flash roll Math.random on every frame the preview steps, which moves the dice after them.
+const BEFORE_THE_FILL = '7688fc1ee7d6c5c7897f33756bb35b9ba2adb91b9519b7838315d17a9cb9b4fe';
 // Taken on this change, the first time Glow and Full render; any later move needs an explained change. Moved once by #137:
 // a rapid v2 spec publishes no gap, so Scatter Strobe and Frequency Burst keep their rests and soft gaps as authored.
-const GLOW = '41d69df4f4ac5c07c52988e122b55dc242f47fbd962aaeb69050508c268641f3';
-const FULL = 'e545fd3edcf8e60e9e405277e2db872acbd32a897e224d0c7e47456820057685';
+// Moved with the first when the preview lost its timeline.
+const GLOW = 'e28ce63528c6ef90e3be460389c9f5f3762b1504eb445567cd24ee2998944115';
+const FULL = '8f2c60961bd27d58d62ea56fd09ce70052e49b824579c9928bc17dc5aba0bb8b';
 
 test('with the fill off, the default, every pattern and catalogue row renders and previews byte for byte as before the fill existed', () => {
   assert.equal(backgroundDigest([DEFAULT_BACKGROUND, follow(undefined, 0.6), follow('off', 0.6)]), BEFORE_THE_FILL);
@@ -150,7 +155,7 @@ test('the rehearsal preview shows the same fill as the rig', () => {
   const rig = buildRig(fixtures, () => profile);
   for (const background of [follow('glow'), follow('glow', 0.6), follow('full', 0.3)]) {
     const wire = run({ effect: chase, background }, TIMES);
-    const preview = createPreviewSampler([{ timeMs: 0, action: 'patch', data: { ...look, pattern: 'chase-effect' } }], null,
+    const preview = createPreviewSampler({ ...look, pattern: 'chase-effect' },
       { background, profiles: { [profile.id]: profile }, resolveEffect: (id) => (id === 'chase-effect' ? chase : null), safety: look.safety });
     TIMES.forEach((now, k) => {
       const shown = preview(now, fixtures, COLOR_PRESETS, rig).flatMap((c) => [c.r, c.g, c.b].map(Math.round));

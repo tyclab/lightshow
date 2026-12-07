@@ -127,11 +127,9 @@ test('under a 1 Hz limit, rises of the computed Hue level stay at least a second
 test('generated Hue mixed-light program rehearsal matches emitted RGB and backwards seeks', () => {
   for (const profile of [HUE_COLOR, HUE_GRADIENT]) {
     const fixture = fixtureOf(profile, 80), spec = program('ramp-up-down', { brightness: .3 });
-    const frames = trace(profile, { voices: [voiceOf(spec)] }, 80, 3000);
-    const sample = createPreviewSampler([
-      { timeMs: 0, action: 'patch', data: { ...look, bpm: 200 } },
-      { timeMs: 0, action: 'voice', data: { id: 'strobe', tier: 'strobe', launchSeq: 1, effect: spec, targets: 'shared', seed: seedFrom('strobe') } },
-    ], { beats: Array.from({ length: 51 }, (_, i) => i * .3) }, { hardware, safety, profiles: { [profile.id]: profile } });
+    const frames = trace(profile, { pattern: 'program', effect: spec }, 80, 3000);
+    const sample = createPreviewSampler({ ...look, pattern: 'program', bpm: 200 },
+      { resolveEffect: () => spec, hardware, safety, profiles: { [profile.id]: profile } });
     const rig = buildRig([fixture], () => profile);
     for (const frame of [...frames, ...frames.toReversed()]) {
       assert.deepEqual(sample(frame.t, [fixture], COLOR_PRESETS, rig), frame.lights, `${profile.modeName} at ${frame.t}`);
@@ -140,25 +138,15 @@ test('generated Hue mixed-light program rehearsal matches emitted RGB and backwa
   }
 });
 
-test('rapid mixed-palette voice handovers keep emitted Hue RGB and rehearsal history aligned', () => {
-  const profile = HUE_GRADIENT, fixture = fixtureOf(profile), events = [{ timeMs: 0, action: 'patch', data: { ...look, bpm: 200 } }];
+test('rapid mixed-palette voice handovers keep emitted Hue RGB within the one-rise limit', () => {
+  const profile = HUE_GRADIENT;
   const specs = [program('ramp-down', { brightness: .1, speed: 1 }),
     program('ramp-up-down', { brightness: .1, speed: 1 }, ['#FF0000FF'])];
-  for (let step = 0; step < 28; step++) {
-    const timeMs = step * 5 * FRAME_MS;
-    events.push(step % 2 ? { timeMs, action: 'voice-end', data: { id: 'strobe' } }
-      : { timeMs, action: 'voice', data: { id: 'strobe', tier: 'strobe', launchSeq: step + 1,
-        effect: specs[Math.floor(step / 2) % 2], targets: 'shared', seed: seedFrom('strobe') } });
-  }
   const frames = trace(profile, (_t, k) => {
     const step = Math.floor(k / 5);
     return { voices: step % 2 ? [] : [{ ...voiceOf(specs[Math.floor(step / 2) % 2], step + 1, step * 5 * FRAME_MS),
       anchorBeat: step * 5 * FRAME_MS / 300 }] };
   }, 0, 3000);
-  const sample = createPreviewSampler(events, { beats: Array.from({ length: 51 }, (_, i) => i * .3) },
-    { hardware, safety, profiles: { [profile.id]: profile } });
-  const rig = buildRig([fixture], () => profile);
-  for (const { t, lights } of [...frames, ...frames.toReversed()]) assert.deepEqual(sample(t, [fixture], COLOR_PRESETS, rig), lights, `handover at ${t}`);
   assertRate(frames);
 });
 

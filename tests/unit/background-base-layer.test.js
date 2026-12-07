@@ -134,7 +134,7 @@ test('the rehearsal preview shows the same base layer as the renderer', () => {
   const rig = buildRig(fixtures, () => profile);
   for (const [pattern, effect] of [['base-test', presetById('ldj.Beacon').spec], ['base-test', presetById('hd.disco.pop').spec], ['confetti', null]]) {
     const e = engine({ pattern, effect, background: fixed, paletteOverride: null });
-    const preview = createPreviewSampler([{ timeMs: 0, action: 'patch', data: { ...look, pattern, paletteOverride: null } }], null,
+    const preview = createPreviewSampler({ ...look, pattern, paletteOverride: null },
       { background: fixed, profiles: { [profile.id]: profile }, resolveEffect: () => effect, safety: look.safety });
     for (let tick = 0; tick < 30; tick++) {
       const now = tick * 1000 / 44;

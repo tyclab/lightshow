@@ -19,7 +19,7 @@ registerKind({ kind: 'test.audition', app: 'own', schema: z.object({}), defaults
     } };
   },
 });
-const events = [{ timeMs: 0, action: 'patch', data: { pattern: 'demo', bpm: DEMO_BPM } }];
+const look = { pattern: 'demo', bpm: DEMO_BPM };
 const options = { profiles: { [profile.id]: profile }, resolveEffect: () => ({ kind: 'test.audition', params: {} }),
   audioSource: DEMO_AUDIO_SOURCE, safety: { acknowledged: false } };
 const sampleAt = (sample, t) => sample(t, fixtures, [{ r: 255, g: 255, b: 255 }], rig);
@@ -35,17 +35,17 @@ test('demo source supplies bounded bass/mid/high and deterministic build/drop/br
 });
 
 test('typed audition samples audio and section modulation, seeks reproducibly and leaves inputs untouched', () => {
-  const original = JSON.stringify({ events, fixtures, profile });
-  const sample = createPreviewSampler(events, null, options);
+  const original = JSON.stringify({ look, fixtures, profile });
+  const sample = createPreviewSampler(look, options);
   for (const t of [250, 5000, 11000, 350, 9000]) {
     const result = sampleAt(sample, t);
-    assert.deepEqual(result, sampleAt(createPreviewSampler(events, null, options), t));
+    assert.deepEqual(result, sampleAt(createPreviewSampler(look, options), t));
     assert.equal(result[0].b, 255);
     assert.ok(result[0].g > 0);
   }
-  const silent = createPreviewSampler(events, null, { ...options, audioSource: undefined });
+  const silent = createPreviewSampler(look, { ...options, audioSource: undefined });
   assert.deepEqual(sampleAt(silent, 500), [{ r: 0, g: 0, b: 0, w: 0, a: 0, uv: 0 }]);
-  assert.equal(JSON.stringify({ events, fixtures, profile }), original);
+  assert.equal(JSON.stringify({ look, fixtures, profile }), original);
 });
 
 test('hue sliders round trip RGB and retain white, amber and UV emitters', () => {

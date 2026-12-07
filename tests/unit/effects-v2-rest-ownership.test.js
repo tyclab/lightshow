@@ -1,7 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createRenderer } from '../../src/server/renderer.ts';
-import { createPreviewSampler } from '../../src/shared/preview.ts';
 import { allocateShared, createUniverseStore } from '../../src/server/universes.ts';
 import { buildRig } from '../../src/shared/rig.ts';
 import { buildUnitSpace } from '../../src/shared/space.ts';
@@ -16,7 +15,6 @@ const fixtures = [1, 2].map((id, i) => ({ id, address: i * 48 + 1, universe: 0, 
   maxBrightness: 255, position: { x: 20 + i * 60, y: 50 }, geometry: { length: 60, angle: 45 }, output: { protocol: 'ddp' } }));
 const rig = buildRig(fixtures, () => profile), space = buildUnitSpace(rig, null);
 const safety = { acknowledged: true, hdFlashIntervalMs: 350 };
-const colours = [{ r: 255, g: 0, b: 0, w: 127, a: 63, uv: 31 }];
 const look = { pattern: 'solid', colorA: 0, colorB: 0, colorC: 0, colorD: 0, bpm: 120,
   basePalette: { colours: ['#FF00007F3F1F'] }, beatDivision: 1, split: null, pixelMap: 'stage' };
 const black = [0, 0, 0, 0, 0, 0], base = [255, 0, 0, 127, 63, 56];
@@ -31,20 +29,11 @@ function players(spec, targets = [1], reactive = false) {
   const input = { ...look, running: true, strobeSpeed: 0, strobeFunction: 'standard', masterDimmer: 255,
     masterBlackout: false, energy: null, showDynamics: null, patternAnchor: null, fade: null, syncTest: null,
     universes: [0], fixtures, safety, voices: [voice], audioMode: reactive ? 'reactive' : 'tempo', audio: reactive ? audioOf() : null };
-  const preview = createPreviewSampler([
-    { timeMs: 0, action: 'patch', data: look },
-    { timeMs: 0, action: 'voice', data: { ...voice, effect: spec, targets: targets ?? 'shared' } },
-  ], null, { profiles: { [profile.id]: profile }, space, safety, ...(reactive ? { audioSource: { frameAt: () => audioOf() } } : {}) });
   return (tick) => {
     const now = tick * (1000 / 44);
     renderer.frame(input, { beatPos: now / 500, bpm: 120, epoch: 0 }, now, store, 0);
-    const bytes = store.getBuffer(0), visible = preview(now, fixtures, colours, rig);
-    const out = rig.units.map(({ fixture, cell }, u) => {
-      const wire = [...bytes.slice(fixtures[fixture].address - 1 + cell * 6, fixtures[fixture].address - 1 + cell * 6 + 6)];
-      const shown = ['r', 'g', 'b', 'w', 'a', 'uv'].map((key) => visible[u][key] ?? 0);
-      wire.forEach((value, channel) => assert.ok(Math.abs(value - shown[channel]) <= 1, `preview parity: frame ${tick}, unit ${u}, channel ${channel}`));
-      return wire;
-    });
+    const bytes = store.getBuffer(0);
+    const out = rig.units.map(({ fixture, cell }) => [...bytes.slice(fixtures[fixture].address - 1 + cell * 6, fixtures[fixture].address - 1 + cell * 6 + 6)]);
     out.slice(8).forEach((wire) => assert.deepEqual(wire, base, 'untargeted fixture retains its base including auxiliary emitters'));
     return out.slice(0, 8);
   };

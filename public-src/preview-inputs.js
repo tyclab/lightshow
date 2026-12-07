@@ -52,12 +52,11 @@ export function demoLookSampler(s, { library = null, space = null, draft = null 
   const look = {
     pattern: draft ? draft.id : s.pattern, bpm: DEMO_BPM, beatDivision: s.beatDivision || 1,
     colorA: s.colorA ?? 0, colorB: s.colorB ?? 0, colorC: s.colorC ?? 0, colorD: s.colorD ?? 0,
-    // Given even when null, so the four colours count as the palette's and not as edits of it.
     basePalette: s.basePalette ?? null,
     flashLimit: !!s.flashLimit, strobeSpeed: s.strobeSpeed ?? 0, strobeFunction: s.strobeFunction ?? 'standard',
     pixelMap: s.pixelMap ?? null, pixelPattern: s.pixelPattern ?? null, panelPattern: s.panelPattern ?? null,
   };
-  const sample = createPreviewSampler([{ timeMs: 0, action: 'patch', data: look }], null, {
+  const sample = createPreviewSampler(look, {
     ...base, resolveEffect, space, audioSource: DEMO_AUDIO_SOURCE, light: true,
     safety: { acknowledged: s.safety?.photosensitivityAcknowledged === true, hdFlashIntervalMs: s.safety?.hdFlashIntervalMs ?? 350 },
   });

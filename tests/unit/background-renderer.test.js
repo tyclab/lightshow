@@ -124,7 +124,7 @@ test('renderer and rehearsal use the same Fixed/Off composition for classic and 
   const rig = buildRig(fixtures, () => profile);
   for (const background of [off, fixed]) for (const [pattern, effect] of [['chase', null], ['ambient-test', validateSpec({ kind: 'v2.neural', params: { background: .3 } })]]) {
     const e = engine({ pattern, effect, background, paletteOverride: null });
-    const preview = createPreviewSampler([{ timeMs: 0, action: 'patch', data: { ...look, pattern, paletteOverride: null } }], null,
+    const preview = createPreviewSampler({ ...look, pattern, paletteOverride: null },
       { background, profiles: { [profile.id]: profile }, resolveEffect: () => effect, safety: look.safety });
     for (let tick = 0; tick < 10; tick++) {
       const now = tick * 1000 / 44;
