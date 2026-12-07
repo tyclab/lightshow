@@ -1,25 +1,30 @@
 import { test, expect } from '@playwright/test';
 import { open, reset, set } from './helpers.js';
 
-// The room has the full width; effects and palettes follow it, side by side where they fit. There the stage
-// gives way to the effects (the operator, 2026-12-05, "Limit height"): it takes the height the window leaves above four
-// rows of the list, between 15rem and the height it has by itself, a third of its width or two fifths of the window.
+// The room fills the first screen under the header and the view strip, across the whole view; its stage takes what
+// its toolbar and the cue row leave (the operator, 2026-12-07: "double the size of 3d view", "why do we have fixed
+// pixel here?"). The palettes stand in one row ("single row and reduce number"). Effects and the other colour cards
+// follow, side by side where they fit, at their own height, and the page scrolls.
 const SHOW_SIZES = [[320, 844], [390, 844], [768, 1024], [1100, 900], [1280, 720], [1440, 900], [1701, 1370], [1920, 1080],
   [2560, 1440]];
 
 /** Twice the page's text: what a reader who needs larger text sets. */
 const largeText = (page) => page.addStyleTag({ content: 'html, body { font-size: 28px !important; }' });
+/** A 20 px root font: every rem on the page grows with it. */
+const rootFont = (page) => page.addStyleTag({ content: 'html { font-size: 20px !important; }' });
 
-/** Waits until the sticky bars' published heights match the bars, as the view's height reads them. */
+/** Waits until the sticky bars' published heights match the bars, as the room's height reads them. */
 const barsSettled = (page) => expect.poll(() => page.evaluate(() => [['header', '.app-header'], ['views', '.mode-nav']]
   .every(([bar, selector]) => Math.abs(parseFloat(getComputedStyle(document.documentElement).getPropertyValue(`--${bar}-height`))
     - document.querySelector(selector).getBoundingClientRect().height) < 0.5))).toBe(true);
 
-/** Card edges, the controls outside their card (a scroll box stands in for what it holds), the floors and the page's own sizes. */
+/** Card edges, the controls outside their card (a scroll box stands in for what it holds), the cards over one another,
+ *  the room against the first screen, the palettes' row and the page's own sizes. Page coordinates: a click may have
+ *  scrolled the page. */
 const showLayout = (page) => page.evaluate(() => {
   const rect = (selector) => { const r = document.querySelector(selector)?.getBoundingClientRect(); return r ? { x: r.x, y: r.y, w: r.width, h: r.height, bottom: r.bottom, right: r.right } : null; };
-  const cards = ['.show-room', '.contained-effects', '.show-palettes', '.show-fold', '.background-controls'];
-  const outside = [];
+  const cards = ['.show-room', '.show-palettes', '.contained-effects', '.show-fold', '.background-controls'];
+  const outside = [], overlaps = [];
   for (const selector of cards) {
     const card = document.querySelector(selector);
     if (!card) { outside.push(`${selector} missing`); continue; }
@@ -27,76 +32,85 @@ const showLayout = (page) => page.evaluate(() => {
     if (c.left < -0.5 || c.right > document.documentElement.clientWidth + 0.5) outside.push(`${selector} beyond the page`);
     for (const control of card.querySelectorAll('button, input, select, a[href], [role="switch"], .colour-wheel-disc, canvas')) {
       let box = control;
-      for (let p = control.parentElement; p && p !== card; p = p.parentElement) if (/auto|scroll/.test(getComputedStyle(p).overflowY)) box = p;
+      for (let p = control.parentElement; p && p !== card; p = p.parentElement) if (/auto|scroll/.test(getComputedStyle(p).overflowY + getComputedStyle(p).overflowX)) box = p;
       const b = box.getBoundingClientRect();
       if ((b.width || b.height) && (b.left < c.left - 0.5 || b.right > c.right + 0.5 || b.top < c.top - 0.5 || b.bottom > c.bottom + 0.5)) {
         outside.push(`${selector} ${box.tagName} ${box.className}`);
       }
     }
   }
+  const boxes = cards.map((s) => [s, document.querySelector(s)?.getBoundingClientRect()]).filter(([, r]) => r);
+  for (let i = 0; i < boxes.length; i++) {
+    for (let j = i + 1; j < boxes.length; j++) {
+      const [[s, a], [t, b]] = [boxes[i], boxes[j]];
+      if (Math.min(a.right, b.right) - Math.max(a.left, b.left) > 0.5 && Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top) > 0.5) overlaps.push(`${s} over ${t}`);
+    }
+  }
   const view = document.querySelector('.show-view'), list = document.querySelector('.contained-scroll'), grid = document.querySelector('.contained-list');
   const tiles = [...grid.children], tile = tiles[0].getBoundingClientRect();
   const columns = getComputedStyle(grid).gridTemplateColumns.split(' ').length;
   const rowGap = parseFloat(getComputedStyle(grid).rowGap) || 0;
+  const room = document.querySelector('.show-room'), roomBox = room.getBoundingClientRect();
+  const palettes = [...document.querySelectorAll('.show-palettes .band-palette')];
   return {
     body: rect('.show-body'), room: rect('.show-room'), effects: rect('.contained-effects'), palettes: rect('.show-palettes'), fold: rect('.show-fold'),
-    background: rect('.background-controls'), wrap: rect('.show-room .stage3d-wrap'), outside, columns,
+    background: rect('.background-controls'), wrap: rect('.show-room .stage3d-wrap'), outside, overlaps, columns,
     rem: parseFloat(getComputedStyle(document.documentElement).fontSize),
     fourRows: 4 * tile.height + 3 * rowGap, list: list.clientHeight,
-    paletteList: rect('.show-palettes .band-palette-list'),
-    palettesHidden: (() => { const l = document.querySelector('.show-palettes .band-palette-list'); return l.scrollHeight - l.clientHeight; })(),
-    paletteCap: (() => { const l = document.querySelector('.show-palettes .band-palette-list'), t = l.querySelector('.band-palette');
-      return 7 * parseFloat(getComputedStyle(t).minHeight) + 6 * (parseFloat(getComputedStyle(l).rowGap) || 0); })(),
-    listTop: list.getBoundingClientRect().top + window.scrollY, window: window.innerHeight, tall: Math.max(rect('.show-room .stage3d-wrap').w / 3, 0.4 * window.innerHeight),
+    roomTop: roomBox.top + window.scrollY, roomBottom: roomBox.bottom + window.scrollY,
+    // The first screen under the bars: the sticky view strip's lower edge in the window, then the page's own top padding.
+    screenTop: document.querySelector('.mode-nav').getBoundingClientRect().bottom + parseFloat(getComputedStyle(document.querySelector('main')).paddingTop),
+    rowsEnd: Math.max(...[...room.children].map((c) => c.getBoundingClientRect().bottom)) + window.scrollY,
+    paletteLines: new Set(palettes.map((t) => Math.round(t.getBoundingClientRect().top))).size,
+    window: window.innerHeight,
     twoColumns: view.clientWidth >= 68.75 * parseFloat(getComputedStyle(view).fontSize),
-    scrollHeight: document.documentElement.scrollHeight, scrollWidth: document.documentElement.scrollWidth,
+    scrollHeight: document.documentElement.scrollHeight, scrollWidth: document.documentElement.scrollWidth, clientWidth: document.documentElement.clientWidth,
   };
 });
 
-/** The floors of the stage and the list, and the order of the cards in one column or in two. */
+/** The room on the first screen, the palettes in one row, no card over another, and the cards' order in one column or two. */
 function expectArrangement(m, label = '') {
   const { room, effects, palettes, fold, background } = m;
   expect(m.outside, label).toEqual([]);
-  expect(m.wrap.h, `${label} the preview keeps 15rem`).toBeGreaterThanOrEqual(15 * m.rem - 0.5);
-  if (m.twoColumns) {
-    expect(m.wrap.h, `${label} the preview is no taller than by itself`).toBeLessThanOrEqual(m.tall + 0.5);
-    // Above its floor the stage has given way far enough, and by no more than the page's bottom margin and a row. From the
-    // page's own top: a click may have scrolled it.
-    const rowsEnd = m.listTop + m.fourRows;
-    if (m.wrap.h > 15 * m.rem + 0.5) expect(rowsEnd, `${label} four rows of effects on the first screen`).toBeLessThanOrEqual(m.window + 0.5);
-    if (m.wrap.h < m.tall - 0.5 && m.wrap.h > 15 * m.rem + 0.5) expect(m.window - rowsEnd, `${label} the stage takes what the rows leave`).toBeLessThan(5 * m.rem);
-  } else expect(m.wrap.h, `${label} the preview is never flatter than 3:1`).toBeGreaterThanOrEqual(m.wrap.w / 3 - 0.5);
-  expect(m.list, `${label} the effects list keeps four rows of tiles`).toBeGreaterThanOrEqual(m.fourRows - 0.5);
+  expect(m.overlaps, `${label} no card over another`).toEqual([]);
+  expect(m.scrollWidth, `${label} no sideways scroll`).toBeLessThanOrEqual(m.clientWidth);
+  expect(Math.abs(m.roomTop - m.screenTop), `${label} the room starts under the bars`).toBeLessThan(1);
+  expect(Math.abs(m.rowsEnd - m.roomBottom), `${label} the stage takes what the toolbar and the rows leave`).toBeLessThan(1);
+  expect(m.wrap.h, `${label} the stage is never flatter than 3:1`).toBeGreaterThanOrEqual(m.wrap.w / 3 - 0.5);
+  if (m.wrap.h > m.wrap.w / 3 + 0.5) expect(Math.abs(m.roomBottom - m.window), `${label} the room ends at the window's lower edge`).toBeLessThan(1);
+  else expect(m.roomBottom, `${label} a window too short for the stage: the room reaches past it`).toBeGreaterThanOrEqual(m.window - 1);
   expect(Math.abs(room.w - m.body.w), `${label} the room uses the full width`).toBeLessThan(1);
-  if (m.twoColumns) expect(m.palettesHidden, `${label} every palette shows beside the effects`).toBeLessThanOrEqual(1);
-  else expect(m.paletteList.h, `${label} at most seven rows of palettes in one column of cards`).toBeLessThanOrEqual(m.paletteCap + 1);
+  expect(m.paletteLines, `${label} the palettes stand in one row`).toBe(1);
+  expect(m.list, `${label} the effects list keeps four rows of tiles`).toBeGreaterThanOrEqual(m.fourRows - 0.5);
   if (m.twoColumns) {
-    expect(Math.abs(effects.x - room.x), `${label} the effects under the stage`).toBeLessThan(1);
-    expect(effects.y, label).toBeGreaterThanOrEqual(room.bottom);
-    expect(palettes.x, `${label} Palettes right of the effects`).toBeGreaterThanOrEqual(effects.right);
-    expect(palettes.y, `${label} Palettes below the stage`).toBeGreaterThanOrEqual(room.bottom);
-    expect(Math.abs(palettes.y - effects.y), `${label} effects and palettes start together`).toBeLessThan(1);
-    expect(fold.y, label).toBeGreaterThanOrEqual(palettes.bottom);
+    expect(palettes.y, `${label} the palettes under the room`).toBeGreaterThanOrEqual(room.bottom);
+    expect(Math.abs(palettes.x - room.x) + Math.abs(palettes.w - room.w), `${label} the palettes across the room's width`).toBeLessThan(1);
+    expect(Math.abs(effects.x - room.x), `${label} the effects at the left`).toBeLessThan(1);
+    expect(effects.y, `${label} the effects under the palettes`).toBeGreaterThanOrEqual(palettes.bottom);
+    expect(fold.x, `${label} the colour editor right of the effects`).toBeGreaterThanOrEqual(effects.right);
+    expect(Math.abs(fold.y - effects.y), `${label} effects and the colour editor start together`).toBeLessThan(1);
     expect(background.y, label).toBeGreaterThanOrEqual(fold.bottom);
-    expect(Math.abs(background.bottom - effects.bottom), `${label} both columns end on one line`).toBeLessThan(1);
+    expect(effects.bottom, `${label} the effects reach as far down as the cards beside them`).toBeGreaterThanOrEqual(background.bottom - 0.5);
   } else {
+    // One column keeps the phone's order.
     const order = [room, effects, palettes, fold, background];
     for (let i = 1; i < order.length; i++) expect(order[i].y, `${label} card ${i} under card ${i - 1}`).toBeGreaterThanOrEqual(order[i - 1].bottom);
   }
 }
 
-async function openShow(page, request, width, height, { text = 1 } = {}) {
+async function openShow(page, request, width, height, { text = 1, root = false } = {}) {
   await set(request, { pattern: 'v2.swirl', effectColours: null });
   await page.setViewportSize({ width, height });
   await open(page, 'show');
   if (text === 2) await largeText(page);
+  if (root) await rootFont(page);
   await expect(page.locator('.show-room .stage3d-canvas')).toBeVisible();
   await barsSettled(page);
 }
 
 test.beforeEach(async ({ request }) => { await reset(request); });
 
-test('Show gives the room the full width above effects and palettes', async ({ page, request }) => {
+test('Show gives the room the first screen across the view, the palettes a row under it, effects and colours below', async ({ page, request }) => {
   for (const [width, height, twoColumns] of [[1440, 900, true], [390, 844, false]]) {
     await openShow(page, request, width, height);
     const m = await showLayout(page);
@@ -114,25 +128,41 @@ for (const [width, height] of SHOW_SIZES) {
     expectArrangement(m);
     expect(m.scrollWidth).toBeLessThanOrEqual(width);
     expect(m.twoColumns).toBe(width - 24 >= 68.75 * m.rem);
-    // Both lower columns grow with the controls, without taking room from the stage.
+    // The lower cards grow with their controls, without taking room from the stage.
     await page.getByRole('region', { name: 'Background lighting' }).getByRole('button', { name: 'Fixed colour', exact: true }).click();
     await expect(page.getByRole('group', { name: 'Background colour sliders' })).toBeVisible();
     await page.getByRole('region', { name: 'Colour editing', exact: true }).getByRole('button', { name: /^Edit colours/ }).click();
     await expect(page.locator('.show-fold .colour-wheel-disc')).toBeVisible();
-    expectArrangement(await showLayout(page), 'with Fixed colour and the fold open');
+    const open = await showLayout(page);
+    expectArrangement(open, 'with Fixed colour and the fold open');
+    expect(Math.abs(open.wrap.h - m.wrap.h), 'the stage keeps its height').toBeLessThan(1);
     await page.getByRole('region', { name: 'Colour editing', exact: true }).getByRole('button', { name: /^Edit colours/ }).click();
     await page.getByRole('region', { name: 'Background lighting' }).getByRole('button', { name: 'Follow effect', exact: true }).click();
   });
 }
 
+// The operator, 2026-12-07: "why is the windows of 3d model so small", "double the size of 3d view". The room takes the
+// window under the header at any text size; only a window too short for a 3:1 stage scrolls the room's foot away.
+test('the room fills the first screen under the header at the page font and a 20 px root font', async ({ page, request }) => {
+  for (const [width, height, root] of [[1280, 720, false], [1920, 1080, false], [2560, 1440, false], [390, 844, false],
+    [1280, 720, true], [1920, 1080, true], [1280, 480, false]]) {
+    await openShow(page, request, width, height, { root });
+    const m = await showLayout(page);
+    const label = `${width}×${height}${root ? ', 20 px root font' : ''}`;
+    if (root) expect(m.rem, label).toBe(20);
+    expectArrangement(m, label);
+    const short = height < 500;
+    expect(m.wrap.h > m.wrap.w / 3 + 0.5, `${label}: the stage ${short ? 'keeps 3:1' : 'is taller than 3:1'}`).toBe(!short);
+    expect(m.scrollHeight, `${label}: what follows the room is below the first screen`).toBeGreaterThan(height);
+  }
+});
+
 // The operator, 2026-11-14: "the colour wheel should move or resize the panel not go over it". The open editor adds
-// its own height to the page: Background moves down by it, the palettes and the stage keep their height.
+// its own height to the page: Background moves down by it, the palettes and the stage keep their height. The page
+// always scrolls on Show, so its width stays.
 for (const [width, height] of [[1701, 1370], [2560, 1440], [1440, 900], [390, 844]]) {
   test(`an open Edit colours lengthens the page and leaves the palettes their height at ${width}×${height}`, async ({ page, request }) => {
     await openShow(page, request, width, height);
-    // The open editor takes the scrollbar's room (style.css); taken here from the start, both states have one width.
-    await page.addStyleTag({ content: 'html { scrollbar-gutter: stable; }' });
-    await barsSettled(page);
     const toggle = page.getByRole('region', { name: 'Colour editing', exact: true }).getByRole('button', { name: /^Edit colours/ });
     const folded = await showLayout(page);
     await toggle.click();
@@ -140,7 +170,9 @@ for (const [width, height] of [[1701, 1370], [2560, 1440], [1440, 900], [390, 84
     const editor = (await page.locator('.show-fold-body').boundingBox()).height;
     expect(editor).toBeGreaterThan(10 * folded.rem);
     const opened = await showLayout(page);
-    expect(Math.abs(opened.scrollHeight - folded.scrollHeight - editor), 'the page grows by the editor').toBeLessThan(1.5);
+    // Beside a taller effects card the editor first fills the room under Background.
+    const beside = folded.twoColumns ? Math.max(0, folded.effects.bottom - folded.background.bottom) : 0;
+    expect(Math.abs(opened.scrollHeight - folded.scrollHeight - Math.max(0, editor - beside)), 'the page grows by the editor').toBeLessThan(1.5);
     expectArrangement(opened, 'open');
     expect(Math.abs(opened.palettes.h - folded.palettes.h), 'the palettes keep their height').toBeLessThan(1);
     expect(Math.abs(opened.wrap.h - folded.wrap.h), 'the stage keeps its height').toBeLessThan(1);
@@ -176,60 +208,46 @@ test('Show does not scroll sideways at 320 and 390 wide, at 100 % and 200 % text
   }
 });
 
-// The operator, 2026-12-07, on the two-row box of 2026-12-04: "why so many colour schemas got removed? didnt ask for it".
-test('the palette list shows every palette beside the effects and scrolls past seven rows in one column, in the page text', async ({ page, request }) => {
+// The operator, 2026-12-07: "i already decided this? single row and reduce number". The tiles share the row while
+// they fit; past that each keeps its own width and the row scrolls sideways, never onto a second line.
+test('the palettes stand in one row: as many as fit, the rest a sideways scroll away, at the page font, a 20 px root font and 200 % text', async ({ page, request }) => {
   // The larger text stays on the page once set, so its cases come last.
-  for (const [width, text, twoColumns, scrolls] of [[390, 1, false, true], [1280, 1, true, false], [1440, 1, true, false], [1920, 1, true, false],
-    [390, 2, false, true], [1440, 2, false, false]]) {
-    await openShow(page, request, width, 900, { text });
+  for (const [width, text, root] of [[390, 1, false], [1280, 1, false], [1920, 1, false], [390, 1, true], [1280, 1, true],
+    [390, 2, false], [1440, 2, false]]) {
+    await openShow(page, request, width, 900, { text, root });
+    const label = `${width} wide, ${root ? '20 px root font' : `${text * 100} % text`}`;
     const m = await page.evaluate(() => {
-      const list = document.querySelector('.show-palettes .band-palette-list'), box = list.getBoundingClientRect();
+      const list = document.querySelector('.show-palettes .band-palette-list'), box = list.getBoundingClientRect(), css = getComputedStyle(list);
+      const left = box.left + parseFloat(css.paddingLeft), right = box.right - parseFloat(css.paddingRight), gap = parseFloat(css.columnGap);
       const tiles = [...list.querySelectorAll('.band-palette')];
-      return { body: parseFloat(getComputedStyle(document.body).fontSize), font: parseFloat(getComputedStyle(tiles[0]).fontSize),
-        palettes: tiles.length, shown: tiles.filter((t) => { const r = t.getBoundingClientRect(); return r.top >= box.top - 0.5 && r.bottom <= box.bottom + 0.5; }).length,
+      const basis = parseFloat(getComputedStyle(tiles[0]).flexBasis);
+      const shown = tiles.filter((t) => { const r = t.getBoundingClientRect(); return r.left >= left - 0.5 && r.right <= right + 0.5; }).length;
+      const at = { scrolls: list.scrollWidth > list.clientWidth + 1, widths: tiles.map((t) => t.getBoundingClientRect().width),
+        lastRight: tiles.at(-1).getBoundingClientRect().right, left, right, gap, basis, shown };
+      list.scrollLeft = list.scrollWidth;
+      const end = tiles.at(-1).getBoundingClientRect();
+      list.scrollLeft = 0;
+      return { ...at, palettes: tiles.length, lines: new Set(tiles.map((t) => Math.round(t.getBoundingClientRect().top))).size,
+        lastReached: end.right <= right + 0.5 && end.left >= left - 0.5,
+        body: parseFloat(getComputedStyle(document.body).fontSize), font: parseFloat(getComputedStyle(tiles[0]).fontSize),
         cut: tiles.filter((t) => t.scrollWidth > t.clientWidth + 1 || t.scrollHeight > t.clientHeight + 1).map((t) => t.textContent.trim()),
-        columns: new Set(tiles.map((t) => Math.round(t.getBoundingClientRect().left))).size };
+        page: document.documentElement.scrollWidth - document.documentElement.clientWidth };
     });
-    const label = `${width} wide, ${text * 100} % text`, layout = await showLayout(page);
-    expect(layout.twoColumns, label).toBe(twoColumns);
+    expect(m.lines, `${label}: one row`).toBe(1);
     expect(m.font, label).toBe(m.body);
     expect(m.cut, `${label}: every name whole`).toEqual([]);
-    expect(m.palettes, `${label}: more palettes than two rows of two hold`).toBeGreaterThan(4);
-    if (twoColumns) {
-      expect(m.shown, `${label}: every palette shows`).toBe(m.palettes);
-      expect(m.columns, `${label}: tiles side by side as their names allow`).toBeGreaterThan(2);
+    expect(m.page, `${label}: the page does not scroll sideways`).toBeLessThanOrEqual(0);
+    expect(m.lastReached, `${label}: the last palette is a scroll away`).toBe(true);
+    const fit = Math.floor((m.right - m.left + m.gap) / (m.basis + m.gap));
+    if (m.scrolls) {
+      expect(m.palettes, `${label}: it scrolls only when the tiles do not fit`).toBeGreaterThan(fit);
+      for (const w of m.widths) expect(Math.abs(w - m.basis), `${label}: a tile keeps its own width`).toBeLessThan(1);
+      expect(m.shown, `${label}: as many as fit`).toBe(fit);
     } else {
-      expect(layout.palettesHidden > 1, `${label}: the list scrolls only past seven rows`).toBe(scrolls);
-      expect(layout.paletteList.h, `${label}: seven rows at most`).toBeLessThanOrEqual(layout.paletteCap + 1);
+      expect(m.shown, `${label}: every palette shows`).toBe(m.palettes);
+      expect(Math.abs(m.lastRight - m.right), `${label}: the tiles share the row`).toBeLessThan(1);
     }
   }
-});
-
-// What the stage's height is computed from (style.css --show-room-rest, --show-effects-head) against the page itself.
-test('the first screen the stage is sized by is the page\'s: the room card around the stage and the effects card above its list', async ({ page, request }) => {
-  for (const [width, height, stage] of [[1440, 900, 'limited'], [1920, 1080, 'limited'], [2560, 1440, 'limited'], [1701, 1370, 'by itself']]) {
-    await openShow(page, request, width, height);
-    const m = await showLayout(page);
-    const css = await page.evaluate(() => {
-      const view = document.querySelector('.show-view'), rem = parseFloat(getComputedStyle(document.documentElement).fontSize);
-      const length = (name) => parseFloat(getComputedStyle(view).getPropertyValue(name)) * rem;
-      return { rest: length('--show-room-rest'), head: length('--show-effects-head'), effectsTop: document.querySelector('.contained-effects').getBoundingClientRect().top + window.scrollY };
-    });
-    const label = `${width}×${height}`;
-    expect(Math.abs(m.room.h - m.wrap.h - css.rest), `${label} the room card around the stage`).toBeLessThan(2);
-    expect(Math.abs(m.listTop - css.effectsTop - css.head), `${label} the effects card above its list`).toBeLessThan(2);
-    expect(m.wrap.h < m.tall - 0.5 ? 'limited' : 'by itself', label).toBe(stage);
-    expect(m.listTop + m.fourRows, `${label} four rows of effects on the first screen`).toBeLessThanOrEqual(height + 0.5);
-  }
-});
-
-test('at 1280 by 720 the stage and the effects list keep their floors', async ({ page, request }) => {
-  await openShow(page, request, 1280, 720);
-  const m = await showLayout(page);
-  expect(m.twoColumns).toBe(true);
-  expect(Math.abs(m.wrap.h - 15 * m.rem), 'the stage at its floor: this window leaves it no more').toBeLessThan(0.5);
-  expect(m.list, 'four rows of tiles').toBeGreaterThanOrEqual(m.fourRows - 0.5);
-  expect(m.scrollHeight, 'the page scrolls rather than squeezing them').toBeGreaterThan(720);
 });
 
 // PR 9 (the operator, 2026-11-15: "fix all bugs"): the note shows over the stage, as the Blackout note does, so the
