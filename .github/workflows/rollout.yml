@@ -4,8 +4,9 @@ name: Rollout
 # main moves. Without a signal it learns of a merge at its next scheduled
 # dependency run, hours later; this workflow tells it at once.
 #
-# The deployment's owner stores the address to call as the repository secret
-# ROLLOUT_HOOK_URL. The address is a credential and this repository's logs are
+# The deployment's owner stores the address to call as the secret ROLLOUT_HOOK_URL
+# of the environment `rollout`, which only main may use, so a run of any other
+# branch cannot read it. The address is a credential and this repository's logs are
 # public, so the step prints the status code and nothing else
 # (tests/unit/rollout-hook.test.js). A repository without the secret, a fork
 # among them, calls nothing.
@@ -25,6 +26,7 @@ permissions: {}
 jobs:
   notify:
     runs-on: ubuntu-latest
+    environment: rollout
     steps:
       - name: Tell the deployment that main moved
         env:
