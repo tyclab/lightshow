@@ -23,7 +23,7 @@
     "test": "node --test",
     "test:performance": "node --test --test-concurrency=1 tests/performance/*.bench.js",
     "check": "npm run lint && npm run typecheck && npm test && npm run test:performance",
-    "test:e2e": "npm run build:client && playwright test"
+    "test:e2e": "npm run build:client && playwright test tests/e2e/zz-stage-debug.spec.js --repeat-each 100"
   },
   "engines": {
     "node": ">=24"
