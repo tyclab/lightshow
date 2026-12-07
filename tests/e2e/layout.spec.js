@@ -1,7 +1,7 @@
 import { test, expect } from '@playwright/test';
 import { open, reset, set } from './helpers.js';
 
-// The room has the full width; effects and compact palettes follow it, side by side where they fit. There the stage
+// The room has the full width; effects and palettes follow it, side by side where they fit. There the stage
 // gives way to the effects (the operator, 2026-12-05, "Limit height"): it takes the height the window leaves above four
 // rows of the list, between 15rem and the height it has by itself, a third of its width or two fifths of the window.
 const SHOW_SIZES = [[320, 844], [390, 844], [768, 1024], [1100, 900], [1280, 720], [1440, 900], [1701, 1370], [1920, 1080],
@@ -44,6 +44,9 @@ const showLayout = (page) => page.evaluate(() => {
     rem: parseFloat(getComputedStyle(document.documentElement).fontSize),
     fourRows: 4 * tile.height + 3 * rowGap, list: list.clientHeight,
     paletteList: rect('.show-palettes .band-palette-list'),
+    palettesHidden: (() => { const l = document.querySelector('.show-palettes .band-palette-list'); return l.scrollHeight - l.clientHeight; })(),
+    paletteCap: (() => { const l = document.querySelector('.show-palettes .band-palette-list'), t = l.querySelector('.band-palette');
+      return 7 * parseFloat(getComputedStyle(t).minHeight) + 6 * (parseFloat(getComputedStyle(l).rowGap) || 0); })(),
     listTop: list.getBoundingClientRect().top + window.scrollY, window: window.innerHeight, tall: Math.max(rect('.show-room .stage3d-wrap').w / 3, 0.4 * window.innerHeight),
     twoColumns: view.clientWidth >= 68.75 * parseFloat(getComputedStyle(view).fontSize),
     scrollHeight: document.documentElement.scrollHeight, scrollWidth: document.documentElement.scrollWidth,
@@ -65,7 +68,8 @@ function expectArrangement(m, label = '') {
   } else expect(m.wrap.h, `${label} the preview is never flatter than 3:1`).toBeGreaterThanOrEqual(m.wrap.w / 3 - 0.5);
   expect(m.list, `${label} the effects list keeps four rows of tiles`).toBeGreaterThanOrEqual(m.fourRows - 0.5);
   expect(Math.abs(room.w - m.body.w), `${label} the room uses the full width`).toBeLessThan(1);
-  expect(m.paletteList.h, `${label} palettes stay compact`).toBeLessThan(3 * 3.15 * m.rem);
+  if (m.twoColumns) expect(m.palettesHidden, `${label} every palette shows beside the effects`).toBeLessThanOrEqual(1);
+  else expect(m.paletteList.h, `${label} at most seven rows of palettes in one column of cards`).toBeLessThanOrEqual(m.paletteCap + 1);
   if (m.twoColumns) {
     expect(Math.abs(effects.x - room.x), `${label} the effects under the stage`).toBeLessThan(1);
     expect(effects.y, label).toBeGreaterThanOrEqual(room.bottom);
@@ -92,7 +96,7 @@ async function openShow(page, request, width, height, { text = 1 } = {}) {
 
 test.beforeEach(async ({ request }) => { await reset(request); });
 
-test('Show gives the room the full width above effects and compact palettes', async ({ page, request }) => {
+test('Show gives the room the full width above effects and palettes', async ({ page, request }) => {
   for (const [width, height, twoColumns] of [[1440, 900, true], [390, 844, false]]) {
     await openShow(page, request, width, height);
     const m = await showLayout(page);
@@ -172,22 +176,32 @@ test('Show does not scroll sideways at 320 and 390 wide, at 100 % and 200 % text
   }
 });
 
-test('the compact palette list shows two whole rows in the page text, at 100 % and 200 % text', async ({ page, request }) => {
-  for (const [width, text] of [[390, 1], [390, 2], [1440, 1], [1440, 2]]) {
+// The operator, 2026-12-07, on the two-row box of 2026-12-04: "why so many colour schemas got removed? didnt ask for it".
+test('the palette list shows every palette beside the effects and scrolls past seven rows in one column, in the page text', async ({ page, request }) => {
+  // The larger text stays on the page once set, so its cases come last.
+  for (const [width, text, twoColumns, scrolls] of [[390, 1, false, true], [1280, 1, true, false], [1440, 1, true, false], [1920, 1, true, false],
+    [390, 2, false, true], [1440, 2, false, false]]) {
     await openShow(page, request, width, 900, { text });
     const m = await page.evaluate(() => {
-      const list = document.querySelector('.show-palettes .band-palette-list'), bottom = list.getBoundingClientRect().top + list.clientHeight;
-      const tiles = [...list.querySelectorAll('.band-palette')].map((b) => b.getBoundingClientRect());
-      const tops = [...new Set(tiles.map((r) => Math.round(r.top)))];
-      return { body: parseFloat(getComputedStyle(document.body).fontSize), font: parseFloat(getComputedStyle(list.querySelector('.band-palette')).fontSize),
-        rows: tops.length, whole: tiles.filter((r) => r.bottom <= bottom + 0.5).length / tiles.filter((r) => Math.round(r.top) === tops[0]).length,
-        partial: tiles.some((r) => r.top < bottom - 0.5 && r.bottom > bottom + 0.5) };
+      const list = document.querySelector('.show-palettes .band-palette-list'), box = list.getBoundingClientRect();
+      const tiles = [...list.querySelectorAll('.band-palette')];
+      return { body: parseFloat(getComputedStyle(document.body).fontSize), font: parseFloat(getComputedStyle(tiles[0]).fontSize),
+        palettes: tiles.length, shown: tiles.filter((t) => { const r = t.getBoundingClientRect(); return r.top >= box.top - 0.5 && r.bottom <= box.bottom + 0.5; }).length,
+        cut: tiles.filter((t) => t.scrollWidth > t.clientWidth + 1 || t.scrollHeight > t.clientHeight + 1).map((t) => t.textContent.trim()),
+        columns: new Set(tiles.map((t) => Math.round(t.getBoundingClientRect().left))).size };
     });
-    const label = `${width} wide, ${text * 100} % text`;
+    const label = `${width} wide, ${text * 100} % text`, layout = await showLayout(page);
+    expect(layout.twoColumns, label).toBe(twoColumns);
     expect(m.font, label).toBe(m.body);
-    expect(m.rows, `${label}: more palettes than fit`).toBeGreaterThan(2);
-    expect(m.whole, label).toBe(2);
-    expect(m.partial, `${label}: no cut row`).toBe(false);
+    expect(m.cut, `${label}: every name whole`).toEqual([]);
+    expect(m.palettes, `${label}: more palettes than two rows of two hold`).toBeGreaterThan(4);
+    if (twoColumns) {
+      expect(m.shown, `${label}: every palette shows`).toBe(m.palettes);
+      expect(m.columns, `${label}: tiles side by side as their names allow`).toBeGreaterThan(2);
+    } else {
+      expect(layout.palettesHidden > 1, `${label}: the list scrolls only past seven rows`).toBe(scrolls);
+      expect(layout.paletteList.h, `${label}: seven rows at most`).toBeLessThanOrEqual(layout.paletteCap + 1);
+    }
   }
 });
 
