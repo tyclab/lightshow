@@ -113,11 +113,13 @@ function topicRooms(payload: unknown): string[] {
     .map((t) => TOPICS[t]);
 }
 
-function attachSockets(io: Server, { midi, integrations, activity = () => {} }: {
+function attachSockets(io: Server, { midi, integrations, activity = () => {}, now = () => performance.now() }: {
   midi: MidiPorts & { onLearn(fn: (event: unknown) => void): void };
   integrations: { broadcast(): void; publisher: Publisher; library?: Parameters<typeof presetLookup>[0]; pads?: Pads; samples?: SampleRelay };
   /** A page's deliberate input, at most once a minute: the idle stop counts from it (idle-stop.ts). */
   activity?: () => void;
+  /** The clock of the pixel and picture message budget, in milliseconds. */
+  now?: () => number;
 }): void {
   const { publisher } = integrations;
   // Every page hears a voice start and end: a press, a release, a lease run
@@ -142,8 +144,8 @@ function attachSockets(io: Server, { midi, integrations, activity = () => {} }: 
     console.log(describeClient(socket));
     let pixelWindow = 0, pixelMessages = 0;
     for (const operation of ['claim', 'frame', 'release'] as const) socket.on(`pixel-input:${operation}`, (payload: unknown, ack?: (answer: unknown) => void) => {
-      const now = performance.now();
-      if (now - pixelWindow >= 1000) { pixelWindow = now; pixelMessages = 0; }
+      const at = now();
+      if (at - pixelWindow >= 1000) { pixelWindow = at; pixelMessages = 0; }
       if (++pixelMessages > VISUAL_INPUT_MESSAGE_BUDGET) {
         if (typeof ack === 'function') ack({ ok: false, code: 'RATE_LIMIT', error: 'Too many pixel-input messages' });
         socket.disconnect(true); return;
@@ -158,8 +160,8 @@ function attachSockets(io: Server, { midi, integrations, activity = () => {} }: 
     // One socket may send both a room picture and a panel at their negotiated rate.
     socket.on('picture:units', (ack?: (answer: unknown) => void) => { if (typeof ack === 'function') ack({ ok: true, ...pictureUnits() }); });
     for (const operation of ['claim', 'frame', 'release'] as const) socket.on(`picture:${operation}`, (payload: unknown, ack?: (answer: unknown) => void) => {
-      const now = performance.now();
-      if (now - pixelWindow >= 1000) { pixelWindow = now; pixelMessages = 0; }
+      const at = now();
+      if (at - pixelWindow >= 1000) { pixelWindow = at; pixelMessages = 0; }
       if (++pixelMessages > VISUAL_INPUT_MESSAGE_BUDGET) {
         if (typeof ack === 'function') ack({ ok: false, code: 'RATE_LIMIT', error: 'Too many picture messages' });
         socket.disconnect(true); return;

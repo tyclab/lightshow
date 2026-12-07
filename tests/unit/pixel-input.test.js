@@ -199,7 +199,7 @@ test('disconnect clears only that owner, and status omits lease tokens and pixel
   assert.deepEqual(h.manager.frames(), []);
 });
 
-async function serve(t) {
+async function serve(t, { now } = {}) {
   const saved = { fixtures: state.fixtures, settings: settings._values };
   const profile = grid(); registerProfile(profile);
   state.fixtures = [{ id: 53, label: 'Test panel', universe: 1, address: 1, profileId: profile.id,
@@ -213,7 +213,7 @@ async function serve(t) {
   const server = http.createServer(), io = new Server(server, { allowRequest: auth.allowSocketRequest });
   io.use(auth.socketMiddleware);
   const publisher = createPublisher(io);
-  attachSockets(io, { midi: { onLearn() {}, enabled: false, listPorts: () => [] }, integrations: { broadcast() {}, publisher } });
+  attachSockets(io, { midi: { onLearn() {}, enabled: false, listPorts: () => [] }, integrations: { broadcast() {}, publisher }, now });
   await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
   const clients = [];
   t.after(async () => {
@@ -270,8 +270,10 @@ test('authenticated sockets enforce ownership, binary frames, disconnect and dis
   assert.deepEqual(pixelInputs.status(), []);
 });
 
+// The budget counts per second of the server's clock. The flood is one burst, so the clock stands still for it: on a
+// loaded runner a real clock can pass a second boundary inside the burst, and neither second then holds enough.
 test('socket message flooding disconnects its source and relinquishes ownership', { timeout: 10000 }, async (t) => {
-  const s = await serve(t), socket = s.client();
+  const s = await serve(t, { now: () => 5000 }), socket = s.client();
   await once(socket, 'snapshot'); setArmed(true);
   assert.equal((await emit(socket, 'claim', CLAIM)).ok, true);
   const disconnected = once(socket, 'disconnect');
