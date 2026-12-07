@@ -39,7 +39,7 @@ import { showStore, SHOW_FILE } from './server/show-store.ts';
 import * as pythonEnv from './python-env.ts';
 import { installProcessSafetyNet } from './server/guard.ts';
 import { startHealthMonitor } from './server/health.ts';
-import { supervision, startHeartbeat, listenToSupervisor, EXIT_CONFIG, EXIT_RESTART } from './server/supervised.ts';
+import { supervision, startHeartbeat, tellSupervisor, listenToSupervisor, EXIT_CONFIG, EXIT_RESTART } from './server/supervised.ts';
 import { LookStore, currentLook, putBack } from './server/look-store.ts';
 import { configFile } from './server/config-dir.ts';
 import { messageOf } from './errors.ts';
@@ -246,8 +246,7 @@ function shutdown(signal: string, exitCode = 0): void {
 }
 
 function restartServer(reason: string): boolean {
-  if (!supervised.supervised || !process.send) return false;
-  process.send({ type: 'restart', reason });
+  if (!supervised.supervised || !tellSupervisor({ type: 'restart', reason })) return false;
   setTimeout(() => shutdown('Restart', EXIT_RESTART), 200);
   return true;
 }
