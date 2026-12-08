@@ -1,6 +1,6 @@
 // White reaches the lamps only where white is what was picked: a white colour preset chosen for a slot, the white
-// strobe and the blinder by name, and the looks and palettes whose name says white. Everywhere else no slot, default,
-// draw or generated colour is white or pale.
+// strobe and the blinder by name, and the palettes whose name says white. Everywhere else no slot, default, draw or
+// generated colour is white or pale.
 //
 // Pale is isPale (src/shared/color.ts): folded to red, green and blue as a lamp without white, amber and UV dies
 // shows it, the three channels share half the peak or more (HSV saturation 0.5 or less). The white and pale presets
@@ -13,7 +13,7 @@ import { UV_BOOST, colourMixer, isPale, mixColours } from '../../src/shared/colo
 import { HEX_COLOUR, START_COLOURS, parseHex, toHex } from '../../src/shared/palette-model.ts';
 import { samplePalette } from '../../src/shared/effects/palette.ts';
 import { COLOR_PRESETS, PATTERNS } from '../../src/server/presets.ts';
-import { DUOS, PALETTE_NAMES, TETRADS, TRIADS, WHITE_LOOKS } from '../../src/server/palettes.ts';
+import { DUOS, PALETTE_NAMES, TETRADS, TRIADS } from '../../src/server/palettes.ts';
 import { ALL_PALETTES } from '../../src/server/palette-catalogue.ts';
 import { CATALOGUE, LEGACY_PRESETS, presetById } from '../../src/shared/effects/catalogue.ts';
 import { KINDS } from '../../src/shared/effects/registry.ts';
@@ -29,8 +29,8 @@ import { DEMO_AUDIO_SOURCE, DEMO_BPM } from '../../src/shared/demo-track.ts';
 import { syntheticRig, syntheticSpace } from '../../scripts/golden-frames.js';
 
 const WHITE_PRESETS = new Set(['Warm White', 'Cool White', 'Lavender', 'Moonlight']);
-// The palettes whose name says white: the looks, the entertainment table's White/Off and the party set's white strobe.
-const WHITE_PALETTES = new Set(['arctic', 'lunar', 'whiteout', 'whiteOff', 'hdStrobe']);
+// The palettes whose name says white: the entertainment table's White/Off and the party set's white strobe.
+const WHITE_PALETTES = new Set(['whiteOff', 'hdStrobe']);
 // The presets that are white by name: the white strobe and the blinder.
 const WHITE_PICKS = new Set(['energy.whiteStrobe', 'energy.blinder']);
 
@@ -46,13 +46,11 @@ test('the line between pale and saturated: the four white presets fall on the pa
   assert.equal(isPale(parseHex('#F472B6')), false, 'a light pink is a colour');
 });
 
-test('only the looks whose name says white hold white or pale presets, at every size', () => {
-  assert.deepEqual([...WHITE_LOOKS].map((id) => PALETTE_NAMES[id]).sort(), ['Arctic', 'Lunar', 'Whiteout']);
+test('no look holds a white or pale preset, at any size', () => {
   // Over the named looks, so a bank that lost one fails here instead of being skipped.
   for (const id of Object.keys(PALETTE_NAMES)) {
     for (const [size, bank] of [[4, TETRADS], [3, TRIADS], [2, DUOS]]) {
       const pale = bank[id].filter((i) => isPale(COLOR_PRESETS[i])).map((i) => COLOR_PRESETS[i].name);
-      if (WHITE_LOOKS.has(id)) continue;
       assert.deepEqual(pale, [], `${PALETTE_NAMES[id]} at ${size}`);
     }
   }
@@ -156,9 +154,10 @@ function rendered(id, slots, background) {
   return { pale, lit };
 }
 
-// The looks to render on: the fresh start's opposites side by side, amber next to blue, UV next to cyan, and a duo.
-const LOOKS = [['the fresh start', [0, 6, 4, 8]], ['Royal', TETRADS.royal], ['Noir UV', TETRADS.noirUv],
-  ['Halloween', TETRADS.halloween], ['Hard Techno as a duo', [...DUOS.hardTechno, ...DUOS.hardTechno]]];
+// The slots to render on: the fresh start's opposites side by side, amber next to blue, UV next to cyan, UV after lime,
+// and a duo. A slot takes any preset, so these stay whatever the looks hold.
+const SLOTS = [['the fresh start', [0, 6, 4, 8]], ['violet, amber, blue and red', [7, 1, 5, 0]], ['UV, cyan, congo and blue', [13, 4, 6, 5]],
+  ['amber, violet, lime and UV', [1, 7, 2, 13]], ['a duo of congo and green', [6, 3, 6, 3]]];
 const IDS = [...new Set([...CATALOGUE.map((p) => p.id), ...PATTERNS.map((p) => p.id)])].filter((id) => !WHITE_PICKS.has(id));
 // Dark here by design: Blackout and Kill, and the picture flash, which draws only a picture the render has none of.
 const DARK = ['ldj.visualizer.flash', 'ldj.Blackout', 'energy.kill'];
@@ -179,7 +178,7 @@ test('the walk sees light: a white preset picked in every slot renders pale ligh
   assert.ok(lit > 0 && pale.length === lit, `${pale.length} of ${lit} lit unit frames reported pale`);
 });
 
-for (const [name, slots] of LOOKS) {
+for (const [name, slots] of SLOTS) {
   test(`every effect and classic pattern renders no pale light on ${name}`, () => {
     const { found, dark } = palePerEffect(slots);
     assert.deepEqual(dark, DARK, 'every other effect lights a unit, so its colours are read');

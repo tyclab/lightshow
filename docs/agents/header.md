@@ -51,11 +51,23 @@ these rulings came from (#108, #113, #126, #204 to #210) are in git history.
 - 2026-12-07, on the two-row palette box the change of 2026-12-04 had built from that sentence:
   "also look whjy so mane colouirs schemas got removed? didnt ask for it?" No palette is hidden
   beside the effects: the list shows every palette, as many side by side as their names allow.
-  In one column of cards it shows seven rows and scrolls past them.
+  In one column of cards it shows seven rows and scrolls past them. Replaced the same day by one
+  row of palettes under the room (2026-12-07, below).
 - 2026-12-05, the room gives way to the effects list: shown that the full-width room left no row
   of effects on the first screen of a laptop window, the operator chose "Limit height". Beside
   the palettes the stage takes the height the window leaves above four rows of effects, between
-  15rem and the height it has by itself.
+  15rem and the height it has by itself. Replaced on 2026-12-07 by the room on the first screen
+  (below).
+- 2026-12-07, the room as big as the first screen, the palettes in one row and fewer of them:
+  "why is the windows of 3d model so small. and why is it so hard to just reduce colours? it was
+  too little now too much?"; "i already decided this? single row and reduce number. make a
+  suggestion what to remove first."; "why do we have fixed pixel here? double the size of 3d
+  view"; "read full git history to make sure not to introduce regression or bring back what was
+  removed and rejected by me". On a page that showed every palette as Show draws it, the operator
+  kept six looks and the mark's: Solar Punch, Volcanic, Aurora, Strobe Lab, Ice & Fire, Midnight
+  and TycStation. The other twenty looks left the catalogue; saved palettes stay. The room fills
+  the window under the header and the view strip; under it the palettes stand in one row, as many
+  as fit, and the row scrolls sideways past them; effects and the colour cards follow.
 - 2026-11-14 (15:17), the open colour editor makes the page longer and does not take the
   palettes' room: "the colour wheel should move or resize the panel not go over it"; asked which,
   the operator chose "Push down".

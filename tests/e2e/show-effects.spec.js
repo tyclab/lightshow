@@ -245,7 +245,7 @@ test('the Effects box follows the picture source, the picture, Stop and Freeze, 
     await expect(effects.locator('.contained-row, input, button, [role="switch"], .contained-current')).toHaveCount(0);
     // The short picture cards sit below the full-width room, with the colours switch over Background.
     const card = await effects.boundingBox(), background = await page.locator('.background-controls').boundingBox();
-    const colours = await page.locator('.show-colours').boundingBox(), stage = await page.locator('.show-room').boundingBox();
+    const colours = await page.locator('.bands-picture').boundingBox(), stage = await page.locator('.show-room').boundingBox();
     expect(card.height).toBeLessThan(150);
     expect(colours.height).toBeLessThan(150);
     expect(card.y).toBeGreaterThanOrEqual(stage.y + stage.height);

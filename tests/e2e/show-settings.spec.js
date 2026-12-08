@@ -177,7 +177,7 @@ test('no tile moves: the same boxes before the pencils arrive, with them, under 
     };
     const list = document.querySelector('.contained-list'), main = document.getElementById('main');
     return {
-      cards: ['.contained-effects', '.contained-scroll', '.show-room', '.show-side'].map((selector) => within(document.querySelector(selector), main)),
+      cards: ['.contained-effects', '.contained-scroll', '.show-room', '.show-palettes', '.background-controls'].map((selector) => within(document.querySelector(selector), main)),
       tiles: [...list.children].map((item) => {
         const button = item.querySelector('.contained-row');
         return { id: button.dataset.effect, cell: within(item, list), tile: within(button, list), icon: within(button.querySelector('.effect-icon'), item),

@@ -37,7 +37,6 @@ test('all old stage and effect palette ids share one collision-free catalogue', 
   const { store: library } = store(t);
   assert.equal(ALL_PALETTES.length, new Set(ALL_PALETTES.map((p) => p.id)).size);
   for (const p of ALL_PALETTES) assert.ok(library.get(p.id), p.id);
-  assert.ok(library.materializeBody('noirUv').colours.some((hex) => parseHex(hex).uv > 0));
 });
 
 test('a palette update cannot leave dangling gradient slots', (t) => {
