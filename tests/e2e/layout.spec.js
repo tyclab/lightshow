@@ -1,12 +1,15 @@
 import { test, expect } from '@playwright/test';
-import { open, reset, set } from './helpers.js';
+import { control, open, reset, set } from './helpers.js';
 
-// The room fills the first screen under the header and the view strip, across the whole view; its stage takes what
-// its toolbar and the cue row leave (the operator, 2026-12-07: "double the size of 3d view", "why do we have fixed
-// pixel here?"). The palettes stand in one row ("single row and reduce number"). Effects and the other colour cards
-// follow, side by side where they fit, at their own height, and the page scrolls.
-const SHOW_SIZES = [[320, 844], [390, 844], [768, 1024], [1100, 900], [1280, 720], [1440, 900], [1701, 1370], [1920, 1080],
-  [2560, 1440]];
+// The first screen is the window under the header and the view strip, inside the page's padding; the strobe notice and
+// the room share it, and the room's stage, 3D or 2D, takes what its toolbar and the cue row leave (the operator,
+// 2026-12-07: "double the size of 3d view", "why do we have fixed pixel here?"). The palettes stand in one row ("single
+// row and reduce number"). Effects and the other colour cards follow, side by side where they fit, at their own height,
+// and the page scrolls.
+// The sizes are windows a browser has, not screens (the operator, 2026-12-08: "resolution matters"): 1536×639 and
+// 1536×703 are a 1920×1080 screen at 125 %, 1280×578 a 1280×720 one, 1920×947 and 2560×1297 those screens at 100 %.
+const SHOW_SIZES = [[320, 844], [390, 844], [768, 1024], [1100, 900], [1280, 578], [1440, 900], [1536, 639], [1536, 703],
+  [1701, 1370], [1920, 947], [2560, 1297]];
 
 /** Twice the page's text: what a reader who needs larger text sets. */
 const largeText = (page) => page.addStyleTag({ content: 'html, body { font-size: 28px !important; }' });
@@ -19,8 +22,8 @@ const barsSettled = (page) => expect.poll(() => page.evaluate(() => [['header', 
     - document.querySelector(selector).getBoundingClientRect().height) < 0.5))).toBe(true);
 
 /** Card edges, the controls outside their card (a scroll box stands in for what it holds), the cards over one another,
- *  the room against the first screen, the palettes' row and the page's own sizes. Page coordinates: a click may have
- *  scrolled the page. */
+ *  the first screen against the window, what covers a control on it, the palettes' row and the page's own sizes. Page
+ *  coordinates: a click may have scrolled the page. */
 const showLayout = (page) => page.evaluate(() => {
   const rect = (selector) => { const r = document.querySelector(selector)?.getBoundingClientRect(); return r ? { x: r.x, y: r.y, w: r.width, h: r.height, bottom: r.bottom, right: r.right } : null; };
   const cards = ['.show-room', '.show-palettes', '.contained-effects', '.show-fold', '.background-controls'];
@@ -51,18 +54,37 @@ const showLayout = (page) => page.evaluate(() => {
   const columns = getComputedStyle(grid).gridTemplateColumns.split(' ').length;
   const rowGap = parseFloat(getComputedStyle(grid).rowGap) || 0;
   const room = document.querySelector('.show-room'), roomBox = room.getBoundingClientRect();
+  const first = document.querySelector('.show-first'), firstBox = first.getBoundingClientRect(), main = getComputedStyle(document.querySelector('main'));
+  // The stage is the 3D drawing or the 2D plot, whichever shows.
+  const stage = [...room.querySelectorAll('.stage3d-wrap, .stage-surface')].find((e) => e.getClientRects().length);
+  // Free room at the end of each box from the stage out to the first screen: the stage alone grows, so there is none.
+  let slack = 0;
+  for (let box = stage.parentElement; first.contains(box); box = box.parentElement) {
+    const css = getComputedStyle(box), flow = [...box.children].filter((c) => c.getClientRects().length && getComputedStyle(c).position !== 'absolute');
+    const end = Math.max(...flow.map((c) => c.getBoundingClientRect().bottom + parseFloat(getComputedStyle(c).marginBottom)));
+    slack = Math.max(slack, box.getBoundingClientRect().bottom - parseFloat(css.paddingBottom) - parseFloat(css.borderBottomWidth) - end);
+  }
   const palettes = [...document.querySelectorAll('.show-palettes .band-palette')];
+  // On the first screen, a control whose middle something else takes: the floating shortcuts button, another card.
+  const covered = window.scrollY ? [] : [...first.querySelectorAll('button, select, input')].filter((c) => {
+    const b = c.getBoundingClientRect();
+    if (!b.width || b.top < 0 || b.bottom > window.innerHeight) return false;
+    const hit = document.elementFromPoint(b.left + b.width / 2, b.top + b.height / 2);
+    return hit && hit !== c && !c.contains(hit) && !hit.contains(c);
+  }).map((c) => (c.textContent || c.getAttribute('aria-label') || c.tagName).trim());
   return {
     body: rect('.show-body'), room: rect('.show-room'), effects: rect('.contained-effects'), palettes: rect('.show-palettes'), fold: rect('.show-fold'),
-    background: rect('.background-controls'), wrap: rect('.show-room .stage3d-wrap'), outside, overlaps, columns,
+    background: rect('.background-controls'), wrap: rect('.show-room .stage3d-wrap'), outside, overlaps, columns, covered, slack,
+    stage: stage.getBoundingClientRect().height, stageFloor: parseFloat(getComputedStyle(stage).minHeight),
+    notice: document.querySelector('.show-first .perform-gate')?.getBoundingClientRect().height ?? 0,
     rem: parseFloat(getComputedStyle(document.documentElement).fontSize),
     fourRows: 4 * tile.height + 3 * rowGap, list: list.clientHeight,
-    roomTop: roomBox.top + window.scrollY, roomBottom: roomBox.bottom + window.scrollY,
-    // The first screen under the bars: the sticky view strip's lower edge in the window, then the page's own top padding.
-    screenTop: document.querySelector('.mode-nav').getBoundingClientRect().bottom + parseFloat(getComputedStyle(document.querySelector('main')).paddingTop),
-    rowsEnd: Math.max(...[...room.children].map((c) => c.getBoundingClientRect().bottom)) + window.scrollY,
+    roomBottom: roomBox.bottom + window.scrollY, firstTop: firstBox.top + window.scrollY, firstBottom: firstBox.bottom + window.scrollY,
+    // The first screen: from the sticky view strip's lower edge and the page's top padding to the window's lower edge less
+    // the page's bottom padding.
+    screenTop: document.querySelector('.mode-nav').getBoundingClientRect().bottom + parseFloat(main.paddingTop),
+    screenBottom: window.innerHeight - parseFloat(main.paddingBottom),
     paletteLines: new Set(palettes.map((t) => Math.round(t.getBoundingClientRect().top))).size,
-    window: window.innerHeight,
     twoColumns: view.clientWidth >= 68.75 * parseFloat(getComputedStyle(view).fontSize),
     scrollHeight: document.documentElement.scrollHeight, scrollWidth: document.documentElement.scrollWidth, clientWidth: document.documentElement.clientWidth,
   };
@@ -74,11 +96,13 @@ function expectArrangement(m, label = '') {
   expect(m.outside, label).toEqual([]);
   expect(m.overlaps, `${label} no card over another`).toEqual([]);
   expect(m.scrollWidth, `${label} no sideways scroll`).toBeLessThanOrEqual(m.clientWidth);
-  expect(Math.abs(m.roomTop - m.screenTop), `${label} the room starts under the bars`).toBeLessThan(1);
-  expect(Math.abs(m.rowsEnd - m.roomBottom), `${label} the stage takes what the toolbar and the rows leave`).toBeLessThan(1);
-  expect(m.wrap.h, `${label} the stage is never flatter than 3:1`).toBeGreaterThanOrEqual(m.wrap.w / 3 - 0.5);
-  if (m.wrap.h > m.wrap.w / 3 + 0.5) expect(Math.abs(m.roomBottom - m.window), `${label} the room ends at the window's lower edge`).toBeLessThan(1);
-  else expect(m.roomBottom, `${label} a window too short for the stage: the room reaches past it`).toBeGreaterThanOrEqual(m.window - 1);
+  expect(Math.abs(m.firstTop - m.screenTop), `${label} the first screen starts under the bars`).toBeLessThan(1);
+  expect(Math.abs(m.roomBottom - m.firstBottom), `${label} the room ends the first screen`).toBeLessThan(1);
+  expect(m.slack, `${label} the stage takes what the notice, the toolbar and the rows leave, with no room left over`).toBeLessThan(1);
+  expect(m.stage, `${label} the stage keeps its floor`).toBeGreaterThanOrEqual(m.stageFloor - 0.5);
+  if (m.stage > m.stageFloor + 0.5) expect(Math.abs(m.firstBottom - m.screenBottom), `${label} the room ends at the window's lower edge, inside the page's padding`).toBeLessThan(1);
+  else expect(m.firstBottom, `${label} a window too short for the stage's floor: the room reaches past it`).toBeGreaterThanOrEqual(m.screenBottom - 1);
+  expect(m.covered, `${label} nothing covers a control on the first screen`).toEqual([]);
   expect(Math.abs(room.w - m.body.w), `${label} the room uses the full width`).toBeLessThan(1);
   expect(m.paletteLines, `${label} the palettes stand in one row`).toBe(1);
   expect(m.list, `${label} the effects list keeps four rows of tiles`).toBeGreaterThanOrEqual(m.fourRows - 0.5);
@@ -142,18 +166,43 @@ for (const [width, height] of SHOW_SIZES) {
 }
 
 // The operator, 2026-12-07: "why is the windows of 3d model so small", "double the size of 3d view". The room takes the
-// window under the header at any text size; only a window too short for a 3:1 stage scrolls the room's foot away.
+// window under the header at any text size and however wide the window is; only a window too short for the stage's
+// floor scrolls the room's foot away.
 test('the room fills the first screen under the header at the page font and a 20 px root font', async ({ page, request }) => {
-  for (const [width, height, root] of [[1280, 720, false], [1920, 1080, false], [2560, 1440, false], [390, 844, false],
-    [1280, 720, true], [1920, 1080, true], [1280, 480, false]]) {
+  for (const [width, height, root] of [[1536, 639, false], [1920, 947, false], [3440, 1297, false], [390, 700, false],
+    [1536, 703, true], [1920, 947, true], [1536, 400, false]]) {
     await openShow(page, request, width, height, { root });
     const m = await showLayout(page);
     const label = `${width}×${height}${root ? ', 20 px root font' : ''}`;
     if (root) expect(m.rem, label).toBe(20);
     expectArrangement(m, label);
     const short = height < 500;
-    expect(m.wrap.h > m.wrap.w / 3 + 0.5, `${label}: the stage ${short ? 'keeps 3:1' : 'is taller than 3:1'}`).toBe(!short);
+    expect(m.stage > m.stageFloor + 0.5, `${label}: the stage ${short ? 'is at its floor' : 'is taller than its floor'}`).toBe(!short);
     expect(m.scrollHeight, `${label}: what follows the room is below the first screen`).toBeGreaterThan(height);
+  }
+});
+
+// Armed by a remote that acknowledged nothing, the strobe notice stands over the room; the 2D plot stands in for the 3D
+// room when it is chosen or the browser loses its graphics. Either shares the first screen with what the room holds.
+test('the strobe notice and the 2D plot keep the room on the first screen', async ({ page, request }) => {
+  for (const [width, height] of [[1536, 639], [1920, 947], [390, 844]]) {
+    await openShow(page, request, width, height);
+    const plain = await showLayout(page);
+    try {
+      await control(request, 'arm');
+      await expect(page.locator('.show-first .perform-gate-button')).toBeVisible();
+      const noticed = await showLayout(page);
+      expect(noticed.notice, `${width}×${height}: the notice shows`).toBeGreaterThan(0);
+      expectArrangement(noticed, `${width}×${height} with the strobe notice`);
+      expect(noticed.stage, `${width}×${height}: the stage gives the notice its room`).toBeLessThan(plain.stage);
+    } finally {
+      await control(request, 'disarm');
+    }
+    await expect(page.locator('.show-first .perform-gate-button')).toHaveCount(0);
+    await page.locator('.show-room').getByRole('button', { name: '2D plot', exact: true }).click();
+    await expect(page.locator('.show-room .stage-surface')).toBeVisible();
+    expectArrangement(await showLayout(page), `${width}×${height} as a 2D plot`);
+    await page.locator('.show-room').getByRole('button', { name: '3D room', exact: true }).click();
   }
 });
 
@@ -222,7 +271,7 @@ test('the palettes stand in one row: as many as fit, the rest a sideways scroll 
       const tiles = [...list.querySelectorAll('.band-palette')];
       const basis = parseFloat(getComputedStyle(tiles[0]).flexBasis);
       const shown = tiles.filter((t) => { const r = t.getBoundingClientRect(); return r.left >= left - 0.5 && r.right <= right + 0.5; }).length;
-      const at = { scrolls: list.scrollWidth > list.clientWidth + 1, widths: tiles.map((t) => t.getBoundingClientRect().width),
+      const at = { scrolls: list.scrollWidth > list.clientWidth + 1, overflow: css.overflowX, widths: tiles.map((t) => t.getBoundingClientRect().width),
         lastRight: tiles.at(-1).getBoundingClientRect().right, left, right, gap, basis, shown };
       list.scrollLeft = list.scrollWidth;
       const end = tiles.at(-1).getBoundingClientRect();
@@ -234,6 +283,7 @@ test('the palettes stand in one row: as many as fit, the rest a sideways scroll 
         page: document.documentElement.scrollWidth - document.documentElement.clientWidth };
     });
     expect(m.lines, `${label}: one row`).toBe(1);
+    expect(m.overflow, `${label}: a scrollbar only when the tiles do not fit`).toBe('auto');
     expect(m.font, label).toBe(m.body);
     expect(m.cut, `${label}: every name whole`).toEqual([]);
     expect(m.page, `${label}: the page does not scroll sideways`).toBeLessThanOrEqual(0);
