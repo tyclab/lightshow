@@ -548,18 +548,17 @@ main {
    SHOW VIEW — the room, the looks, the switches a party needs
    ============================================================= */
 /* No px here (tests/unit/show-css.test.js): rem is the app's 14px root font, and the arrangement follows the view's
-   own width (container `show`) at 35em and 68.75em. The room fills the first screen under the header; what follows it
-   takes its own height, and the page scrolls. */
+   own width (container `show`) at 35em and 68.75em. The room fills the first screen; what follows it takes its own
+   height, and the page scrolls. Floors of content, not of a screen: the stage keeps 15rem, a list four rows. */
 main.mode-show { --show-top: .71rem; --show-bottom: 3rem; padding-block: var(--show-top) var(--show-bottom); }
 .show-view {
-  --show-gap: .86rem; --show-tile: 3.15rem; --show-tile-gap: .43rem; --show-list-pad: .29rem;
+  --show-gap: .86rem; --show-tile: 3.15rem; --show-tile-gap: .43rem; --show-list-pad: .29rem; --show-stage-min: 15rem;
   --show-effect-min: 13rem; --show-palette-min: 9.5rem; --show-edit: 2.3rem;
   --show-list-floor: calc(4 * var(--show-tile) + 3 * var(--show-tile-gap) + 2 * var(--show-list-pad) + 2 * var(--hairline));
   container: show / inline-size;
-  display: flex; flex-direction: column; gap: var(--show-gap);
 }
-/* A finger: a tile's pencil is as wide as the tile is tall. */
-@media (pointer: coarse) { .show-view { --show-edit: var(--show-tile); } }
+/* A finger: a tile's pencil is as wide as the tile is tall, and the shortcuts button the page keeps clear of is taller. */
+@media (pointer: coarse) { .show-view { --show-edit: var(--show-tile); } main.mode-show { --show-bottom: 4.3rem; } }
 
 .contained-effects { min-width: 0; display: flex; flex-direction: column; }
 /* The count in the title row; the chosen effect and the search share a row while both keep their width, else wrap. */
@@ -618,12 +617,17 @@ main.mode-show { --show-top: .71rem; --show-bottom: 3rem; padding-block: var(--s
 .show-body { display: grid; gap: var(--show-gap); grid-template-columns: minmax(0, 1fr); align-content: start; }
 .show-main, .show-side, .show-colours { display: flex; flex-direction: column; gap: var(--show-gap); min-width: 0; }
 .show-body .card { margin: 0; }
-/* The room fills the window under the header and the view strip (both publish their height); the stage takes what its
-   toolbar and the cue row leave. A window too short for that keeps the stage a third of its width tall and scrolls. */
-.show-room { container-type: inline-size; display: flex; flex-direction: column; gap: .71rem; min-width: 0;
-  min-height: calc(100svh - var(--header-height, 0rem) - var(--views-height, 0rem) - var(--show-top)); }
-.show-room > .stage3d-view { flex: 1 1 auto; }
-.show-room .stage3d-wrap { flex: 1 1 0; height: auto; min-height: 33.333cqi; }
+/* The first screen is the window under the header and the view strip (both publish their height), inside the page's
+   own padding, so its last row stands clear of the floating shortcuts button. The room takes what the strobe notice
+   leaves of it, and the stage, 3D or 2D, what the room's toolbar and rows leave: nothing here copies another part's
+   height. A window too short for that keeps the stage at its floor and scrolls. */
+.show-first { display: flex; flex-direction: column; gap: var(--show-gap); min-width: 0;
+  min-height: calc(100svh - var(--header-height, 0rem) - var(--views-height, 0rem) - var(--show-top) - var(--show-bottom)); }
+.show-room { flex: 1 1 auto; display: flex; flex-direction: column; gap: .71rem; min-width: 0; }
+.show-room > .stage3d-view, .show-room .stage-panel { flex: 1 1 auto; }
+.show-room .stage-panel { display: flex; flex-direction: column; }
+.show-room .stage3d-wrap, .show-room .stage-surface { flex: 1 1 0; height: auto; min-height: var(--show-stage-min); }
+.show-room .stage-surface { aspect-ratio: auto; max-height: none; }
 .show-room .stage3d-host { position: absolute; inset: 0; }
 @container show (max-width: 35em) {
   .contained-current-context { max-width: 6.1rem; }
@@ -642,7 +646,7 @@ main.mode-show { --show-top: .71rem; --show-bottom: 3rem; padding-block: var(--s
 .show-cue-dialog input { width: 100%; min-height: 3.15rem; padding: .57rem .71rem; margin-bottom: 1rem; border: var(--hairline) solid var(--border); border-radius: var(--radius-sm); background: var(--bg); color: var(--text); font: inherit; }
 .show-cue-dialog .btn { min-height: 3.15rem; }
 
-/* Palettes: the selected palette named over a searchable row of palettes. */
+/* Palettes: the selected palette named over a row of palettes. */
 .show-palettes { display: flex; flex-direction: column; gap: .57rem; }
 .show-palettes .band-title { margin: 0; }
 .show-palette-current { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 45%); grid-template-areas: "label strip" "name strip"; align-items: center; column-gap: .86rem; }
@@ -650,13 +654,11 @@ main.mode-show { --show-top: .71rem; --show-bottom: 3rem; padding-block: var(--s
 .show-palette-name { grid-area: name; font-size: .93rem; overflow-wrap: anywhere; }
 .show-palette-strip { grid-area: strip; height: 1.71rem; border: var(--hairline) solid var(--border); border-radius: var(--radius-sm); }
 .show-palettes .band-palettes { display: flex; flex-direction: column; gap: .43rem; }
-.show-palettes .band-search { padding: .43rem .71rem; background: var(--card); color: var(--text); border: var(--hairline) solid var(--border-hi);
-  border-radius: var(--radius-sm); font: inherit; }
 /* The palettes stand in one row (the operator, 2026-12-07: "single row"): as many tiles as fit, sharing the width,
-   and the row scrolls sideways past them. Its scrollbar is always there, so a palette saved or removed moves nothing
-   below it; the padding keeps the selected tile's ring inside the row. */
+   and the row scrolls sideways past them, with a scrollbar only then. The padding keeps the selected tile's ring
+   inside the row. */
 .show-palettes .band-palette-list { display: flex; gap: var(--show-tile-gap); max-height: none; padding: .15rem;
-  overflow-x: scroll; overflow-y: hidden; scrollbar-color: #7483a3 var(--bg); }
+  overflow-x: auto; overflow-y: hidden; scrollbar-color: #7483a3 var(--bg); }
 .show-palettes .band-palette { flex: 1 0 var(--show-palette-min); min-height: var(--show-tile); padding: .57rem .86rem 1rem;
   border-radius: calc(var(--show-tile) / 2); font: inherit; font-weight: 600; }
 .show-palettes .band-palette-strip { left: .71rem; right: .71rem; bottom: .29rem; height: .43rem; border-radius: .21rem; }
@@ -679,17 +681,12 @@ main.mode-show { --show-top: .71rem; --show-bottom: 3rem; padding-block: var(--s
   .show-colours .band-sequence { grid-template-columns: minmax(17.5rem, 1fr) minmax(14.3rem, 17.86rem); }
 }
 
-/* Wide: the palettes' row under the room, across it; below that the effects beside the other colour cards. An open
-   colour editor grows the lower rows, leaving the room and the palettes their height. A picture's short status cards
-   keep their content height. The cards stay in the phone's order in the page; here the grid places them. */
+/* Wide: under the room the effects, and beside them the colour cards, in the page's order (the operator, 2026-12-08:
+   "effects before colour"). An open colour editor grows that row, leaving the room its height. A picture's short
+   status cards keep their content height. */
 @container show (min-width: 68.75em) {
-  .show-body { grid-template-columns: minmax(0, 1.6fr) minmax(21rem, 1fr); grid-template-rows: auto auto 1fr; }
-  .show-body:has(.show-palettes) { grid-template-rows: auto auto auto 1fr; }
-  .show-side, .show-colours { display: contents; }
-  .show-room { grid-column: 1 / -1; order: -2; }
-  .show-palettes { grid-column: 1 / -1; order: -1; }
-  .show-main { grid-column: 1; grid-row: span 2; }
-  .show-side > .background-controls { align-self: start; }
+  .show-body { grid-template-columns: minmax(0, 1.6fr) minmax(21rem, 1fr); }
+  .show-first { grid-column: 1 / -1; }
   .show-main > .contained-effects { flex: 1 1 auto; }
   .show-body .contained-scroll { flex: 1 1 0; height: auto; }
   .show-body.picture .contained-effects { flex: none; }

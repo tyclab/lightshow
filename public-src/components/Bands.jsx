@@ -73,8 +73,8 @@ function strip(p) {
   return colours.length > 1 ? `linear-gradient(in oklch 90deg, ${colours.join(', ')})` : colours[0] || '#808080';
 }
 
-/** The palette list: searchable, each row with its colours as a strip, the one in play marked; saved palettes are managed from here too. */
-function PaletteList({ label, palettes, active, range, onRange, own, onOwn, onChoose }) {
+/** The palette list: each row with its colours as a strip, the one in play marked, searchable unless told not; saved palettes are managed from here too. */
+function PaletteList({ label, palettes, active, range, onRange, own, onOwn, onChoose, search = true }) {
   const [query, setQuery] = useState('');
   const [managing, setManaging] = useState(false);
   const s = pick(['builtinPalettes', 'userPalettes']);
@@ -82,8 +82,8 @@ function PaletteList({ label, palettes, active, range, onRange, own, onOwn, onCh
   const q = query.trim().toLowerCase();
   const rows = palettes.filter((p) => !q || paletteName(p).toLowerCase().includes(q));
   return <div class="band-palettes">
-    <input type="search" class="band-search" placeholder="Search palettes" aria-label={`Search ${label} palettes`} value={query}
-      onInput={(e) => setQuery(e.currentTarget.value)} />
+    {search && <input type="search" class="band-search" placeholder="Search palettes" aria-label={`Search ${label} palettes`} value={query}
+      onInput={(e) => setQuery(e.currentTarget.value)} />}
     <div class="band-palette-list" role="group" aria-label={`${label} palettes`}>
       {range && (!q || 'hue range'.includes(q)) && <button type="button" class={`band-palette${active === 'range' ? ' active' : ''}`}
         aria-pressed={active === 'range'} onClick={onRange}>
@@ -295,7 +295,8 @@ function EffectPalette({ colour, palettes, frozen }) {
     {saveAs.row}
   </div>;
   const ownStrip = strip({ colours: (own.colours || []).filter((c) => typeof c === 'string') });
-  const paletteList = <PaletteList label="Effect" palettes={palettes} active={active} range={false} own={ownStrip} onOwn={giveBack} onChoose={choose} />;
+  // Show's few palettes stand in one row: no search there (the operator, 2026-12-08).
+  const paletteList = <PaletteList label="Effect" palettes={palettes} active={active} range={false} search={false} own={ownStrip} onOwn={giveBack} onChoose={choose} />;
   const reset = s.effectColours && <button type="button" class="btn sm band-reset" onClick={() => send({ effectColours: null })}>Reset</button>;
   const distribution = colour.modes.length > 0 && <label class="band-distribution">Colour distribution <select aria-label="Colour distribution" value={mode}
     onChange={(e) => send({ effectColours: { pattern: s.pattern, mode: e.target.value } })}>

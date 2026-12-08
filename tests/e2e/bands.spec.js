@@ -160,13 +160,12 @@ test('a palette picked on Show stays for the next effect and the auto show, is e
     await expect(name).toHaveText('Each effect’s own colours');
     await expect(own).toHaveAttribute('aria-pressed', 'true');
     await expect(card.getByLabel('Colour distribution')).toBeVisible();
-    await card.getByLabel('Search Effect palettes').fill('red');
+    await expect(card.getByRole('searchbox'), 'Show\'s few palettes stand in one row, without a search').toHaveCount(0);
     await card.locator(`[data-palette="${redCyan}"]`).click();
     const picked = await until(request, (s) => s.paletteOverride?.join(',') === '#FF0000,#00BFFF');
     expect(picked.effectColours, 'the pick is the show’s, not this effect’s').toBeNull();
     await expect(card.getByText('Selected palette', { exact: true })).toBeVisible();
     await expect(name).toHaveText('Red Cyan');
-    await card.getByLabel('Search Effect palettes').fill('');
     await expect(own).toHaveAttribute('aria-pressed', 'false');
     // Another effect by hand, then a look as the auto show sets one: the palette plays on.
     for (const look of [{ pattern: 'v2.zones' }, { pattern: 'v2.grooveWave', colorA: 0, colorB: 3, colorC: 5, colorD: 7, beatDivision: 1 }]) {
@@ -230,7 +229,7 @@ test('one button folds the wheel and the colour order, folded on a fresh browser
   await expect(toggle).toHaveAttribute('aria-expanded', 'false');
   await expect(editor.locator('.colour-wheel-disc')).toHaveCount(0);
   await expect(order).toHaveCount(0);
-  await expect(palettes.getByLabel('Search Effect palettes')).toBeVisible();
+  await expect(palettes.getByRole('group', { name: 'Effect palettes' })).toBeVisible();
   expect(await page.evaluate(() => localStorage.getItem('lightshow.show.colourWheel')), 'the old key is removed').toBeNull();
   await expect(page.getByRole('button', { name: /Edit colours|Colour wheel/ })).toHaveCount(1);
 
