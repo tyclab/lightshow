@@ -74,6 +74,11 @@ these rulings came from (#108, #113, #126, #204 to #210) are in git history.
   The strobe notice and the room share it, and the stage, 3D or 2D, takes what is left, down to
   15rem. Layout tests run at window sizes (a 1920×1080 screen at 125 % leaves about 1536×640 to
   700).
+- 2026-12-08, the order under the room, replacing the palettes' row across the view of
+  2026-12-07: "effects before colour". Shown three renders of a wide window, the operator chose
+  the effects under the room with the colour cards beside them, in the page's order (palettes,
+  colour editor, background), the palettes still in one row that scrolls sideways, and no search
+  field in Show's palettes.
 - 2026-11-14 (15:17), the open colour editor makes the page longer and does not take the
   palettes' room: "the colour wheel should move or resize the panel not go over it"; asked which,
   the operator chose "Push down".

@@ -514,7 +514,8 @@ test('one button on Show folds the wheel and the colour order: folded first, rem
     const fresh = ui.html(ui.h(ui.Bands));
     assert.strictEqual(toggle.exec(fresh)?.[1], 'false', 'the old key changes nothing');
     assert.doesNotMatch(fresh, /colour-wheel-disc|Palette colour order/);
-    assert.match(fresh, /aria-label="Search Effect palettes"/, 'the palettes stay');
+    assert.match(fresh, /aria-label="Effect palettes"/, 'the palettes stay');
+    assert.doesNotMatch(fresh, /band-search/, 'Show\'s palettes have no search');
     assert.doesNotMatch(fresh, /Save as palette…/, 'folded, nothing to save');
     assert.strictEqual(count(fresh, 'show-fold-toggle'), 1, 'one button for both');
     assert.ok(!stored.has('lightshow.show.colourWheel'), 'the old key is removed');

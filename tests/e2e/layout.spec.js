@@ -3,9 +3,9 @@ import { control, open, reset, set } from './helpers.js';
 
 // The first screen is the window under the header and the view strip, inside the page's padding; the strobe notice and
 // the room share it, and the room's stage, 3D or 2D, takes what its toolbar and the cue row leave (the operator,
-// 2026-12-07: "double the size of 3d view", "why do we have fixed pixel here?"). The palettes stand in one row ("single
-// row and reduce number"). Effects and the other colour cards follow, side by side where they fit, at their own height,
-// and the page scrolls.
+// 2026-12-07: "double the size of 3d view", "why do we have fixed pixel here?"). The effects follow, then the colour
+// cards, beside the effects where they fit (2026-12-08: "effects before colour"); the palettes stand in one row
+// ("single row and reduce number"), and the page scrolls.
 // The sizes are windows a browser has, not screens (the operator, 2026-12-08: "resolution matters"): 1536×639 and
 // 1536×703 are a 1920×1080 screen at 125 %, 1280×578 a 1280×720 one, 1920×947 and 2560×1297 those screens at 100 %.
 const SHOW_SIZES = [[320, 844], [390, 844], [768, 1024], [1100, 900], [1280, 578], [1440, 900], [1536, 639], [1536, 703],
@@ -90,7 +90,7 @@ const showLayout = (page) => page.evaluate(() => {
   };
 });
 
-/** The room on the first screen, the palettes in one row, no card over another, and the cards' order in one column or two. */
+/** The room on the first screen, the palettes in one row, no card over another, and the cards in the page's order in one column or two. */
 function expectArrangement(m, label = '') {
   const { room, effects, palettes, fold, background } = m;
   expect(m.outside, label).toEqual([]);
@@ -107,16 +107,14 @@ function expectArrangement(m, label = '') {
   expect(m.paletteLines, `${label} the palettes stand in one row`).toBe(1);
   expect(m.list, `${label} the effects list keeps four rows of tiles`).toBeGreaterThanOrEqual(m.fourRows - 0.5);
   if (m.twoColumns) {
-    expect(palettes.y, `${label} the palettes under the room`).toBeGreaterThanOrEqual(room.bottom);
-    expect(Math.abs(palettes.x - room.x) + Math.abs(palettes.w - room.w), `${label} the palettes across the room's width`).toBeLessThan(1);
-    expect(Math.abs(effects.x - room.x), `${label} the effects at the left`).toBeLessThan(1);
-    expect(effects.y, `${label} the effects under the palettes`).toBeGreaterThanOrEqual(palettes.bottom);
-    expect(fold.x, `${label} the colour editor right of the effects`).toBeGreaterThanOrEqual(effects.right);
-    expect(Math.abs(fold.y - effects.y), `${label} effects and the colour editor start together`).toBeLessThan(1);
+    expect(Math.abs(effects.x - room.x), `${label} the effects under the room, at the left`).toBeLessThan(1);
+    expect(effects.y, label).toBeGreaterThanOrEqual(room.bottom);
+    expect(palettes.x, `${label} the palettes right of the effects`).toBeGreaterThanOrEqual(effects.right);
+    expect(Math.abs(palettes.y - effects.y), `${label} effects and palettes start together`).toBeLessThan(1);
+    expect(fold.y, `${label} the colour editor under the palettes`).toBeGreaterThanOrEqual(palettes.bottom);
     expect(background.y, label).toBeGreaterThanOrEqual(fold.bottom);
     expect(effects.bottom, `${label} the effects reach as far down as the cards beside them`).toBeGreaterThanOrEqual(background.bottom - 0.5);
   } else {
-    // One column keeps the phone's order.
     const order = [room, effects, palettes, fold, background];
     for (let i = 1; i < order.length; i++) expect(order[i].y, `${label} card ${i} under card ${i - 1}`).toBeGreaterThanOrEqual(order[i - 1].bottom);
   }
@@ -134,7 +132,7 @@ async function openShow(page, request, width, height, { text = 1, root = false }
 
 test.beforeEach(async ({ request }) => { await reset(request); });
 
-test('Show gives the room the first screen across the view, the palettes a row under it, effects and colours below', async ({ page, request }) => {
+test('Show gives the room the first screen across the view, then the effects, then the colours', async ({ page, request }) => {
   for (const [width, height, twoColumns] of [[1440, 900, true], [390, 844, false]]) {
     await openShow(page, request, width, height);
     const m = await showLayout(page);
@@ -277,7 +275,8 @@ test('the palettes stand in one row: as many as fit, the rest a sideways scroll 
       const end = tiles.at(-1).getBoundingClientRect();
       list.scrollLeft = 0;
       return { ...at, palettes: tiles.length, lines: new Set(tiles.map((t) => Math.round(t.getBoundingClientRect().top))).size,
-        lastReached: end.right <= right + 0.5 && end.left >= left - 0.5,
+        // Within a pixel: beside the effects the row's width is a fraction of a pixel, its scroll position a whole one.
+        lastReached: end.right <= right + 1 && end.left >= left - 1,
         body: parseFloat(getComputedStyle(document.body).fontSize), font: parseFloat(getComputedStyle(tiles[0]).fontSize),
         cut: tiles.filter((t) => t.scrollWidth > t.clientWidth + 1 || t.scrollHeight > t.clientHeight + 1).map((t) => t.textContent.trim()),
         page: document.documentElement.scrollWidth - document.documentElement.clientWidth };

@@ -646,7 +646,7 @@ main.mode-show { --show-top: .71rem; --show-bottom: 3rem; padding-block: var(--s
 .show-cue-dialog input { width: 100%; min-height: 3.15rem; padding: .57rem .71rem; margin-bottom: 1rem; border: var(--hairline) solid var(--border); border-radius: var(--radius-sm); background: var(--bg); color: var(--text); font: inherit; }
 .show-cue-dialog .btn { min-height: 3.15rem; }
 
-/* Palettes: the selected palette named over a searchable row of palettes. */
+/* Palettes: the selected palette named over a row of palettes. */
 .show-palettes { display: flex; flex-direction: column; gap: .57rem; }
 .show-palettes .band-title { margin: 0; }
 .show-palette-current { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 45%); grid-template-areas: "label strip" "name strip"; align-items: center; column-gap: .86rem; }
@@ -654,8 +654,6 @@ main.mode-show { --show-top: .71rem; --show-bottom: 3rem; padding-block: var(--s
 .show-palette-name { grid-area: name; font-size: .93rem; overflow-wrap: anywhere; }
 .show-palette-strip { grid-area: strip; height: 1.71rem; border: var(--hairline) solid var(--border); border-radius: var(--radius-sm); }
 .show-palettes .band-palettes { display: flex; flex-direction: column; gap: .43rem; }
-.show-palettes .band-search { padding: .43rem .71rem; background: var(--card); color: var(--text); border: var(--hairline) solid var(--border-hi);
-  border-radius: var(--radius-sm); font: inherit; }
 /* The palettes stand in one row (the operator, 2026-12-07: "single row"): as many tiles as fit, sharing the width,
    and the row scrolls sideways past them, with a scrollbar only then. The padding keeps the selected tile's ring
    inside the row. */
@@ -683,17 +681,12 @@ main.mode-show { --show-top: .71rem; --show-bottom: 3rem; padding-block: var(--s
   .show-colours .band-sequence { grid-template-columns: minmax(17.5rem, 1fr) minmax(14.3rem, 17.86rem); }
 }
 
-/* Wide: the palettes' row under the room, across it; below that the effects beside the other colour cards. An open
-   colour editor grows the lower rows, leaving the room and the palettes their height. A picture's short status cards
-   keep their content height. The cards stay in the phone's order in the page; here the grid places them. */
+/* Wide: under the room the effects, and beside them the colour cards, in the page's order (the operator, 2026-12-08:
+   "effects before colour"). An open colour editor grows that row, leaving the room its height. A picture's short
+   status cards keep their content height. */
 @container show (min-width: 68.75em) {
-  .show-body { grid-template-columns: minmax(0, 1.6fr) minmax(21rem, 1fr); grid-template-rows: auto auto 1fr; }
-  .show-body:has(.show-palettes) { grid-template-rows: auto auto auto 1fr; }
-  .show-side, .show-colours { display: contents; }
-  .show-first { grid-column: 1 / -1; order: -2; }
-  .show-palettes { grid-column: 1 / -1; order: -1; }
-  .show-main { grid-column: 1; grid-row: span 2; }
-  .show-side > .background-controls { align-self: start; }
+  .show-body { grid-template-columns: minmax(0, 1.6fr) minmax(21rem, 1fr); }
+  .show-first { grid-column: 1 / -1; }
   .show-main > .contained-effects { flex: 1 1 auto; }
   .show-body .contained-scroll { flex: 1 1 0; height: auto; }
   .show-body.picture .contained-effects { flex: none; }
