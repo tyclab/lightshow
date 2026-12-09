@@ -295,7 +295,7 @@ test('on a Hue lamp a flash is the colour at full falling to a floor, never blac
   assert.strictEqual(draw('flashes', { n: 8, noFlash: all, ...at(250) })[i][1], HUE_PULSE_FLOOR);
 });
 
-// The Hue strobe setting reaches the fork's own flash looks: 'flash' takes a
+// The Hue strobe setting reaches the project's own flash looks: 'flash' takes a
 // Hue lamp as any other between flashes, 'pulse' (and a context that says
 // nothing, as every call above) keeps its falling pulse.
 test('ring strobe respects Hue flash and pulse modes', () => {
