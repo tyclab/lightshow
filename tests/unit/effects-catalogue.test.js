@@ -1,5 +1,5 @@
 // tests/unit/effects-catalogue.test.js
-// The Party presets, the Disco genres, the fork's own looks and controls,
+// The Party presets, the Disco genres, the project's own looks and controls,
 // and the pattern list the pickers receive.
 import test from 'node:test';
 import assert from 'node:assert';

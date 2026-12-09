@@ -61,10 +61,10 @@ outranks it.
   outputs without authorization.
 - Fetch and inspect incoming work before editing; preserve concurrent branches
   and use an isolated worktree when changes overlap.
-- Target this fork explicitly with `gh ... --repo tyclab/lightshow`; verify the
-  PR URL before sharing it. Do not open upstream PRs, and do not review or port
-  upstream changes. Preserve configured merge defaults and hooks; use the repo-local
-  identity or GitHub noreply email.
+- This repository is standalone since 2026-12-09; it left the fork network of the
+  project it started from. Do not review or port that project's changes. Verify the
+  PR URL before sharing it. Preserve configured merge defaults and hooks; use the
+  repo-local identity or GitHub noreply email.
 - Node 24+ runs TypeScript directly: erasable syntax, explicit .ts imports and
   import type. Browser sources are in public-src/; do not commit generated bundles
   or installation data.
