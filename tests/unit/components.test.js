@@ -169,11 +169,11 @@ const PRESET_ROWS = ui.CATALOGUE.filter((p) => !p.legacy).map((p) => ({
 }));
 const LEGACY_ROWS = ui.CATALOGUE.filter((p) => p.legacy)
   .map(({ id, name, desc, party }) => ({ id, name, desc, party, legacy: true, ...ui.tagFields(ui.legacyTags(id)) }));
-const UPSTREAM_ROWS = [
+const CLASSIC_ROWS = [
   { id: 'chase', name: 'Chase →', desc: 'One fixture at a time, forward', legacy: true, ...ui.tagFields(ui.legacyTags('chase')) },
   { id: 'gradient', name: 'Gradient', desc: 'The look\'s colours as a gradient scrolling across the rig', pixel: true, legacy: true, ...ui.tagFields(ui.legacyTags('gradient')) },
 ];
-const PATTERN_ROWS = [...UPSTREAM_ROWS, ...LEGACY_ROWS, ...PRESET_ROWS];
+const PATTERN_ROWS = [...CLASSIC_ROWS, ...LEGACY_ROWS, ...PRESET_ROWS];
 const domino = ui.CATALOGUE.find((p) => p.id === 'hd.neonDomino');
 const USER_PRESET = {
   id: 'u1', name: 'My Domino', spec: { ...domino.spec, params: { ...domino.spec.params, attack: 0.5 } },

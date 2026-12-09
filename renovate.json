@@ -9,7 +9,6 @@
   "prHourlyLimit": 2,
   "prConcurrentLimit": 3,
   "platformAutomerge": true,
-  "forkProcessing": "enabled",
   "osvVulnerabilityAlerts": true,
   "lockFileMaintenance": {
     "description": "Refreshes package-lock.json. Transitive pins move only here, and an aged transitive pin is how a package with a known advisory stays installed.",

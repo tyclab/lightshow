@@ -1,5 +1,5 @@
 // tests/unit/effects-catalogue.test.js
-// The Party presets, the Disco genres, the fork's own looks and controls,
+// The Party presets, the Disco genres, the project's own looks and controls,
 // and the pattern list the pickers receive.
 import test from 'node:test';
 import assert from 'node:assert';
@@ -255,7 +255,7 @@ test("control presets resolve to energy and strobe kinds", () => {
   // A strobe of no palette of its own flashes the look's colours, two a second: white only where it is picked.
   assert.strictEqual(validateSpec({ kind: 'strobe' }).palette, null);
   assert.strictEqual(STROBE_DEFAULTS.flashesPerSecond, 2);
-  // `strobe` is the upstream pattern's id; no control may take it.
+  // `strobe` is a pattern's id; no control may take it.
   assert.strictEqual(presetById('strobe'), null);
   assert.deepStrictEqual(ENERGY_EFFECTS.map((e) => e.id), ['white-strobe', 'color-strobe', 'blinder', 'uv-wash', 'kill', 'glow', 'palette-strobe']);
   assert.deepStrictEqual(ENERGY_EFFECTS.map((e) => e.name), ['White Strobe', 'Colour Strobe', 'Blinder', 'UV Wash', 'Kill', 'Glow', 'Palette Strobe']);
