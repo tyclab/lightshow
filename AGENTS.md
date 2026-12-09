@@ -84,6 +84,9 @@ commands and diagrams true.
   check for a `webgl2` context first (tried 2026-12-08).
 - On Nix the MIDI tests fail with libasound `ERR_DLOPEN_FAILED` unless `LD_LIBRARY_PATH` holds
   `$(nix build --no-link --print-out-paths nixpkgs#alsa-lib)/lib` (tried 2026-12-08).
+- Where the box's own `node` is older than 26, run the server and the tests as
+  `nix shell nixpkgs#nodejs_26 -c <command>` (tried 2026-12-09: on Node 24 `node server.js` stops
+  with its version message).
 
 Agent instructions live in this file alone: a page behind a link is one an agent may not read.
 README owns human setup and architecture; plans hold open work only.
