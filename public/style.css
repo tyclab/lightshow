@@ -633,9 +633,9 @@ main.mode-show { --show-top: .71rem; --show-bottom: 3rem; padding-block: var(--s
   .contained-current-context { max-width: 6.1rem; }
 }
 
-/* The cue row under the stage. */
+/* The Cues card, over the palettes: its title, then the saved cues and Save cue in one row. */
 .show-cues { display: flex; flex-wrap: wrap; align-items: center; gap: .43rem .71rem; }
-.show-cues-label { color: var(--muted); font-size: .86rem; }
+.show-cues .card-title { flex-basis: 100%; margin-bottom: .29rem; }
 .show-cues select { flex: 1 1 14rem; min-width: 0; min-height: 3.15rem; padding: .43rem .57rem; border: var(--hairline) solid var(--border); border-radius: var(--radius-sm); background: var(--bg); color: var(--text); font: inherit; }
 .show-cues .btn { min-height: 3.15rem; }
 .show-cues-said { flex-basis: 100%; color: var(--muted); font-size: .79rem; }

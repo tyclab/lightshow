@@ -2,10 +2,10 @@ import { test, expect } from '@playwright/test';
 import { control, open, reset, set } from './helpers.js';
 
 // The first screen is the window under the header and the view strip, inside the page's padding; the strobe notice and
-// the room share it, and the room's stage, 3D or 2D, takes what its toolbar and the cue row leave (the operator,
-// 2026-12-07: "double the size of 3d view", "why do we have fixed pixel here?"). The effects follow, then the colour
-// cards, beside the effects where they fit (2026-12-08: "effects before colour"); the palettes stand in one row
-// ("single row and reduce number"), and the page scrolls.
+// the room share it, and the room's stage, 3D or 2D, takes what its toolbar leaves (the operator, 2026-12-07: "double
+// the size of 3d view", "why do we have fixed pixel here?"). The effects follow, then the cue row and the colour cards,
+// beside the effects where they fit (2026-12-08: "effects before colour", "saved cue move to side over pallets"); the
+// palettes stand in one row ("single row and reduce number"), and the page scrolls.
 // The sizes are windows a browser has, not screens (the operator, 2026-12-08: "resolution matters"): 1536×639 and
 // 1536×703 are a 1920×1080 screen at 125 %, 1280×578 a 1280×720 one, 1920×947 and 2560×1297 those screens at 100 %.
 const SHOW_SIZES = [[320, 844], [390, 844], [768, 1024], [1100, 900], [1280, 578], [1440, 900], [1536, 639], [1536, 703],
@@ -26,7 +26,7 @@ const barsSettled = (page) => expect.poll(() => page.evaluate(() => [['header', 
  *  coordinates: a click may have scrolled the page. */
 const showLayout = (page) => page.evaluate(() => {
   const rect = (selector) => { const r = document.querySelector(selector)?.getBoundingClientRect(); return r ? { x: r.x, y: r.y, w: r.width, h: r.height, bottom: r.bottom, right: r.right } : null; };
-  const cards = ['.show-room', '.show-palettes', '.contained-effects', '.show-fold', '.background-controls'];
+  const cards = ['.show-room', '.contained-effects', '.show-cues', '.show-palettes', '.show-fold', '.background-controls'];
   const outside = [], overlaps = [];
   for (const selector of cards) {
     const card = document.querySelector(selector);
@@ -72,8 +72,14 @@ const showLayout = (page) => page.evaluate(() => {
     const hit = document.elementFromPoint(b.left + b.width / 2, b.top + b.height / 2);
     return hit && hit !== c && !c.contains(hit) && !hit.contains(c);
   }).map((c) => (c.textContent || c.getAttribute('aria-label') || c.tagName).trim());
+  // At rest, a control any part of which the floating shortcuts button lies on.
+  const tab = document.querySelector('.shortcuts-tab')?.getBoundingClientRect();
+  const underTab = window.scrollY || !tab ? [] : [...document.querySelectorAll('.show-view button, .show-view select, .show-view input')].filter((c) => {
+    const b = c.getBoundingClientRect();
+    return b.width && Math.min(b.right, tab.right) - Math.max(b.left, tab.left) > 0.5 && Math.min(b.bottom, tab.bottom) - Math.max(b.top, tab.top) > 0.5;
+  }).map((c) => (c.textContent || c.getAttribute('aria-label') || c.tagName).trim());
   return {
-    body: rect('.show-body'), room: rect('.show-room'), effects: rect('.contained-effects'), palettes: rect('.show-palettes'), fold: rect('.show-fold'),
+    underTab, body: rect('.show-body'), room: rect('.show-room'), effects: rect('.contained-effects'), cues: rect('.show-cues'), palettes: rect('.show-palettes'), fold: rect('.show-fold'),
     background: rect('.background-controls'), wrap: rect('.show-room .stage3d-wrap'), outside, overlaps, columns, covered, slack,
     stage: stage.getBoundingClientRect().height, stageFloor: parseFloat(getComputedStyle(stage).minHeight),
     notice: document.querySelector('.show-first .perform-gate')?.getBoundingClientRect().height ?? 0,
@@ -92,7 +98,7 @@ const showLayout = (page) => page.evaluate(() => {
 
 /** The room on the first screen, the palettes in one row, no card over another, and the cards in the page's order in one column or two. */
 function expectArrangement(m, label = '') {
-  const { room, effects, palettes, fold, background } = m;
+  const { room, effects, cues, palettes, fold, background } = m;
   expect(m.outside, label).toEqual([]);
   expect(m.overlaps, `${label} no card over another`).toEqual([]);
   expect(m.scrollWidth, `${label} no sideways scroll`).toBeLessThanOrEqual(m.clientWidth);
@@ -103,19 +109,22 @@ function expectArrangement(m, label = '') {
   if (m.stage > m.stageFloor + 0.5) expect(Math.abs(m.firstBottom - m.screenBottom), `${label} the room ends at the window's lower edge, inside the page's padding`).toBeLessThan(1);
   else expect(m.firstBottom, `${label} a window too short for the stage's floor: the room reaches past it`).toBeGreaterThanOrEqual(m.screenBottom - 1);
   expect(m.covered, `${label} nothing covers a control on the first screen`).toEqual([]);
+  expect(m.underTab, `${label} at rest the shortcuts button lies on no control`).toEqual([]);
   expect(Math.abs(room.w - m.body.w), `${label} the room uses the full width`).toBeLessThan(1);
   expect(m.paletteLines, `${label} the palettes stand in one row`).toBe(1);
   expect(m.list, `${label} the effects list keeps four rows of tiles`).toBeGreaterThanOrEqual(m.fourRows - 0.5);
   if (m.twoColumns) {
     expect(Math.abs(effects.x - room.x), `${label} the effects under the room, at the left`).toBeLessThan(1);
     expect(effects.y, label).toBeGreaterThanOrEqual(room.bottom);
-    expect(palettes.x, `${label} the palettes right of the effects`).toBeGreaterThanOrEqual(effects.right);
-    expect(Math.abs(palettes.y - effects.y), `${label} effects and palettes start together`).toBeLessThan(1);
+    expect(cues.x, `${label} the cue row right of the effects`).toBeGreaterThanOrEqual(effects.right);
+    expect(Math.abs(cues.y - effects.y), `${label} effects and the cue row start together`).toBeLessThan(1);
+    expect(Math.abs(palettes.x - cues.x), `${label} the palettes under the cue row`).toBeLessThan(1);
+    expect(palettes.y, label).toBeGreaterThanOrEqual(cues.bottom);
     expect(fold.y, `${label} the colour editor under the palettes`).toBeGreaterThanOrEqual(palettes.bottom);
     expect(background.y, label).toBeGreaterThanOrEqual(fold.bottom);
     expect(effects.bottom, `${label} the effects reach as far down as the cards beside them`).toBeGreaterThanOrEqual(background.bottom - 0.5);
   } else {
-    const order = [room, effects, palettes, fold, background];
+    const order = [room, effects, cues, palettes, fold, background];
     for (let i = 1; i < order.length; i++) expect(order[i].y, `${label} card ${i} under card ${i - 1}`).toBeGreaterThanOrEqual(order[i - 1].bottom);
   }
 }
