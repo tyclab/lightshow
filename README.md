@@ -18,7 +18,7 @@ flowchart LR
 
 ## Start
 
-Use Node.js 24 or newer.
+Use Node.js 26 or newer.
 
 ```bash
 npm ci

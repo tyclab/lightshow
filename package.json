@@ -20,13 +20,13 @@
     "lint": "eslint .",
     "lint:fix": "eslint . --fix",
     "typecheck": "node node_modules/typescript-native/bin/tsc -p tsconfig.json",
-    "test": "node --test",
+    "test": "node --no-experimental-webstorage --test",
     "test:performance": "node --test --test-concurrency=1 tests/performance/*.bench.js",
     "check": "npm run lint && npm run typecheck && npm test && npm run test:performance",
     "test:e2e": "npm run build:client && playwright test"
   },
   "engines": {
-    "node": ">=24"
+    "node": ">=26"
   },
   "dependencies": {
     "compression": "^1.8.2",
@@ -61,5 +61,9 @@
     "engine.io-client": {
       "ws": "^8.23.0"
     }
+  },
+  "allowScripts": {
+    "@julusian/midi": false,
+    "esbuild": false
   }
 }

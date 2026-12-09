@@ -63,7 +63,7 @@ outranks it.
   and use an isolated worktree when changes overlap.
 - Verify the PR URL before sharing it. Preserve configured merge defaults and
   hooks; use the repo-local identity or GitHub noreply email.
-- Node 24+ runs TypeScript directly: erasable syntax, explicit .ts imports and
+- Node 26+ runs TypeScript directly: erasable syntax, explicit .ts imports and
   import type. Browser sources are in public-src/; do not commit generated bundles
   or installation data.
 - Keep the server as the show orchestrator, with displays as separate clients.
