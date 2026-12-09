@@ -38,12 +38,11 @@ function SaveCueDialog({ onSaved, onClose }) {
   </div>;
 }
 
-/** Show's cue row under the stage: recall a saved cue as the Cues card does, or save the look on stage as one. */
+/** Show's Cues card, over the palettes: recalls a saved cue or saves the look on stage as one. */
 export function ShowCues() {
   const cues = pick(['cues']).cues || [];
   const [dialog, setDialog] = useState(false);
   const [said, setSaid] = useState('');
-  const id = useId();
   const button = useRef(null), wasOpen = useRef(false);
   // Focus goes back to Save cue once the dialog is gone, however quickly it was used.
   useLayoutEffect(() => {
@@ -57,9 +56,9 @@ export function ShowCues() {
     setSaid('');
     if ((await recallCue(cue.id)).ok) setSaid(`Recalled “${cue.name}”.`);
   };
-  return <div class="show-cues" role="group" aria-label="Cues">
-    <label class="show-cues-label" for={`${id}-cue`}>Cue</label>
-    <select id={`${id}-cue`} aria-label="Saved cue" value="" disabled={!cues.length} onChange={recall}>
+  return <div class="card show-cues" role="group" aria-label="Cues">
+    <h2 class="card-title">Cues</h2>
+    <select aria-label="Saved cue" value="" disabled={!cues.length} onChange={recall}>
       <option value="">{cues.length ? 'Choose a saved cue…' : 'No saved cues yet'}</option>
       {cues.map((cue) => <option key={cue.id} value={cue.id}>{cue.name}</option>)}
     </select>
