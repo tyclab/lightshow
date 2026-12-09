@@ -45,11 +45,12 @@ jobs:
         run: node tests/helpers/render-budget-scope.js HEAD^1 HEAD >> "$GITHUB_OUTPUT" || echo "run=true" >> "$GITHUB_OUTPUT"
 
       # A pull request runs as GitHub's test merge, whose first parent is the base it merges into; main
-      # takes merge commits only, so there the first parent is main before the merge.
+      # takes merge commits only, so there the first parent is main before the merge. A commit without a
+      # parent is measured against itself, which leaves the 8 ms target.
       - name: Find the commit this change is based on
         if: steps.render-scope.outputs.run != 'false'
         id: render-reference
-        run: echo "sha=$(git rev-parse HEAD^1)" >> "$GITHUB_OUTPUT"
+        run: echo "sha=$(git rev-parse --verify --quiet HEAD^1 || git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
 
       - if: steps.render-scope.outputs.run != 'false'
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
