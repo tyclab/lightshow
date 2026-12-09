@@ -1,0 +1,182 @@
+import { fork as nodeFork } from 'node:child_process';
+import type { ChildProcess, ForkOptions } from 'node:child_process';
+import { EXIT_CONFIG, EXIT_RESTART } from './server/supervised.ts';
+import type { LastExit } from './server/supervised.ts';
+
+export interface SupervisorOptions {
+  script: string;
+  args?: string[];
+  execArgv?: string[];
+  env?: NodeJS.ProcessEnv;
+  fork?: (script: string, args: string[], options: ForkOptions) => ChildProcess;
+  log?: (message: string) => void;
+  now?: () => number;
+  hangMs?: number;
+  startupMs?: number;
+  stopMs?: number;
+  backoffMs?: number[];
+  stableMs?: number;
+  startupFailures?: number;
+  checkMs?: number;
+  forwardSignals?: boolean;
+}
+
+export interface Supervisor {
+  stop(signal?: NodeJS.Signals): void;
+  done: Promise<number>;
+  restarts(): number;
+}
+
+export function describeExit(code: number | null, signal: string | null,
+  { hungMs = 0, requested = null }: { hungMs?: number; requested?: string | null } = {}): string {
+  if (requested) return `restarted on request (${requested})`;
+  if (hungMs) return `stopped responding for ${Math.round(hungMs / 1000)} s`;
+  if (signal) return `killed by ${signal}`;
+  return `crashed with exit code ${code}`;
+}
+
+export function supervise(options: SupervisorOptions): Supervisor {
+  const {
+    script, args = [], execArgv = [], env = process.env,
+    fork = nodeFork,
+    log = (m: string) => {
+      const t = new Date();
+      const time = [t.getHours(), t.getMinutes(), t.getSeconds()].map((n) => String(n).padStart(2, '0')).join(':');
+      process.stderr.write(`${time} [supervisor] ${m}\n`);
+    },
+    now = Date.now,
+    hangMs = 15_000,
+    startupMs = 60_000,
+    stopMs = 10_000,
+    backoffMs = [500, 1000, 2000, 5000, 10_000],
+    stableMs = 60_000,
+    startupFailures = 3,
+    checkMs = 1000,
+    forwardSignals = process.platform !== 'win32',
+  } = options;
+
+  let child: ChildProcess | null = null;
+  let restarts = 0;
+  let crashesInARow = 0;
+  let startupCrashes = 0;
+  let lastExit: LastExit | null = null;
+  let stopping = false;
+  let settle: (code: number) => void = () => {};
+  const done = new Promise<number>((resolve) => { settle = resolve; });
+
+  const start = () => {
+    if (stopping) return;
+    const flags = [...execArgv];
+    const spawnedAt = now();
+    let ready = false;
+    let readyAt = 0;
+    let lastBeat = spawnedAt;
+    let hungFor = 0;
+    let requested: string | null = null;
+
+    const c = fork(script, args, {
+      execArgv: flags,
+      stdio: ['inherit', 'inherit', 'inherit', 'ipc'],
+      env: {
+        ...env,
+        LIGHTSHOW_SUPERVISED: '1',
+        LIGHTSHOW_RESTARTS: String(restarts),
+        LIGHTSHOW_RECOVER: restarts > 0 ? '1' : '',
+        LIGHTSHOW_LAST_EXIT: lastExit ? JSON.stringify(lastExit) : '',
+      },
+    });
+    child = c;
+
+    c.on('message', (message: unknown) => {
+      const m = (message && typeof message === 'object' ? message : {}) as { type?: string; reason?: string };
+      if (m.type === 'ready') { ready = true; readyAt = now(); lastBeat = readyAt; }
+      else if (m.type === 'heartbeat') lastBeat = now();
+      else if (m.type === 'restart') requested = String(m.reason || 'asked to');
+    });
+
+    // The watchdog: a server that stops beating, or never gets going, is hung.
+    const watchdog = setInterval(() => {
+      const t = now();
+      const quiet = ready ? t - lastBeat : t - spawnedAt;
+      if (quiet > (ready ? hangMs : startupMs)) {
+        hungFor = quiet;
+        log(ready
+          ? `the server has not answered for ${Math.round(quiet / 1000)} s — restarting it`
+          : `the server has not started after ${Math.round(quiet / 1000)} s — restarting it`);
+        c.kill('SIGKILL');
+      }
+    }, checkMs);
+    watchdog.unref?.();
+
+    c.on('exit', (code, signal) => {
+      clearInterval(watchdog);
+      child = null;
+      if (stopping) { settle(code ?? 0); return; }
+      if (code === 0 && !requested) { settle(0); return; }
+      if (code === EXIT_CONFIG) {
+        log('the server cannot start with this configuration (see above) — not restarting it');
+        settle(code);
+        return;
+      }
+
+      const asked = requested || (code === EXIT_RESTART ? 'asked to' : null);
+      const reason = describeExit(code, signal, { hungMs: hungFor, requested: asked });
+      lastExit = { code, signal, reason, at: new Date().toISOString() };
+
+      let delay = 0;
+      if (!asked) {
+        if (!ready) {
+          startupCrashes++;
+          if (startupCrashes >= startupFailures) {
+            log(`the server ${reason} ${startupCrashes} times before it could start — giving up`);
+            settle(code || 1);
+            return;
+          }
+        } else {
+          startupCrashes = 0;
+        }
+        if (ready && now() - readyAt >= stableMs) crashesInARow = 0;
+        delay = backoffMs[Math.min(crashesInARow, backoffMs.length - 1)];
+        crashesInARow++;
+        log(`the server ${reason} — starting it again${delay ? ` in ${delay >= 1000 ? `${delay / 1000} s` : `${delay} ms`}` : ''}`);
+      } else {
+        log(`restarting the server (${asked})`);
+      }
+      restarts++;
+      setTimeout(start, delay);
+    });
+  };
+
+  start();
+
+  return {
+    stop(signal: NodeJS.Signals = 'SIGTERM') {
+      if (stopping) return;
+      stopping = true;
+      const c = child;
+      if (!c) { settle(0); return; }
+      // Request graceful shutdown before signalling so the child can send its blackout frame.
+      let asked = false;
+      if (c.connected) {
+        try { c.send({ type: 'stop', signal }); asked = true; } catch (_) { /* closed under us */ }
+      }
+      if (!asked && forwardSignals) c.kill(signal);
+      const timer = setTimeout(() => { if (child === c) c.kill('SIGKILL'); }, stopMs);
+      timer.unref?.();
+    },
+    done,
+    restarts: () => restarts,
+  };
+}
+
+export async function runSupervisor(script: string): Promise<never> {
+  const supervisor = supervise({
+    script,
+    args: process.argv.slice(2),
+    execArgv: process.execArgv,
+  });
+  for (const signal of ['SIGINT', 'SIGTERM', 'SIGHUP'] as const) {
+    process.on(signal, () => supervisor.stop(signal === 'SIGHUP' ? 'SIGTERM' : signal));
+  }
+  process.exit(await supervisor.done);
+}

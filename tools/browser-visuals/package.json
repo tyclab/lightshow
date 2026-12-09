@@ -1,0 +1,17 @@
+{
+  "name": "lightshow-browser-visuals",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Dedicated visualizer browser display (Music Assistant or the Party Visuals live-audio page) and optional leased curtain pixels",
+  "engines": {
+    "node": ">=24"
+  },
+  "scripts": {
+    "start": "node cli.js",
+    "test": "node --test test/*.test.js"
+  },
+  "dependencies": {
+    "socket.io-client": "4.8.4"
+  }
+}

@@ -1,0 +1,1231 @@
+import { PictureHold } from './picture-hold.ts';
+import type { CellOwnership } from './picture-hold.ts';
+import { ambient, backgroundScope, blendBackground, composeBackground, followColourOf, followFilling, followFills, underPicture, withFollow } from '../shared/background.ts';
+import type { BackgroundField, BackgroundSettings, BackgroundUse } from '../shared/background.ts';
+import { fixedColours, colourSlots, resolveGradient } from '../shared/palette-model.ts';
+import type { UnitSpace } from '../shared/space.ts';
+import type { PaletteBody } from '../shared/palette-model.ts';
+import { COLOR_PRESETS, STANDARD_STROBE } from './presets.ts';
+import { outputEmitters } from '../shared/emitter-capability.ts';
+import { HardwareClock } from '../shared/hardware-clock.ts';
+import { hueLightMeasure } from '../shared/hue-light.ts';
+import type { LightMeasure } from '../shared/hardware-guard.ts';
+import { OutputGuard } from '../shared/output-guard.ts';
+import { RAPID_PATTERNS, drawnByTheShow, strobeLevel } from '../shared/strobe-fx.ts';
+import { hardwareStrobe } from '../shared/hardware-strobe.ts';
+import { hardwareOf } from '../shared/hardware.ts';
+import type { HardwareCaps, HardwareSettings } from '../shared/hardware.ts';
+import { isHueProfile } from '../shared/hue-lamp.ts';
+import { HUE_PROFILE_IDS } from './profiles.ts';
+import { FRAME_MS } from './frame-clock.ts';
+import { PATTERN_FUNCS, paletteOf } from '../shared/patterns.ts';
+import { renderLayer } from '../shared/layer.ts';
+import { buildRig, createRigSignature } from '../shared/rig.ts';
+import { cellPlace, channelPlace, stripOf } from '../shared/placement.ts';
+// Shared with the browser's stage preview so the two cannot drift.
+import { EXPRESSION_REST, blendExpression, blendFixture, cellDrive, exact, HOLD_STROBE } from '../shared/look-math.ts';
+import { anchorStep, stepAt, motionAdvance } from '../shared/beat-clock.ts';
+import { strobeCap, FLASHES_PER_SECOND } from './flash-limit.ts';
+import { fixtureLuminance, limitRoomFlashes } from '../shared/room-flash.ts';
+import { identifyLights } from './identify.ts';
+import { HD_MASTER_DEFAULTS } from '../shared/effects/types.ts';
+import { canonical, effectContentKey, handOverStrobes, relaunchEffect, renderEffectLayer, renderVoices, voiceAnchor, voiceLaunchKey, voiceLayout } from '../shared/effects/layer.ts';
+import { energyEffectSpec } from '../shared/effects/catalogue.ts';
+import { kindOf, ridesLevel } from '../shared/effects/registry.ts';
+import { EffectStepper } from '../shared/effects/stepper.ts';
+import { seedFrom } from '../shared/effects/hash.ts';
+import type { IdentifyRequest } from './identify.ts';
+import type { EnergyLook, UnitLight } from '../shared/look-math.ts';
+import type { Layout, Rig } from '../shared/rig.ts';
+import type { MusicalTime } from './conductor.ts';
+import type { PatternAnchor } from './state.ts';
+import type { UniverseStore } from './universes.ts';
+import type { AudioFrame } from '../shared/effects/audio-frame.ts';
+import type { VoiceFrame, VoiceRecord } from '../shared/effects/layer.ts';
+import type { EffectInstance } from '../shared/effects/stepper.ts';
+import type { AudioMode, EffectCommand, EffectSlot, EffectSpec, FrameBase, HdMaster, Seed } from '../shared/effects/types.ts';
+import type { ChannelDefault, ChannelMap, Colour, Expression, Override, PixelMap, Profile, ShowDynamics, StageFixture } from '../types/rig.ts';
+import type { PixelInputFrame } from '../types/pixel-input.ts';
+import type { PictureFrame } from '../types/picture.ts';
+import { gradeColour, pictureLift } from '../shared/picture-grade.ts';
+import type { PictureGrade, PictureLift } from '../shared/picture-grade.ts';
+
+export type { VoiceFrame } from '../shared/effects/layer.ts';
+export { effectContentKey };
+
+export interface RenderFixture extends StageFixture {
+  id: number;
+  address: number;
+  universe: number;
+  profileId: string;
+  maxBrightness: number;
+  override: Override | null;
+  hue: boolean;
+}
+
+export interface FadeRequest {
+  seq: number;
+  ms: number;
+  at: number;
+}
+
+export interface SyncTestRequest {
+  seq: number;
+  seconds: number;
+  at: number;
+}
+
+export interface RenderInput {
+  background?: BackgroundSettings;
+  programmePlaying?: boolean;
+  frozen?: boolean;
+  heldUnavailable?: boolean;
+  hardware?: HardwareSettings;
+  running: boolean;
+  pattern: string;
+  colorA: number;
+  colorB: number;
+  colorC: number;
+  colorD: number;
+  split: number | null;
+  pixelMap: PixelMap;
+  pixelPattern?: string | null;
+  pixelSpan?: number | null;
+  pixelFrom?: number | null;
+  panelPattern?: string | null;
+  beatDivision: number;
+  strobeSpeed: number;
+  strobeFunction: string;
+  masterDimmer: number;
+  masterBlackout: boolean;
+  flashLimit?: boolean;
+  energy: string | null;
+  showDynamics: ShowDynamics | null;
+  patternAnchor: PatternAnchor | null;
+  fade: FadeRequest | null;
+  syncTest: SyncTestRequest | null;
+  identify?: IdentifyRequest | null;
+  universes: number[];
+  fixtures: RenderFixture[];
+  audio?: AudioFrame | null;
+  audioMode?: AudioMode;
+  master?: HdMaster;
+  effect?: EffectSpec | null;
+  effectRevision?: number;
+  voices?: VoiceFrame[];
+  pixelInputs?: PixelInputFrame[];
+  /** The room picture, one colour per rig unit, when the show paints from the visualizer. */
+  picture?: PictureFrame | null;
+  /**
+   * The units the chosen picture source owns while the show plays (G5): 'room' every unit without a valid pixel stream
+   * (Visualizer), or these fixtures (the Squid's panel). Without their picture they emit nothing; absent, the effect plays.
+   */
+  pictureOwns?: 'room' | readonly number[] | null;
+  /**
+   * An audio source's section, progress and stems, as the browser preview takes them from its demo source. The engine
+   * sets none; the preview parity tests hand the renderer the demo source's here to compare like with like.
+   */
+  modulation?: FrameBase['modulation'];
+  /** Optional colour grade after picture lift and before output scaling. */
+  pictureGrade?: PictureGrade | null;
+  /** Optional sRGB conversion for picture and pixel input; picture lift still applies. */
+  pictureDecode?: boolean;
+  /** The peak, of full, at and below which a picture unit stays dark; absent lights every byte. */
+  pictureBlackPoint?: number;
+  paletteOverride?: Colour[] | null;
+  basePalette?: PaletteBody | null;
+  overridePalette?: PaletteBody | null;
+  safety?: RenderSafety;
+  hueStrobe?: 'flash' | 'pulse';
+}
+
+export interface RenderSafety {
+  hdFlashIntervalMs: number;
+  acknowledged: boolean;
+}
+
+export const RENDER_SAFETY_DEFAULTS: Readonly<RenderSafety> = Object.freeze({ hdFlashIntervalMs: 350, acknowledged: false });
+
+export type FrameInput = RenderInput & Required<Pick<RenderInput,
+  'audio' | 'audioMode' | 'master' | 'effect' | 'voices' | 'paletteOverride' | 'safety' | 'hueStrobe'>>;
+
+export function withInputDefaults(input: RenderInput): FrameInput {
+  return {
+    ...input,
+    audio: input.audio ?? null,
+    audioMode: input.audioMode ?? 'tempo',
+    master: input.master ?? { ...HD_MASTER_DEFAULTS },
+    effect: input.effect ?? null,
+    voices: input.voices ?? [],
+    paletteOverride: input.paletteOverride ?? null,
+    safety: input.safety ?? { ...RENDER_SAFETY_DEFAULTS },
+    hueStrobe: input.hueStrobe ?? 'pulse',
+  };
+}
+
+export interface BaseIntent { pattern: string; revision: number | null; content: string }
+
+export type CommandStatus = 'applied' | 'stale' | 'unavailable' | 'unsupported' | 'invalid' | 'duplicate';
+export interface CommandResult { seq: number; status: CommandStatus }
+
+const COMMANDS: readonly EffectCommand[] = ['stop', 'comboBreak', 'toggleDirection', 'fadeToBaseline', 'setPulserBaselineColor'];
+
+export function baseIntentOf(input: Pick<RenderInput, 'pattern' | 'effect' | 'effectRevision'>): BaseIntent | null {
+  if (!input.effect) return null;
+  return { pattern: input.pattern, revision: input.effectRevision ?? null, content: effectContentKey(input.effect) };
+}
+
+function gridPhaseOf(originMs: number): number {
+  const phase = ((originMs % FRAME_MS) + FRAME_MS) % FRAME_MS;
+  return FRAME_MS - phase < 1e-6 ? 0 : phase;
+}
+
+function commandArg(cmd: string, arg: unknown): Colour | null | undefined {
+  if (!(COMMANDS as readonly string[]).includes(cmd)) return undefined;
+  if (cmd !== 'setPulserBaselineColor') return arg === undefined || arg === null ? null : undefined;
+  if (!arg || typeof arg !== 'object') return undefined;
+  const c = arg as Record<string, unknown>;
+  const byte = (v: unknown, fallback?: number) => {
+    const n = v === undefined ? fallback : v;
+    return typeof n === 'number' && Number.isFinite(n) && n >= 0 && n <= 255 ? n : NaN;
+  };
+  const colour = { r: byte(c.r), g: byte(c.g), b: byte(c.b), w: byte(c.w, 0), a: byte(c.a, 0), uv: byte(c.uv, 0) };
+  return Object.values(colour).every((v) => !Number.isNaN(v)) ? colour : undefined;
+}
+
+export type FrameStore = Pick<UniverseStore, 'getBuffer' | 'sync' | 'clearAll'> & Partial<Pick<UniverseStore, 'getFine'>>;
+
+interface LightValue {
+  col: Colour;
+  dim: number;
+  strobe: number;
+}
+
+interface StrobeRequest {
+  raw: number;
+  fnId: string;
+  limitHz?: number;
+}
+
+type Dmx = Buffer | Uint8Array;
+/** Beside a Hue lamp's bytes: the level each was rounded from, for a stream finer than DMX. */
+type Fine = Float64Array | null;
+
+export interface Renderer {
+  frame(input: RenderInput, reading: MusicalTime, now: number, store: FrameStore, gridOriginMs?: number): Rig<RenderFixture>;
+  invalidateRig(): void;
+  command(seq: number, cmd: string, arg?: unknown, intent?: BaseIntent | null): void;
+  takeCommandResults(): CommandResult[];
+  rejectCommands(status: CommandStatus): void;
+  commandStatus(): { processed: number; applied: number };
+  /** The most changes of the room's light in any one second since the flash limit was switched on, on the frames' own time; 0 while it is off. */
+  roomChanges(): number;
+  // Room metres per unit for this rig, built on the main thread; null is plan-only.
+  setSpace(space: UnitSpace | null): void;
+}
+
+const RANDOM_PATTERNS = new Set(['twinkle', 'sparkle', 'random-flash']);
+
+const SYNC_FLASH_MS = 100;
+const NO_PICTURE = Object.freeze({ colour: Object.freeze({ r: 0, g: 0, b: 0, w: 0, a: 0, uv: 0 }), level: 0 });
+
+const blankUnit = (): UnitLight => ({ r: 0, g: 0, b: 0, w: 0, a: 0, uv: 0, dim: 255, strobe: 0 });
+
+// Use software strobe only without a hardware channel, and exclude Hue from that fallback.
+const SOFT_STROBE_MIN_HZ = 1;
+const SOFT_STROBE_MAX_HZ = Math.min(20, 1000 / (2 * FRAME_MS));
+const SOFT_FLASH_MAX_MS = 50;
+
+function softStrobeHz(raw: number): number {
+  return SOFT_STROBE_MIN_HZ + (Math.min(255, raw) / 255) * (SOFT_STROBE_MAX_HZ - SOFT_STROBE_MIN_HZ);
+}
+
+const FLASH_LIMIT_STROBE = strobeCap(softStrobeHz);
+
+function softStrobeLit({ raw }: StrobeRequest, now: number): boolean {
+  const hz = softStrobeHz(raw);
+  const period = 1000 / hz;
+  const flash = Math.min(SOFT_FLASH_MAX_MS, Math.max(FRAME_MS, 0.3 * period));
+  return ((now % period) + period) % period < flash;
+}
+
+function put(dmx: Dmx, fine: Fine, at: number, value: number): void {
+  if (!fine) { dmx[at] = value; return; }
+  dmx[at] = Math.round(value);
+  fine[at] = value;
+}
+
+// Write both dimmer bytes so fine-channel fixtures retain smooth fades.
+function writeDimmer(dmx: Dmx, base: number, ch: ChannelMap, level: number, fine: Fine = null): void {
+  if (ch.dimmer === undefined) return;
+  const clamped = level > 255 ? 255 : (level > 0 ? level : 0);
+  if (ch.dimmerFine === undefined) {
+    put(dmx, fine, base + ch.dimmer, fine ? clamped : Math.round(clamped));
+    return;
+  }
+  const v16 = Math.round((clamped / 255) * 65535);
+  dmx[base + ch.dimmer] = v16 >> 8;
+  dmx[base + ch.dimmerFine] = v16 & 0xff;
+}
+
+// Write defaults first so driven channels can override them in the same frame.
+function writeDefaults(dmx: Dmx, base: number, defaults: ChannelDefault[] | undefined): void {
+  if (!defaults) return;
+  for (let i = 0; i < defaults.length; i++) dmx[base + defaults[i].offset] = defaults[i].value;
+}
+
+function writeStripDefaults(store: FrameStore, fix: RenderFixture, strip: NonNullable<ReturnType<typeof stripOf>>,
+  defaults: ChannelDefault[] | undefined): void {
+  if (!defaults) return;
+  for (const { offset, value } of defaults) {
+    const place = channelPlace(strip, fix.address, offset);
+    store.getBuffer(fix.universe + place.universe)[place.index] = value;
+  }
+}
+
+function createRenderer({ profileOf, profilesRevision = () => 0, now = performance.now() }: {
+  profileOf: (fixture: RenderFixture) => Profile;
+  profilesRevision?: () => number;
+  now?: number;
+}): Renderer {
+  const pictureHold = new PictureHold();
+  let holdKeys: string[] = [];
+  const holdProfiles = new Map<string, { signature: string; revision: number }>();
+  let holdProfileRevision = 0;
+  const unitColors = Array.from({ length: 4 }, blankUnit);
+  const twinkle = new Array(4).fill(0);
+  const pixelTwinkle = new Array(4).fill(0);
+  const panelTwinkle = new Array(4).fill(0);
+
+  // Fade only the base layer so live bursts and pinned fixtures stay immediate.
+  const shown: UnitLight[] = [];     // the pattern layer as it went out last frame, per light
+  // Each unit's last picture owner: its dark keeps that owner, so the change to dark takes the configured transition.
+  const pictureLast: (string | undefined)[] = [];
+  let fade: { start: number; ms: number; from: UnitLight[] } | null = null;
+  let syncTest: { start: number; until: number } | null = null;
+  let identify: { ids: Set<number>; start: number; until: number } | null = null;
+  const adopted = { fade: 0, syncTest: 0, identify: 0 };
+
+  let expression: Expression = { ...EXPRESSION_REST };
+  let expressionPhase = 0;
+  let lastReading: MusicalTime | null = null;
+  let lastNow = now;
+
+  let anchor: PatternAnchor | null = null;
+  let givenAnchor: PatternAnchor | null = null;
+  let lastRandomKey: string | null = null;
+  let lastPixelRandomKey: string | null = null;
+  let lastPanelRandomKey: string | null = null;
+
+  let rig: Rig<RenderFixture> | null = null;
+  let rigKey = '';
+  let guardUnitsKey = '';
+  let guardUnitIds: string[] = [];
+  let guardUnitSet = new Set<string>();
+  let retainedHardwareIds: string[] | null = null;
+  const rigSignature = createRigSignature();
+  let space: UnitSpace | null = null;
+
+  // Keep base and voices in one stepper so checkpoints, expiry and resets share their lifetimes.
+  const stepper = new EffectStepper();
+  const outputGuard = new OutputGuard(RENDER_SAFETY_DEFAULTS.hdFlashIntervalMs);
+  type EmittedUnit = { fixture: number; cell: number; id: string; measure: LightMeasure; owner: string; cut: boolean };
+  let emittedUnits: EmittedUnit[] = [];
+  let emittedFixtures = new Map<number, EmittedUnit[]>();
+  let emittedNow = 0;
+  const hardwareClock = new HardwareClock();
+  let lastSweep = -Infinity;
+  // Use the frame grid’s phase so render jitter cannot invent extra strobe frames.
+  let gridPhase: number | null = null;
+  let lastEffectNow: number | null = null;
+  const baseKind: (string | null)[] = [];
+  const baseOwner: (string | undefined)[] = [];
+  let baseKinds = false;
+  const topKind: (string | null)[] = [];
+  let base: {
+    key: string; id: string; kind: string; pattern: string; revision: number | null; content: string;
+    seed: Seed; startedAtMs: number;
+  } | null = null;
+  // Track launch identity separately from musical anchors so seeks preserve wall-clock lifetimes.
+  const voiceRecords = new Map<string, VoiceRecord>();
+  const strobeTrail = new Set<string>();
+  let compat: { energy: string; voice: VoiceFrame } | null = null;
+  let baseCells: { key: string; layout: Layout; ids: number[] } | null = null;
+  let voiceCells: { key: string; layout: Layout; ids: number[] } | null = null;
+  let identityKey = '';
+
+  const baseBackground: (BackgroundField | undefined)[] = [];
+  const lastBackground: (BackgroundField | undefined)[] = [];
+  const shownBackground: (BackgroundField | undefined)[] = [];
+  let fadeBackground: (BackgroundField | undefined)[] = [];
+
+  const commandQueue: { seq: number; cmd: string; arg?: unknown; intent: BaseIntent | null }[] = [];
+  let commandResults: CommandResult[] = [];
+  let processedSeq = 0;
+  let appliedSeq = 0;
+
+  // Reset effect history on a new grid or patch while adopting each voice launch only once.
+  function resetEffects(clock = true): void {
+    stepper.reset();
+    // Output permits follow physical fixture cells and monotonic time, independent of animation resets.
+    base = null;
+    if (!clock) return;
+    voiceRecords.clear();
+    strobeTrail.clear();
+    lastEffectNow = null;
+  }
+
+  function effectNow(now: number, gridOriginMs: number | undefined): number {
+    let phase = gridPhase;
+    if (gridOriginMs !== undefined && Number.isFinite(gridOriginMs)) phase = gridPhaseOf(gridOriginMs);
+    else if (phase === null) phase = gridPhaseOf(now);
+    if (gridPhase !== null && Math.abs(phase - gridPhase) > 1e-6) {
+      resetEffects();
+    }
+    gridPhase = phase;
+    return now - phase;
+  }
+
+  function effectCells(layout: Layout, rigNow: Rig<RenderFixture>, fixtures: RenderFixture[]): { layout: Layout; ids: number[] } {
+    const { list } = layout.units;
+    const ids = list.map((u) => fixtures[rigNow.units[u].fixture].id);
+    const hue = list.map((u) => hueLamp(fixtures[rigNow.units[u].fixture]));
+    const noFlash = hue.some(Boolean) ? hue : null;
+    return { layout: { ...layout, units: { ...layout.units, noFlash } }, ids };
+  }
+
+  function cellsFor(input: FrameInput, rigNow: Rig<RenderFixture>): void {
+    const ids = input.fixtures.map((f) => f.id).join(',');
+    const identity = `${rigKey}|${ids}`;
+    if (identity !== identityKey) {
+      if (identityKey) resetEffects(false);
+      hardwareClock.clear();
+      identityKey = identity;
+      baseCells = null;
+      voiceCells = null;
+    }
+    const baseKey = `${input.split}|${input.pixelMap}`;
+    if (!baseCells || baseCells.key !== baseKey) baseCells = { key: baseKey, ...effectCells(rigNow.layout(input.split, input.pixelMap), rigNow, input.fixtures) };
+    if (!voiceCells) voiceCells = { key: '', ...effectCells(voiceLayout(rigNow), rigNow, input.fixtures) };
+  }
+
+  let hardwareKey = '';
+  let capabilities: HardwareCaps[] = [];
+  let capabilityIndex = new Map<number, number>();
+  const inputFixtureIndex = (f: RenderFixture) => capabilityIndex.get(f.id) ?? -1;
+  function hardwareFor(input: RenderInput): void {
+    if (!input.hardware) { capabilities = []; emittedUnits = []; emittedFixtures.clear(); hardwareKey = ''; hardwareClock.clear(); return; }
+    const key = JSON.stringify([profilesRevision(), input.hardware, input.fixtures.map((f) =>
+      [f.id, f.profileId, f.productId, f.hardware, f.admission, f.output?.protocol, f.hue])]);
+    if (key !== hardwareKey) {
+      hardwareKey = key;
+      hardwareClock.clear();
+      outputGuard.blackout();
+      capabilityIndex = new Map(input.fixtures.map((f, i) => [f.id, i]));
+      outputGuard.retainNative(new Set(input.fixtures.map((f) => String(f.id))));
+      capabilities = input.fixtures.map((f) => hardwareOf(f, profileOf(f), input.hardware));
+      emittedUnits = input.fixtures.flatMap((fix, fixture) => {
+        if (capabilities[fixture].technology !== 'hue') return [];
+        const profile = profileOf(fix), maps = profile.cells?.map((cell) => cell.channelMap) ?? [profile.channelMap];
+        return maps.map((map, cell) => ({ fixture, cell, id: `${fix.id}:${cell}`, measure: hueLightMeasure(profile, map), owner: '', cut: false }));
+      });
+      emittedFixtures = new Map();
+      for (const unit of emittedUnits) {
+        const id = input.fixtures[unit.fixture].id;
+        if (!emittedFixtures.has(id)) emittedFixtures.set(id, []);
+        emittedFixtures.get(id)!.push(unit);
+      }
+      outputGuard.retainEmitted(new Set(emittedUnits.map((unit) => unit.id)));
+    }
+  }
+  function cellHardware(layout: Layout, rig: Rig): HardwareCaps[] | undefined {
+    return capabilities.length ? layout.units.list.map((u) => capabilities[rig.units[u].fixture]) : undefined;
+  }
+
+  function frameBaseOf(input: FrameInput, reading: MusicalTime, nowMs: number, dtMs: number, acknowledged: boolean,
+    manualStrobeActive: boolean): FrameBase {
+    const colours = fixedColours(input.basePalette, [input.colorA, input.colorB, input.colorC, input.colorD].map((i) => COLOR_PRESETS[i]));
+    return {
+      beatPos: reading.beatPos, bpm: reading.bpm, nowMs, dtMs, anchorBeat: 0,
+      lookPalette: input.basePalette?.gradients?.length ? colours : paletteOf({ colors: colours }),
+      lookGradient: input.basePalette,
+      overrideGradient: input.overridePalette,
+      paletteOverride: input.paletteOverride, audio: input.audio, audioMode: input.audioMode, master: input.master,
+      modulation: {
+        ...input.modulation,
+        ...(input.pixelSpan ? { sectionProgress: Math.max(0, Math.min(1, (input.pixelFrom ?? 0)
+          + (reading.beatPos - (input.patternAnchor?.step ?? anchor?.step ?? 0) / Math.max(1, input.beatDivision)) / input.pixelSpan)) } : {}),
+      },
+      seed: [0, 0, 0, 0], acknowledged, hueStrobe: input.hueStrobe, manualStrobeActive, expressionLevel: expression.level,
+    };
+  }
+
+  function baseInstance(input: FrameInput, anchorStepNow: number, division: number, nowMs: number): EffectInstance {
+    const spec = input.effect!;
+    const id = `base:${input.pattern}:${anchorStepNow}`;
+    const content = effectContentKey(spec);
+    const revision = input.effectRevision ?? null;
+    const key = canonical([id, revision, content, baseCells!.key, anchor?.epoch ?? null]);
+    if (!base || base.key !== key) {
+      relaunchEffect(stepper, base, id, spec.kind);
+      base = { key, id, kind: spec.kind, pattern: input.pattern, revision, content, seed: seedFrom(id), startedAtMs: nowMs };
+    }
+    return { id, spec, seed: base.seed, anchorBeat: anchorStepNow / division, startedAtMs: base.startedAtMs, targets: null };
+  }
+
+  function compatVoice(input: FrameInput, now: number): VoiceFrame | null {
+    const energy = input.energy;
+    if (!energy) { compat = null; return null; }
+    if (compat && compat.energy === energy) return compat.voice;
+    const spec = energyEffectSpec(energy);
+    if (!spec) { compat = null; return null; }
+    const id = `energy:${energy}`;
+    compat = { energy, voice: { id, spec, targets: null, tier: energy === HOLD_STROBE ? 'strobe' : 'voice', launchSeq: 0,
+      startedAtMs: now, untilMs: null, anchorBeat: 0, seed: seedFrom(id) } };
+    return compat.voice;
+  }
+
+  function playingVoices(given: RenderInput, input: FrameInput, reading: MusicalTime, now: number, phase: number):
+    { voices: VoiceFrame[]; admitted: Set<VoiceFrame> } {
+    const admitted = new Set<VoiceFrame>();
+    const legacy = given.voices === undefined;
+    if (!legacy) compat = null;
+    const synthesized = legacy ? compatVoice(input, now) : null;
+    const source = legacy ? (synthesized ? [synthesized] : []) : input.voices;
+    const seen = new Set<string>();
+    const voices: VoiceFrame[] = [];
+    const beatNow = reading.beatPos;
+    for (const v of source) {
+      if (!v || typeof v.id !== 'string' || !v.spec || typeof v.spec.kind !== 'string') continue;
+      if (!(Number.isFinite(v.startedAtMs) && now >= v.startedAtMs)) continue;
+      if (v.untilMs != null && !(now < v.untilMs)) continue;
+      if (seen.has(v.id)) continue;
+      seen.add(v.id);
+      const holdsGrid = (legacy && v === compat?.voice) || v.holdsGrid === true;
+      const anchorBeat = voiceAnchor(voiceRecords, stepper, v, voiceLaunchKey(v), reading.epoch, beatNow, holdsGrid);
+      const played: VoiceFrame = { ...v, startedAtMs: v.startedAtMs - phase, untilMs: v.untilMs == null ? null : v.untilMs - phase, anchorBeat };
+      if (legacy && given.safety === undefined && v === compat?.voice) admitted.add(played);
+      voices.push(played);
+    }
+    for (const id of voiceRecords.keys()) if (!seen.has(id)) voiceRecords.delete(id);
+    handOverStrobes(stepper, strobeTrail, voices);
+    return { voices, admitted };
+  }
+
+  function coversPatch(v: VoiceFrame, ids: readonly number[]): boolean {
+    return v.targets === null || v.targets.some((id) => ids.includes(id));
+  }
+
+  const NO_COMMANDS = { due: [], decide() {} };
+
+  function takeCommands(input: FrameInput): { due: { seq: number; cmd: EffectCommand; arg?: Colour }[]; decide: (applied: boolean) => void } {
+    if (!commandQueue.length) return NO_COMMANDS;
+    const queued = commandQueue.splice(0);
+    const due: { seq: number; cmd: EffectCommand; arg?: Colour }[] = [];
+    const decided: (CommandResult | null)[] = [];
+    const def = input.effect ? kindOf(input.effect.kind) : null;
+    const now = baseIntentOf(input);
+    const taken = new Set<number>();
+    for (const c of queued) {
+      const refuse = (status: CommandStatus) => { decided.push({ seq: c.seq, status }); };
+      if (c.seq <= processedSeq || taken.has(c.seq)) { refuse('duplicate'); continue; }
+      taken.add(c.seq);
+      const arg = commandArg(c.cmd, c.arg);
+      if (arg === undefined) { refuse('invalid'); continue; }
+      if (!now || !def) { refuse('unsupported'); continue; }
+      if (c.intent && (c.intent.pattern !== now.pattern || c.intent.revision !== now.revision || c.intent.content !== now.content)) {
+        refuse('stale'); continue;
+      }
+      if (!def.command) { refuse('unsupported'); continue; }
+      due.push({ seq: c.seq, cmd: c.cmd as EffectCommand, arg: arg === null ? undefined : arg });
+      decided.push(null);
+    }
+    return {
+      due,
+      decide(applied) {
+        let next = 0;
+        const results = decided.map((d) => d ?? { seq: due[next++].seq, status: applied ? 'applied' as const : 'unavailable' as const });
+        for (const d of results) {
+          if (d.status === 'duplicate') continue;
+          processedSeq = Math.max(processedSeq, d.seq);
+          if (d.status === 'applied') appliedSeq = Math.max(appliedSeq, d.seq);
+        }
+        commandResults.push(...results);
+      },
+    };
+  }
+
+  function rigFor(fixtures: RenderFixture[]): Rig<RenderFixture> {
+    const key = rigSignature(fixtures, profilesRevision());
+    if (!rig || key !== rigKey) {
+      rig = buildRig(fixtures, profileOf);
+      rigKey = key;
+      const profiles = new Map<string, number>();
+      for (const fix of fixtures) {
+        if (profiles.has(fix.profileId)) continue;
+        const signature = JSON.stringify(profileOf(fix));
+        let compatibility = holdProfiles.get(fix.profileId);
+        if (compatibility?.signature !== signature) {
+          compatibility = { signature, revision: ++holdProfileRevision };
+          holdProfiles.set(fix.profileId, compatibility);
+        }
+        profiles.set(fix.profileId, compatibility.revision);
+      }
+      holdKeys = rig.units.map(({ fixture, cell }) => `${fixtures[fixture].id}:${profiles.get(fixtures[fixture].profileId)}:${cell}`);
+    }
+    const unitsKey = fixtures.map((fixture, i) => `${fixture.id}:${rig!.ranges[i].count}`).join('|');
+    if (unitsKey !== guardUnitsKey) {
+      guardUnitsKey = unitsKey;
+      guardUnitIds = rig.units.map(({ fixture, cell }) => `${fixtures[fixture].id}:${cell}`);
+      guardUnitSet = new Set(guardUnitIds);
+      outputGuard.retainEffects(guardUnitSet);
+    }
+    return rig;
+  }
+
+  function sizeUnitBuffers(count: number): void {
+    while (unitColors.length < count) unitColors.push(blankUnit());
+    if (unitColors.length > count) unitColors.length = count;
+    while (twinkle.length < count) twinkle.push(0);
+    twinkle.length = count;
+    while (pixelTwinkle.length < count) pixelTwinkle.push(0);
+    pixelTwinkle.length = count;
+    while (panelTwinkle.length < count) panelTwinkle.push(0);
+    panelTwinkle.length = count;
+    while (baseKind.length < count) baseKind.push(null);
+    baseKind.length = count;
+    baseBackground.length = lastBackground.length = shownBackground.length = count;
+  }
+
+  function setUnitColor(u: number, color: Colour, dim: number, strobe: number, background?: BackgroundField): void {
+    baseBackground[u] = background;
+    unitColors[u] = {
+      r: color.r,
+      g: color.g,
+      b: color.b,
+      w: color.w || 0,
+      a: color.a || 0,
+      uv: color.uv || 0,
+      dim,
+      strobe,
+    };
+  }
+
+  function adoptRequests(input: RenderInput): void {
+    const f = input.fade;
+    if (f && f.seq !== adopted.fade) {
+      adopted.fade = f.seq;
+      fadeBackground = shownBackground.slice();
+      fade = f.ms > 0 ? { start: f.at, ms: f.ms, from: shown.map((c) => ({ ...c })) } : null;
+    }
+    const s = input.syncTest;
+    if (s && s.seq !== adopted.syncTest) {
+      adopted.syncTest = s.seq;
+      syncTest = { start: s.at, until: s.at + s.seconds * 1000 };
+    }
+    const id = input.identify;
+    if (id && id.seq !== adopted.identify) {
+      adopted.identify = id.seq;
+      identify = id.ids.length && id.ms > 0 ? { ids: new Set(id.ids), start: id.at, until: id.at + id.ms } : null;
+    }
+  }
+
+  function identifying(now: number): { ids: Set<number>; start: number } | null {
+    if (identify && now >= identify.until) identify = null;
+    return identify;
+  }
+
+  // Re-anchor after clock epochs so patterns cannot keep an anchor from the old transport position.
+  function patternStep(input: RenderInput, reading: MusicalTime): { step: number; anchor: number; division: number } {
+    const division = Math.max(1, input.beatDivision || 1);
+    const given = input.patternAnchor;
+    if (given && (!givenAnchor || given.step !== givenAnchor.step || given.epoch !== givenAnchor.epoch)) {
+      anchor = { step: given.step, epoch: given.epoch };
+    }
+    givenAnchor = given ? { step: given.step, epoch: given.epoch } : null;
+    if (!anchor || anchor.epoch !== reading.epoch) anchor = { step: anchorStep(reading.beatPos, division), epoch: reading.epoch };
+    return { step: stepAt(reading.beatPos, anchor.step, division), anchor: anchor.step, division };
+  }
+
+  // Derive pattern steps from musical position so timers and seeks cannot cause phase drift.
+  function renderPattern(input: FrameInput, rigNow: Rig<RenderFixture>, reading: MusicalTime, hidden: boolean): void {
+    if (!input.running) return;
+    if (baseKinds) { baseKind.fill(null); baseKinds = false; }
+    const pixelPattern = rigNow.hasPixels && input.pixelPattern ? input.pixelPattern : null;
+    const panelPattern = rigNow.hasPanels && input.panelPattern && PATTERN_FUNCS[input.panelPattern] ? input.panelPattern : null;
+    // A classic program that strikes flashes draws nothing until the photosensitivity acknowledgement.
+    const allowed = (id: string) => input.safety.acknowledged || !RAPID_PATTERNS.has(id);
+    const known = !!PATTERN_FUNCS[input.pattern] && allowed(input.pattern);
+    const knownPixel = !!pixelPattern && !!PATTERN_FUNCS[pixelPattern] && allowed(pixelPattern);
+    const colours = input.paletteOverride ?? fixedColours(input.basePalette, [input.colorA, input.colorB, input.colorC, input.colorD].map((i) => COLOR_PRESETS[i]));
+    const look = {
+      pattern: input.pattern,
+      colors: colourSlots(colours),
+      gradient: resolveGradient(input.paletteOverride ? input.overridePalette : input.basePalette, colours),
+      split: input.split,
+      pixelMap: input.pixelMap,
+      pixelPattern,
+      pixelSpan: input.pixelSpan ?? null,
+      pixelFrom: input.pixelFrom ?? null,
+      panelPattern,
+    };
+    if (!known && !knownPixel && !(panelPattern && allowed(panelPattern))) {
+      if (!hidden) renderLayer(rigNow, look, null, setUnitColor, { skipPattern: true, skipPixelPattern: true, skipPanelPattern: true });
+      return;
+    }
+
+    const fixtureCount = input.fixtures.length;
+    const { step, anchor: from, division } = patternStep(input, reading);
+    if (hidden) return;
+    const lookKey = `${step}|${input.colorA},${input.colorB},${input.colorC},${input.colorD}|${input.split}|${fixtureCount}|${JSON.stringify([input.basePalette, input.overridePalette, input.paletteOverride])}`;
+    const pixels = `|${rigNow.hasPixels ? rigNow.units.length : ''}|${input.pixelMap}|${panelPattern}`;
+    let skipPattern = !known;
+    if (known && RANDOM_PATTERNS.has(input.pattern)) {
+      const key = `${input.pattern}|${lookKey}${pixels}|${pixelPattern}`;
+      skipPattern = key === lastRandomKey;
+      lastRandomKey = key;
+    }
+    let skipPixelPattern = !knownPixel;
+    if (knownPixel && RANDOM_PATTERNS.has(pixelPattern)) {
+      const key = `${pixelPattern}|${lookKey}${pixels}|${input.pattern}`;
+      skipPixelPattern = key === lastPixelRandomKey;
+      lastPixelRandomKey = key;
+    }
+    let skipPanelPattern = !panelPattern || !allowed(panelPattern);
+    if (!skipPanelPattern && panelPattern && RANDOM_PATTERNS.has(panelPattern)) {
+      const key = `${lookKey}${pixels}|${input.pattern}|${pixelPattern}`;
+      skipPanelPattern = key === lastPanelRandomKey;
+      lastPanelRandomKey = key;
+    }
+
+    renderLayer(rigNow, look, {
+      beatPos: reading.beatPos,
+      step,
+      anchor: from,
+      division,
+      phase: expressionPhase,
+      expression,
+      dynamicsOn: !!input.showDynamics,
+      bpm: reading.bpm,
+      hueStrobe: input.hueStrobe,
+      hardware: capabilities, hardwareClock,
+      fixtureCount,
+      twinkle,
+      pixelTwinkle,
+      panelTwinkle,
+    }, setUnitColor, { skipPattern, skipPixelPattern, skipPanelPattern });
+  }
+
+  function renderBaseEffect(input: FrameInput, rigNow: Rig<RenderFixture>, reading: MusicalTime, fb: FrameBase,
+    commands: ReturnType<typeof takeCommands>, hidden: boolean): void {
+    const cells = baseCells!;
+    const def = kindOf(input.effect!.kind);
+    if (!input.running) {
+      let applied = false;
+      if (base) {
+        stepper.keep(base.id, fb.nowMs);
+        const intent = baseIntentOf(input);
+        const same = !!intent && base.pattern === intent.pattern && base.revision === intent.revision && base.content === intent.content;
+        const held = same && commands.due.length ? stepper.values(base.id) : [];
+        if (held.length && def?.command) {
+          for (const value of held) for (const c of commands.due) def.command(value, c.cmd, c.arg);
+          applied = true;
+        }
+      }
+      commands.decide(applied);
+      return;
+    }
+    const { anchor: from, division } = patternStep(input, reading);
+    const instance = baseInstance(input, from, division, fb.nowMs);
+    if (hidden) {
+      // Kept like a held look, so the sweep spares it and it resumes, not relaunches, when the picture ends.
+      // unitColors stays at the base look of the first hidden frame: a fade adopted under the picture
+      // starts from that look, not the live one. Neither is output; rendering the base would undo the skip.
+      stepper.keep(instance.id, fb.nowMs);
+      baseKind.fill(null);
+      baseOwner.length = 0;
+      baseKinds = false;
+      commands.decide(false);
+      return;
+    }
+    let prepared = false;
+    const prepare = (state: unknown) => {
+      prepared = true;
+      for (const c of commands.due) def!.command!(state, c.cmd, c.arg);
+    };
+    baseKinds = true;
+    const modulation = input.pixelSpan ? { ...fb.modulation, spanProgress: fb.modulation?.sectionProgress } : fb.modulation;
+    renderEffectLayer(rigNow, cells.layout, { ...fb, modulation, fixtureIds: cells.ids, hardware: cellHardware(cells.layout, rigNow) }, instance, stepper, (u, colour, dim, strobe, kind, owner, background) => {
+      setUnitColor(u, colour, dim, strobe, background);
+      baseKind[u] = kind;
+      baseOwner[u] = owner;
+    }, commands.due.length ? prepare : undefined);
+    commands.decide(prepared);
+    const colourB = colourSlots(input.paletteOverride ?? fixedColours(input.basePalette, [input.colorA, input.colorB, input.colorC, input.colorD].map((i) => COLOR_PRESETS[i])))[1];
+    for (const i of cells.layout.wash) {
+      const { start, count } = rigNow.ranges[i];
+      for (let u = start; u < start + count; u++) {
+        setUnitColor(u, colourB, 255, 0, ambient(colourB, 1));
+        baseKind[u] = null;
+      }
+    }
+  }
+
+  function syncTestEnergy(now: number): EnergyLook | null {
+    if (!syncTest) return null;
+    if (now >= syncTest.until) { syncTest = null; return null; }
+    const lit = (now - syncTest.start) % 1000 < SYNC_FLASH_MS;
+    return { col: { r: 255, g: 255, b: 255, w: 255, a: 0, uv: 0 }, dim: lit ? 255 : 0, strobe: 0 };
+  }
+
+  function hueLamp(fix: RenderFixture): boolean {
+    return fix.hue || isHueProfile(profileOf(fix)) || HUE_PROFILE_IDS.has(fix.profileId);
+  }
+
+  // The pictures' lift, rebuilt only when its settings change: 256 levels and 256 gains, read per unit.
+  let lift: PictureLift = pictureLift(false, 0);
+  function liftFor(input: RenderInput): PictureLift {
+    const decode = !!input.pictureDecode, blackPoint = input.pictureBlackPoint ?? 0;
+    if (decode !== lift.decode || blackPoint !== lift.blackPoint) lift = pictureLift(decode, blackPoint);
+    return lift;
+  }
+
+  function lightOf(u: number, fix: RenderFixture, energy: EnergyLook | null, fadeT: number,
+    target: ShowDynamics | null, pixel: Colour | null = null, background?: BackgroundSettings, stopped = false, main?: BackgroundUse, dark = false): LightValue {
+    // Keep the shown base under bursts so later fades do not capture the burst.
+    const raw = unitColors[u];
+    const unchanged = !background || background.mode === 'follow' && background.level === 1;
+    // The main effect's gaps take its colour under Follow; voices and pictures keep their own black.
+    const resolved = unchanged && (!main || !followFills(baseBackground[u], main)) ? null : composeBackground(raw, raw.dim / 255, baseBackground[u], main ?? background);
+    const current = resolved ? { ...resolved.colour, dim: 255 * resolved.level, strobe: raw.strobe } : raw;
+    const layer = fade && fade.from[u] ? blendFixture(fade.from[u], current, fadeT) : current;
+    shown[u] = layer;
+    shownBackground[u] = fade ? blendBackground(fadeBackground[u], baseBackground[u], fadeT) : baseBackground[u];
+    if (!stopped || !lastBackground[u]) lastBackground[u] = shownBackground[u];
+    const resting = stopped ? composeBackground(raw, 0, lastBackground[u], main ?? background, true) : null;
+    // An owned unit without its picture is dark, a layer the Background does not fill as it fills a black picture.
+    const picture = pixel && !resting ? dark ? NO_PICTURE : underPicture(pixel, background) : null;
+    const below = resting ? { ...resting.colour, dim: resting.level * 255, strobe: 0 }
+      : picture ? { ...picture.colour, dim: picture.level * 255, strobe: 0 } : layer;
+
+    let col: Colour; let dim: number; let strobe: number;
+    if (energy) {
+      col = energy.col; dim = energy.dim; strobe = energy.strobe;
+    } else if (fix.override && (fix.override.enabled || fix.override.blackout)) {
+      const ov = fix.override;
+      if (ov.blackout) {
+        col = { r: 0, g: 0, b: 0, w: 0, a: 0, uv: 0 }; dim = 0; strobe = 0;
+      } else {
+        col = { r: ov.r, g: ov.g, b: ov.b, w: ov.w, a: ov.a || 0, uv: ov.uv || 0 };
+        dim = ov.dim !== undefined ? ov.dim : 255;
+        strobe = ov.strobe !== undefined ? ov.strobe : 0;
+      }
+    } else {
+      col = { r: below.r, g: below.g, b: below.b, w: below.w, a: below.a || 0, uv: below.uv || 0 };
+      dim = below.dim; strobe = below.strobe;
+    }
+
+    const pinned = fix.override && fix.override.enabled;
+    if (!stopped && !pixel && !energy && !pinned && !ridesLevel(baseKind[u])) dim *= expression.level;
+    if (!stopped && !pixel && target?.level === 0 && !energy && !pinned) dim = 0;
+    return { col, dim, strobe };
+  }
+
+  // Multiply masters and trim so dim fixtures retain the same proportional response.
+  function mastersOf(input: RenderInput, fix: RenderFixture): number {
+    return (input.masterDimmer / 255) * (fix.maxBrightness / 255);
+  }
+
+  function strobeRequest(input: RenderInput, energy: EnergyLook | null, strobe: number, pictured = false): StrobeRequest | null {
+    if (input.frozen) return null;
+    // Force standard strobe for energies and pictures so they cannot inherit a prior ramp or break function.
+    const own = !!energy || pictured;
+    let raw = own ? strobe : (input.programmePlaying === false ? 0 : input.pattern === 'strobe' ? input.strobeSpeed : strobe);
+    if (!(raw > 0)) return null;
+    if (input.flashLimit && !capabilities.length) raw = Math.min(raw, FLASH_LIMIT_STROBE);
+    return { raw, fnId: own ? 'standard' : input.strobeFunction,
+      limitHz: input.flashLimit ? FLASHES_PER_SECOND : undefined };
+  }
+
+  function strobeValue(request: StrobeRequest | null): number | null {
+    if (!request) return null;
+    return STANDARD_STROBE.lo + Math.round((request.raw / 255) * (STANDARD_STROBE.hi - STANDARD_STROBE.lo));
+  }
+
+  // Legacy inputs retain their fallback; configured outputs share capability admission.
+  function strobe(dmx: Dmx, base: number, fix: RenderFixture, ch: ChannelMap, request: StrobeRequest | null,
+    now: number): number {
+    if (request && drawnByTheShow(request.fnId)) return 1;
+    const caps = capabilities[inputFixtureIndex(fix)];
+    if (caps) {
+      const planned = hardwareStrobe(request?.raw ?? 0, caps, lastEffectNow ?? now, request?.limitHz);
+      if (planned.raw !== null && ch.strobe !== undefined) {
+        dmx[base + ch.strobe] = strobeValue({ raw: planned.raw,
+          fnId: planned.raw === request?.raw ? request.fnId : 'standard' })!;
+      }
+      return outputGuard.nativeLevel(String(fix.id), planned.level, now,
+        { ...caps, maxFlashHz: Math.min(caps.maxFlashHz, request?.limitHz ?? Infinity), minTransitionMs: 0 }, planned.cycle);
+    }
+    if (ch.strobe !== undefined) {
+      const value = strobeValue(request);
+      if (value !== null) dmx[base + ch.strobe] = value;
+      return 1;
+    }
+    if (!request || hueLamp(fix)) return 1;
+    return softStrobeLit(request, now) ? 1 : 0;
+  }
+
+  // Shape the winning layer before capability guards; no output may brighten afterwards.
+  function drawStrobes(input: FrameInput, rigNow: Rig<RenderFixture>, all: LightValue[][],
+    owned: (EnergyLook | null)[], pictured: boolean[], reading: MusicalTime): void {
+    if (!drawnByTheShow(input.strobeFunction)) return;
+    for (let i = 0; i < all.length; i++) {
+      const caps = capabilities[i] ?? hardwareOf(input.fixtures[i], profileOf(input.fixtures[i]));
+      const maxHz = Math.min(caps?.maxFlashHz ?? Infinity, input.flashLimit ? FLASHES_PER_SECOND : Infinity);
+      for (let c = 0; c < all[i].length; c++) {
+        const light = all[i][c], request = strobeRequest(input, owned[i], light.strobe, pictured[i]);
+        if (!request || !drawnByTheShow(request.fnId)) continue;
+        light.dim *= strobeLevel(request.fnId, request.raw, reading.beatPos, reading.bpm,
+          rigNow.ranges[i].start + c, maxHz > 0 ? 1000 / maxHz : Infinity);
+      }
+    }
+  }
+
+  function writePar(input: RenderInput, store: FrameStore, fix: RenderFixture, { col, dim, strobe: flash }: LightValue,
+    energy: EnergyLook | null, now: number, pictured = false, identified = false): void {
+    const dmx = store.getBuffer(fix.universe);
+    const base = fix.address - 1;
+    const profile = profileOf(fix);
+    const ch = profile.channelMap;
+    const ms = mastersOf(input, fix);
+
+    writeDefaults(dmx, base, profile.defaults);
+    if (input.frozen && ch.strobe !== undefined) dmx[base + ch.strobe] = 0;
+    const gate = strobe(dmx, base, fix, ch, strobeRequest(input, energy, flash, pictured), now);
+    const unit = emittedFixtures.get(fix.id)?.[0];
+    if (unit) {
+      const light = outputGuard.measuredLight(unit.id, col, gate ? dim : 0, emittedNow, capabilities[unit.fixture],
+        identified ? 'identify' : unit.owner, !identified && unit.cut, unit.measure, ms);
+      col = light.colour; dim = light.dim;
+    } else if (!gate) return;
+    const fine = hueLamp(fix) ? store.getFine?.(fix.universe) ?? null : null;
+    writeDimmer(dmx, base, ch, dim * ms, fine);
+    writeEmitters(dmx, base, ch, col, ms * (dim / 255), fine);
+  }
+
+  function writeBar(input: RenderInput, store: FrameStore, fix: RenderFixture, cells: ChannelMap[], lights: LightValue[],
+    energy: EnergyLook | null, now: number, pictured = false, identified = false): void {
+    const dmx = store.getBuffer(fix.universe);
+    const base = fix.address - 1;
+    const profile = profileOf(fix);
+    const ch = profile.channelMap;
+    const ms = mastersOf(input, fix);
+    const strip = stripOf(profile);
+
+    if (strip) writeStripDefaults(store, fix, strip, profile.defaults);
+    else writeDefaults(dmx, base, profile.defaults);
+    if (input.frozen && ch.strobe !== undefined) dmx[base + ch.strobe] = 0;
+    let top = 0;
+    let flash = 0;
+    for (const light of lights) {
+      if (light.dim > top) top = light.dim;
+      if (light.strobe > flash) flash = light.strobe;
+    }
+    const gate = strobe(dmx, base, fix, ch, strobeRequest(input, energy, flash, pictured), now);
+    const measured = emittedFixtures.get(fix.id);
+    if (measured) {
+      top = 0;
+      for (let c = 0; c < lights.length; c++) {
+        const unit = measured[c], light = lights[c];
+        const admitted = outputGuard.measuredLight(unit.id, light.col, gate ? light.dim : 0, emittedNow, capabilities[unit.fixture],
+          identified ? 'identify' : unit.owner, !identified && unit.cut, unit.measure, ms);
+        light.col = admitted.colour; light.dim = admitted.dim;
+        top = Math.max(top, light.dim);
+      }
+    } else if (!gate) return;
+    const fixtureDimmer = ch.dimmer !== undefined;
+    const hue = hueLamp(fix);
+    const fine = hue ? store.getFine?.(fix.universe) ?? null : null;
+    writeDimmer(dmx, base, ch, top * ms, fine);
+
+    for (let c = 0; c < cells.length; c++) {
+      const cell = cells[c];
+      const { col, dim } = lights[c];
+      let out = dmx;
+      let outFine = fine;
+      let at = base;
+      if (strip) {
+        const place = cellPlace(strip, fix.address, c);
+        if (place.universe) {
+          out = store.getBuffer(fix.universe + place.universe);
+          outFine = hue ? store.getFine?.(fix.universe + place.universe) ?? null : null;
+        }
+        at = place.shift;
+      }
+      const { cellDim, scale } = cellDrive(dim, top, ms, fixtureDimmer, cell.dimmer !== undefined, outFine ? exact : Math.round);
+      if (cell.dimmer !== undefined) put(out, outFine, at + cell.dimmer, cellDim);
+      if (input.frozen && cell.strobe !== undefined) out[at + cell.strobe] = 0;
+      writeEmitters(out, at, cell, col, scale, outFine);
+    }
+  }
+
+  function frame(given: RenderInput, reading: MusicalTime, now: number, store: FrameStore, gridOriginMs?: number): Rig<RenderFixture> {
+    const input = withInputDefaults(given);
+    const dt = Math.max(0, Math.min(0.25, (now - lastNow) / 1000));
+    lastNow = now;
+    adoptRequests(input);
+
+    const target = input.showDynamics;
+    expression = blendExpression(expression, target, dt);
+
+    const dBeats = lastReading && lastReading.epoch === reading.epoch
+      ? Math.min(4, Math.max(0, reading.beatPos - lastReading.beatPos)) : 0;
+    lastReading = reading;
+    expressionPhase = (expressionPhase + motionAdvance(dBeats, expression.motion)) % 1;
+
+    const rigNow = rigFor(input.fixtures);
+    hardwareFor(input);
+    sizeUnitBuffers(rigNow.units.length);
+
+    const effNow = effectNow(now, gridOriginMs);
+    emittedNow = now;
+    const effDt = lastEffectNow === null ? 0 : Math.max(0, effNow - lastEffectNow);
+    lastEffectNow = effNow;
+    if (effNow - lastSweep >= 1000 || effNow < lastSweep) {
+      stepper.sweep(effNow);
+      lastSweep = effNow;
+    }
+    const interval = input.safety.hdFlashIntervalMs;
+    outputGuard.setInterval(Number.isFinite(interval) && interval >= 0 ? interval : RENDER_SAFETY_DEFAULTS.hdFlashIntervalMs);
+
+    const { voices, admitted } = playingVoices(given, input, reading, now, gridPhase!);
+    const effects = !!input.effect || voices.length > 0;
+    let fb: FrameBase | null = null;
+    if (effects) {
+      cellsFor(input, rigNow);
+      const manualStrobeActive = voices.some((v) => v.spec.kind === 'strobe' && coversPatch(v, voiceCells!.ids));
+      fb = frameBaseOf(input, reading, effNow, effDt, input.safety.acknowledged, manualStrobeActive);
+      // A space built for another patch is never read with this one's unit indices.
+      fb.unitSpace = space && space.n === rigNow.units.length ? space : null;
+    }
+    const commands = takeCommands(input);
+    // The room picture paints units without a live pixel stream, below voices and overrides.
+    const art = input.programmePlaying !== false && input.safety.acknowledged && input.picture && now < input.picture.expiresAt
+      && input.picture.data instanceof Uint8Array && input.picture.data.length === rigNow.units.length * 3 ? input.picture : null;
+    const owns = input.programmePlaying !== false ? input.pictureOwns ?? null : null;
+    const ownsRoom = owns === 'room', ownsFixtures = Array.isArray(owns) && owns.length ? owns : null;
+    // A picture, or its dark, on every unit hides the base layer, so it is not drawn unless a command must reach its state.
+    const hidden = (!!art || ownsRoom) && !commands.due.length;
+
+    if (input.effect) renderBaseEffect(input, rigNow, reading, fb!, commands, hidden);
+    else {
+      commands.decide(false);
+      renderPattern(input, rigNow, reading, hidden);
+    }
+
+    let voiceTop: (EffectSlot | null)[] | null = null;
+    if (voices.length && fb) {
+      const cells = voiceCells!;
+      const winners = renderVoices(rigNow, cells.layout, { ...fb, fixtureIds: cells.ids, hardware: cellHardware(cells.layout, rigNow) }, voices, stepper, { admit: admitted });
+      voiceTop = new Array<EffectSlot | null>(rigNow.units.length).fill(null);
+      const { list } = cells.layout.units;
+      for (let k = 0; k < list.length; k++) voiceTop[list[k]] = winners[k];
+    }
+
+    // Reconcile universes each frame so readdressed fixtures take effect without another invalidation path.
+    store.sync(input.universes);
+
+    // Clear whole universes so removed or readdressed fixtures cannot leave orphan channels latched.
+    store.clearAll();
+
+    let fadeT = 1;
+    if (fade) {
+      fadeT = (now - fade.start) / fade.ms;
+      if (fadeT >= 1) fade = null;
+    }
+
+    const { fixtures } = input;
+    const ident = identifying(now);
+    const sync = syncTestEnergy(now);
+
+    const all: LightValue[][] = [];
+    const owned: (EnergyLook | null)[] = [];
+    const pictured: boolean[] = [];
+    // Deadlines use the render thread's monotonic clock, even if control snapshots stop arriving.
+    const pixels = new Map((input.safety.acknowledged ? input.pixelInputs ?? [] : [])
+      .filter((p) => now < p.expiresAt && p.data instanceof Uint8Array && p.data.length === p.width * p.height * 3)
+      .map((p) => [p.fixtureId, p]));
+    const pixelOwners: (string | null)[] = new Array(rigNow.units.length).fill(null);
+    // Room and panel inputs, including Squid GIFs, share the picture lift and optional sRGB conversion.
+    const { levels, gains } = liftFor(input);
+    const watch = !!voiceTop || baseKinds;
+    const scope = backgroundScope(input.background, rigNow.cellMaps, (i) => fixtures[i].id);
+    // With its fill on, Follow fills the main effect's gaps with its colour; outside the scope the effect plays as authored.
+    const scoped = followFilling(input.background) ? withFollow(input.background, followColourOf(input.effect, input.paletteOverride,
+      fixedColours(input.basePalette, [input.colorA, input.colorB, input.colorC, input.colorD].map((i) => COLOR_PRESETS[i]))[0])) : undefined;
+    const ownership: CellOwnership[] = [];
+    const logical: LightValue[] = [];
+    for (let i = 0; i < fixtures.length; i++) {
+      const fix = fixtures[i];
+      const background = !scope || scope[i] ? input.background : undefined, main = !scope || scope[i] ? scoped : undefined;
+      const { start, count } = rigNow.ranges[i];
+      const overridden = !!fix.override && (fix.override.enabled || fix.override.blackout);
+      const lights: LightValue[] = [];
+      const identifiedLights = ident?.ids.has(fix.id) ? identifyLights(count, now - ident.start) : null;
+      const profile = profileOf(fix), stream = pixels.get(fix.id);
+      // A grid read with its ledmap holds fewer cells than the frame, each at its own column and row.
+      const pixel = input.programmePlaying !== false && stream && profile.grid?.columns === stream.width && profile.grid.rows === stream.height
+        && !!profile.cells?.length && profile.cells.length <= stream.width * stream.height ? stream : null;
+      const painted = art && !pixel ? art : null;
+      const dark = !pixel && !painted && (ownsRoom || !!ownsFixtures?.includes(fix.id));
+      const hueGraded = !!painted && !!input.pictureGrade?.enabled && hueLamp(fix);
+      const pixelGraded = !!pixel && !!input.pictureGrade?.enabled;
+      let first: EnergyLook | null = sync;
+      for (let u = start; u < start + count; u++) {
+        const voice = sync || !voiceTop ? null : voiceTop[u];
+        const resolvedVoice = voice && composeBackground(voice.colour, voice.level, voice.background, background);
+        const top = sync ?? (voice && resolvedVoice ? { col: resolvedVoice.colour, dim: 255 * resolvedVoice.level, strobe: voice.strobe ?? 0 } : null);
+        if (top && !first) first = top;
+        let colour: Colour | null = null;
+        if (pixel && !top && !overridden) {
+          const cell = u - start, point = profile.cells![cell].at ?? { x: cell % pixel.width, y: Math.floor(cell / pixel.width) };
+          const at = (point.y * pixel.width + point.x) * 3;
+          const d = pixel.data, rb = d[at], gb = d[at + 1], bb = d[at + 2], gain = gains[Math.max(rb, gb, bb)];
+          colour = { r: levels[rb] * gain, g: levels[gb] * gain, b: levels[bb] * gain, w: 0, a: 0, uv: 0 };
+          // A panel's picture takes the grade as the room's does (a panel is no Hue lamp, so never the Hue ceiling).
+          if (pixelGraded) [colour.r, colour.g, colour.b] = gradeColour(colour.r, colour.g, colour.b, input.pictureGrade);
+          pixelOwners[u] = `pixel:${pixel.leaseId}`;
+        } else if (painted && !top && !overridden) {
+          const d = painted.data, rb = d[u * 3], gb = d[u * 3 + 1], bb = d[u * 3 + 2], gain = gains[Math.max(rb, gb, bb)];
+          const [r, g, b] = gradeColour(levels[rb] * gain, levels[gb] * gain, levels[bb] * gain, input.pictureGrade, hueGraded);
+          colour = { r, g, b, w: 0, a: 0, uv: 0 };
+          pixelOwners[u] = `picture:${painted.leaseId}`;
+        } else if (dark && !top && !overridden) {
+          colour = NO_PICTURE.colour;
+          pixelOwners[u] = pictureLast[u] ?? 'picture:none';
+        }
+        if (colour && !dark) pictureLast[u] = pixelOwners[u]!;
+        lights.push(lightOf(u, fix, top, fadeT, target, colour, background, input.programmePlaying === false, main, dark));
+        const kind = top ? (voice ? voice.kind ?? null : null) : overridden || pixelOwners[u] ? null : baseKind[u];
+        topKind[u] = watch ? kind : null;
+        const owner = sync ? 'sync' : voice?.owner ?? (overridden ? 'override' : pixelOwners[u]
+          ?? (input.programmePlaying === false ? 'background' : input.effect ? baseOwner[u] ?? 'base:excluded' : `legacy:${input.pattern}`));
+        const cut = kind === 'energy.kill' || !voice && !sync && (!!fix.override?.blackout
+          || input.programmePlaying !== false && !pixelOwners[u] && target?.level === 0 && !fix.override?.enabled);
+        ownership[u] = { owner, kind: input.programmePlaying === false && !voice ? null : topKind[u], cut };
+        if (identifiedLights) {
+          const identified = identifiedLights[u - start];
+          lights[lights.length - 1] = { ...identified, strobe: 0 };
+          ownership[u] = { owner: 'identify', kind: null, cut: false };
+        }
+        logical[u] = lights[lights.length - 1];
+      }
+      owned.push(first);
+      pictured.push(!!pixel || !!painted || dark);
+      all.push(lights);
+    }
+    drawStrobes(input, rigNow, all, owned, pictured, reading);
+    pictureHold.apply(!!input.frozen, !!input.heldUnavailable, holdKeys, logical, ownership);
+    if (input.masterBlackout) {
+      outputGuard.blackout();
+      for (const unit of emittedUnits) {
+        outputGuard.measuredLight(unit.id, COLOR_PRESETS[14], 0, now, capabilities[unit.fixture], 'blackout', true, unit.measure);
+      }
+      outputGuard.commitRoom(0, now, !!input.flashLimit);
+      return rigNow;
+    }
+    if (capabilities.length) {
+      if (retainedHardwareIds !== guardUnitIds) {
+        outputGuard.retain(guardUnitSet);
+        retainedHardwareIds = guardUnitIds;
+      }
+      for (let i = 0; i < fixtures.length; i++) for (let c = 0; c < all[i].length; c++) {
+        const id = guardUnitIds[rigNow.ranges[i].start + c];
+        const light = all[i][c];
+        const { owner, cut } = ownership[rigNow.ranges[i].start + c];
+        const guardedLight = outputGuard.light(id, light.col, light.dim, now, capabilities[i], owner, cut);
+        light.col = guardedLight.colour; light.dim = guardedLight.dim;
+      }
+    }
+    for (let i = 0; i < fixtures.length; i++) {
+      const scale = mastersOf(input, fixtures[i]), start = rigNow.ranges[i].start;
+      for (let c = 0; c < all[i].length; c++) {
+        const light = all[i][c], u = start + c;
+        light.dim = outputGuard.effectLevel(guardUnitIds[u], light.dim, scale, ownership[u].kind, now);
+      }
+    }
+    // With the limit off the room's light is still followed: switched on, the limit holds a light already changing.
+    if (input.flashLimit) limitFlashes(input, all, now);
+    else outputGuard.commitRoom(rigLuminance(input, all), now, false);
+    for (const unit of emittedUnits) {
+      const { owner, cut } = ownership[rigNow.ranges[unit.fixture].start + unit.cell];
+      unit.owner = owner; unit.cut = cut;
+    }
+    for (let i = 0; i < fixtures.length; i++) {
+      const cells = rigNow.cellMaps[i];
+      if (cells) writeBar(input, store, fixtures[i], cells, all[i], owned[i], now, pictured[i]);
+      else writePar(input, store, fixtures[i], all[i][0], owned[i], now, pictured[i]);
+    }
+    return rigNow;
+  }
+
+  function rigLuminance(input: RenderInput, all: LightValue[][], gain = 1): number {
+    if (!all.length) return 0;
+    let sum = 0;
+    for (let i = 0; i < all.length; i++) {
+      const fix = input.fixtures[i], profile = profileOf(fix);
+      sum += fixtureLuminance(all[i], profile, rig?.cellMaps[i] ?? profile.cells?.map((c) => c.channelMap), mastersOf(input, fix), gain);
+    }
+    return sum / all.length;
+  }
+
+  function limitFlashes(input: RenderInput, all: LightValue[][], now: number): void {
+    limitRoomFlashes(outputGuard, (gain) => rigLuminance(input, all, gain), (gain) => {
+      for (const lights of all) for (const light of lights) light.dim = Math.min(255, light.dim * gain);
+    }, now);
+  }
+
+  return {
+    frame,
+    invalidateRig() { rig = null; },
+    command(seq, cmd, arg, intent = null) {
+      commandQueue.push({ seq, cmd, arg, intent });
+    },
+    takeCommandResults() {
+      const out = commandResults;
+      commandResults = [];
+      return out;
+    },
+    rejectCommands(status) {
+      for (const c of commandQueue.splice(0)) {
+        const duplicate = c.seq <= processedSeq;
+        if (!duplicate) processedSeq = Math.max(processedSeq, c.seq);
+        commandResults.push({ seq: c.seq, status: duplicate ? 'duplicate' : status });
+      }
+    },
+    commandStatus() { return { processed: processedSeq, applied: appliedSeq }; },
+    roomChanges() { return outputGuard.roomChanges; },
+    setSpace(next) { space = next ?? null; },
+  };
+}
+
+function writeEmitters(dmx: Dmx, base: number, ch: ChannelMap, col: Colour, scale: number, fine: Fine = null): void {
+  const v = outputEmitters(col, scale, ch, fine ? exact : Math.round);
+  if (ch.red !== undefined)       put(dmx, fine, base + ch.red, v.r);
+  if (ch.green !== undefined)     put(dmx, fine, base + ch.green, v.g);
+  if (ch.blue !== undefined)      put(dmx, fine, base + ch.blue, v.b);
+  if (ch.white !== undefined)     put(dmx, fine, base + ch.white, v.w);
+  if (ch.amber !== undefined)     put(dmx, fine, base + ch.amber, v.a);
+  if (ch.coolWhite !== undefined) put(dmx, fine, base + ch.coolWhite, v.w);
+  if (ch.warmWhite !== undefined) put(dmx, fine, base + ch.warmWhite, v.a);
+  if (ch.uv !== undefined)        put(dmx, fine, base + ch.uv, v.uv);
+}
+
+export {
+  createRenderer,
+  SYNC_FLASH_MS,
+  softStrobeHz,
+  softStrobeLit,
+  writeDimmer,
+  SOFT_STROBE_MAX_HZ,
+};

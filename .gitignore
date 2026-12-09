@@ -1,0 +1,21 @@
+node_modules
+.render-reference/
+.env
+
+# Local settings include secrets.
+config/
+
+logs/
+__pycache__/
+
+# Generated client build.
+public/app.bundle.js
+public/app.bundle.js.map
+public/chunks/
+
+.claude/settings.local.json
+
+.venv/
+
+test-results/
+

@@ -1,0 +1,508 @@
+import type { EffectColours } from '../shared/effect-colours.ts';
+import { DEFAULT_BACKGROUND } from '../shared/background.ts';
+import type { BackgroundSettings } from '../shared/background.ts';
+import { control } from './control.ts';
+import { isHueProfile } from '../shared/hue-lamp.ts';
+import { BUILTIN_PROFILE_ID, BUILTIN_PROFILE_IDS, getProfile, listProfiles, profilesRevision } from './profiles.ts';
+import { settings } from './settings.ts';
+import * as universes from './universes.ts';
+import { COLOR_PRESETS, DEFAULT_PATTERN, PATTERNS, PRESET_ROWS, STROBE_FUNCTIONS, ENERGY_EFFECTS } from './presets.ts';
+import { OFFERED_PALETTES } from './palette-catalogue.ts';
+import type { PaletteBody } from '../shared/palette-model.ts';
+import { PALETTES } from './palettes.ts';
+import { conductor } from './conductor.ts';
+import { isArmed } from './armed.ts';
+import { wledStatus } from './wled-watch.ts';
+import { liveStatusAll as hueStatus } from './hue.ts';
+import { pictureInput, pictureState } from './picture-live.ts';
+import { safety } from './safety.ts';
+import { HttpError } from '../errors.ts';
+import { footprintOf, universesOf, isInternalUniverse, placeAddressless } from '../shared/placement.ts';
+import { FAMILIES } from '../shared/effects/index.ts';
+import { toHex } from '../shared/effects/palette.ts';
+import { HOLD_STROBE } from '../shared/look-math.ts';
+import { VoiceManager } from './voices.ts';
+import { EnergyHold } from './energy-hold.ts';
+import { Strobe, STROBE_VOICE_ID } from './strobe.ts';
+import { MatrixBoard } from './matrix.ts';
+import type { Settings } from './settings.ts';
+import type { ClockSource, TempoMode } from './conductor.ts';
+import type { Colour, Fixture, PixelMap, Point, Profile, ShowDynamics } from '../types/rig.ts';
+
+/** Where a running pattern counts its steps from, in the clock epoch it belongs to (patch.ts). */
+export interface PatternAnchor {
+  step: number;
+  epoch: number;
+}
+
+export interface ShowState {
+  background: BackgroundSettings;
+  artnet: Settings['artnet'];
+  bpm: number;
+  /** Whether the clock follows the music or holds `bpm` (settings `clock.tempoMode`). */
+  tempoMode: TempoMode;
+  beatDivision: number;
+  running: boolean;
+  pattern: string;
+  colorA: number;
+  colorB: number;
+  colorC: number;
+  colorD: number;
+  masterDimmer: number;
+  masterBlackout: boolean;
+  /** Three large-area flashes a second at most (settings `safety.flashLimit`). */
+  flashLimit: boolean;
+  strobeSpeed: number;
+  strobeFunction: string;
+  /** The latched energy effect's id, or null; read off its voice (latchEnergy), held over or not. */
+  energyOverride: string | null;
+  /** The energy effect playing over the latch, or null: the energy hold's, a pad's or the API's (energy-hold.ts over()). */
+  heldEnergy: string | null;
+  palette: string | null;
+  /** Colours every effect plays instead of its own and the slots (the active palette override), or null. */
+  paletteOverride: Colour[] | null;
+  paletteOverrideId: string | null;
+  effectColours: EffectColours | null;
+  basePalette: PaletteBody | null;
+  overridePalette: PaletteBody | null;
+  fixtures: Fixture[];
+  nextFixtureId: number;
+  showDynamics: ShowDynamics | null;
+  split: number | null;
+  pixelMap: PixelMap;
+  pixelPattern: string | null;
+  pixelSpan: number | null;
+  pixelFrom: number | null;
+  panelPattern: string | null;
+  patternAnchor: PatternAnchor | null;
+}
+
+/** A fixture as a client sees it: its universe and trim filled in. */
+export type ClientFixture = Fixture & { universe: number; maxBrightness: number };
+
+const DEFAULT_ADDRESSES = [1, 13, 25, 37];
+
+const state: ShowState = {
+  background: structuredClone(DEFAULT_BACKGROUND),
+  // The default universe: new fixtures land on it.
+  artnet: settings.group('artnet'),
+  bpm: 120,
+  // The clock's default; apply.ts restores the stored mode through applyPatch, which tells the clock.
+  tempoMode: 'auto',
+  beatDivision: 1,
+  running: false,
+  pattern: DEFAULT_PATTERN,
+  colorA: 0,
+  colorB: 6,
+  colorC: 4,
+  colorD: 8,
+  masterDimmer: 255,
+  masterBlackout: false,
+  flashLimit: settings.group('safety').flashLimit,
+  strobeSpeed: 0,
+  strobeFunction: 'standard',
+  energyOverride: null,
+  heldEnergy: null,
+  // Only a label for the look the slots came from: null once a slot is written by hand.
+  palette: null,
+  // Rolled once when set, so a palette's random entries do not re-roll each frame.
+  paletteOverride: null,
+  paletteOverrideId: null,
+  effectColours: null,
+  basePalette: null,
+  overridePalette: null,
+  fixtures: [],
+  // Hue, MIDI and cues refer to fixtures by id, so ids survive deletes and reorders.
+  nextFixtureId: 4,
+  showDynamics: null,
+  // The auto show's split: the group holding a wash while the rest run the pattern.
+  split: null,
+  // Across the stage, along each bar, or mirrored about the centre.
+  pixelMap: 'stage',
+  // The bars' own picture while the pars run `pattern` (null: `pattern` everywhere), and its span.
+  pixelPattern: null,
+  pixelSpan: null,
+  // How far through its span the picture starts, so a build-up's fill carries across its scenes.
+  pixelFrom: null,
+  // The WLED panels' own picture; null and they are bars like any other.
+  panelPattern: null,
+  patternAnchor: null,
+};
+
+state.fixtures = Array.from({ length: 4 }, (_, i) => ({
+  id: i,
+  label: `PAR ${i + 1}`,
+  address: DEFAULT_ADDRESSES[i],
+  universe: state.artnet.universe,
+  profileId: BUILTIN_PROFILE_ID,
+  // A trim, not a look: 255 is none, 128 halves every level, whatever drives the fixture.
+  maxBrightness: 255,
+  override: null,
+}));
+
+// Every effect over the base look, pads to API, in one manager on the monotonic clock.
+const voiceListeners = new Set<() => void>();
+
+const voices = new VoiceManager({
+  beforeLaunch: () => control.requirePads(),
+  now: () => performance.now(),
+  // The beat the engine reads next, the grid line and the tempo from one reading.
+  reading: () => conductor.peek(),
+  acknowledged: () => safety.acknowledged(),
+  anyRunning: () => state.running,
+  onChange: voicesChanged,
+  // No route latches a strobe past the configured cap, whichever launches it.
+  strobeLatchMs: () => settings.get('safety.strobeMaxLatchSec') * 1000,
+});
+
+const legacyEnergy = new EnergyHold(() => {}, voices);
+const strobe = new Strobe(voices, settings, safety);
+const matrix = new MatrixBoard({ voices, acknowledged: () => safety.acknowledged() });
+
+function voicesChanged(): void {
+  legacyEnergy.sync();
+  // A latch kept under a strobe hold comes back when the hold ends.
+  strobe.sync();
+  // The matrix board's voice stopped from outside takes its cells with it.
+  matrix.sync();
+  mirrorEnergy();
+  reconcileFreeClock();
+  for (const fn of [...voiceListeners]) {
+    try { fn(); } catch (err) { console.warn(`[voices] listener: ${err instanceof Error ? err.message : String(err)}`); }
+  }
+}
+
+/** The state's energy fields, from their voices: the latch, and any voice of an energy effect over it. */
+function mirrorEnergy(): void {
+  state.heldEnergy = legacyEnergy.over();
+  state.energyOverride = legacyEnergy.latched();
+}
+
+// The palette strobe replaces the manual one; clearing leaves it, as scenes and cues clear constantly.
+function latchEnergy(effect: string | null): void {
+  legacyEnergy.latch(effect);
+  if (effect === HOLD_STROBE) voices.stop(STROBE_VOICE_ID);
+  mirrorEnergy();
+}
+
+/** Called after the state's fields follow each voice change; returns the unsubscribe. */
+function onVoicesChange(fn: () => void): () => void {
+  voiceListeners.add(fn);
+  return () => { voiceListeners.delete(fn); };
+}
+
+// What the free clock was last told. It starts running, as the patterns do.
+let freeClockRunning = false;
+
+/**
+ * Whether the free tap clock runs: while the patterns run and while any voice
+ * is launched (one waiting for its grid line too), so a pad pressed with the
+ * patterns stopped still counts its beats — and starts nothing else.
+ */
+function freeClockRuns(): boolean {
+  return state.running || voices.size > 0;
+}
+
+/** `force` tells the clock even when nothing changed. */
+function reconcileFreeClock(force = false): void {
+  const want = freeClockRuns();
+  if (!force && want === freeClockRunning) return;
+  freeClockRunning = want;
+  conductor.setRunning(want);
+}
+
+/** A fixture's brightness trim, tolerating a show saved before there was one. */
+function maxBrightnessOf(fixture: Pick<Fixture, 'maxBrightness'>): number {
+  return Number.isInteger(fixture.maxBrightness) ? fixture.maxBrightness as number : 255;
+}
+
+/** The universe a fixture lives on, tolerating a show saved before universes. */
+function universeOf(fixture: Pick<Fixture, 'universe'>): number {
+  return Number.isInteger(fixture.universe) ? fixture.universe as number : state.artnet.universe;
+}
+
+// The default universe always goes out, or a node streaming a moment ago holds its last look.
+function activeUniverses(): number[] {
+  const active = new Set([state.artnet.universe]);
+  for (const fix of state.fixtures) for (const u of universesOf(universeOf(fix), getProfile(fix))) active.add(u);
+  return [...active].sort((a, b) => a - b);
+}
+
+// The internal universes hold fixtures with no DMX address and never go out (shared/placement.ts).
+function wireUniverses(): number[] {
+  return activeUniverses().filter((u) => !isInternalUniverse(u));
+}
+
+// Called on every patch change: cheap, and a no-op when nothing moved.
+function placeAddresslessFixtures(fixtures: Fixture[] = state.fixtures,
+  profileOf: (fixture: Pick<Fixture, 'profileId'>) => Profile = getProfile): boolean {
+  return placeAddressless(fixtures, profileOf);
+}
+
+// Holds edits to the output cap before the render loop; profileOf can be an incoming show's profiles.
+// The default universe counts as used, since new fixtures land on it.
+function countUniverses(fixtures: readonly Pick<Fixture, 'universe' | 'profileId'>[],
+  profileOf: (fixture: Pick<Fixture, 'profileId'>) => Profile = getProfile): number {
+  const seen = new Set([state.artnet.universe]);
+  for (const fix of fixtures) {
+    const universe = Number.isInteger(fix.universe) ? fix.universe as number : state.artnet.universe;
+    for (const u of universesOf(universe, profileOf(fix))) seen.add(u);
+  }
+  return seen.size;
+}
+
+function getFixture(id: number): Fixture | null {
+  return state.fixtures.find((fixture) => fixture.id === id) || null;
+}
+
+function allocateFixtureId(): number {
+  const highest = state.fixtures.reduce((max, fixture) => Math.max(max, fixture.id), -1);
+  const id = Math.max(state.nextFixtureId, highest + 1);
+  if (!Number.isSafeInteger(id) || id >= Number.MAX_SAFE_INTEGER) {
+    throw new HttpError(400, 'No more fixture ids available');
+  }
+  state.nextFixtureId = id + 1;
+  return id;
+}
+
+// Read per universe every feed frame, so kept until an input changes. The patch is edited in place, so the
+// key is the values: each fixture's universe, address and profile id, the default universe, the profiles' revision.
+let sizeKey: unknown[] = [];
+let sizes = new Map<number, number>();
+
+function snapshotSizes(): Map<number, number> {
+  const fixtures = state.fixtures;
+  let same = sizeKey.length === 2 + fixtures.length * 3 && sizeKey[0] === profilesRevision() && sizeKey[1] === state.artnet.universe;
+  for (let i = 0; same && i < fixtures.length; i++) {
+    const f = fixtures[i], at = 2 + i * 3;
+    same = sizeKey[at] === f.universe && sizeKey[at + 1] === f.address && sizeKey[at + 2] === f.profileId;
+  }
+  if (same) return sizes;
+  sizeKey = [profilesRevision(), state.artnet.universe, ...fixtures.flatMap((f) => [f.universe, f.address, f.profileId])];
+  sizes = new Map();
+  for (const fix of fixtures) {
+    for (const part of footprintOf(universeOf(fix), fix.address, getProfile(fix))) {
+      if (part.last > (sizes.get(part.universe) ?? 0)) sizes.set(part.universe, part.last);
+    }
+  }
+  return sizes;
+}
+
+/** How many channels of `universe` are worth showing in the monitor. */
+function getDmxSnapshotSize(universe: number): number {
+  return Math.min(universes.UNIVERSE_SIZE, snapshotSizes().get(universe) ?? 0);
+}
+
+// Screens keeping their own beat carry it on as beatPos + (now − at) / 60000 × bpm.
+function clockState(): { source: ClockSource; bpm: number; byHand: boolean; beatPos: number; epoch: number; at: number } {
+  const { beatPos, epoch } = conductor.phase();
+  const at = Date.now();
+  return { ...conductor.status(), byHand: conductor.byHand(), beatPos, epoch, at };
+}
+
+// The heavyweight fields (the live input, pads, cues), from the integrations.
+let extrasProvider: () => Record<string, unknown> = () => ({});
+
+function setExtrasProvider(fn: () => Record<string, unknown>): void { extrasProvider = fn; }
+
+// One id space: `pattern` may name a legacy pattern or a built-in effect preset.
+const PATTERN_CATALOG = [...PATTERNS, ...PRESET_ROWS];
+
+// Fixed at boot, so sent once per connection rather than in every broadcast.
+function getCatalogs() {
+  return {
+    colorPresets: COLOR_PRESETS,
+    patterns: PATTERN_CATALOG,
+    energyEffects: ENERGY_EFFECTS,
+    strobeFunctions: STROBE_FUNCTIONS,
+    palettes: PALETTES,
+    families: FAMILIES,
+    builtinPalettes: OFFERED_PALETTES,
+    // So the UI offers no Remove for a profile the server refuses to delete.
+    builtinProfileIds: [...BUILTIN_PROFILE_IDS],
+    // A fixture on a Hue profile has no DMX address by default, so the patch does not ask for one.
+    hueProfileIds: Object.values(listProfiles()).filter(isHueProfile).map((profile) => profile.id),
+  };
+}
+
+// Copies, not references: these leave the module.
+function wireFixture(f: Fixture) {
+  return { ...f, universe: universeOf(f), maxBrightness: maxBrightnessOf(f), position: f.position ? { ...f.position } : null };
+}
+
+// The rig's data, every profile's cells and every mapped point: 98 % of the state's bytes, changed by an edit,
+// not by the show. The live state carries only rigRevision; this goes in the full state and to whoever asks.
+function getRigState() {
+  return { fixtures: state.fixtures.map(wireFixture), profiles: { ...listProfiles() } };
+}
+
+type PointCopy = { x: number; y: number; height: number | undefined };
+const fixturesSeen = { key: '', revision: 0, points: [] as (PointCopy[] | null)[] };
+
+function samePoints(seen: PointCopy[] | null | undefined, points: readonly Point[] | undefined): boolean {
+  if (!points) return seen === null;
+  if (!seen || seen.length !== points.length) return false;
+  for (let i = 0; i < points.length; i++) {
+    const a = points[i], b = seen[i];
+    if (a.x !== b.x || a.y !== b.y || a.height !== b.height) return false;
+  }
+  return true;
+}
+
+// Moves whenever the wire fixtures' JSON would: every field but the points stringified, the points (strict
+// { x, y, height }) compared by coordinate against a copy, so thousands of them are not stringified per broadcast.
+function fixturesRevision(): number {
+  const fixtures = state.fixtures, seen = fixturesSeen.points;
+  let changed = seen.length !== fixtures.length;
+  let key = '';
+  for (let i = 0; i < fixtures.length; i++) {
+    const f = fixtures[i], points = f.geometry?.points;
+    const wire = wireFixture(f);
+    if (points) wire.geometry = { ...f.geometry!, points: undefined };
+    key += `${JSON.stringify(wire)}\n`;
+    if (!samePoints(seen[i], points)) {
+      seen[i] = points ? points.map(({ x, y, height }) => ({ x, y, height })) : null;
+      changed = true;
+    }
+  }
+  seen.length = fixtures.length;
+  if (changed || key !== fixturesSeen.key) {
+    fixturesSeen.key = key;
+    fixturesSeen.revision++;
+  }
+  return fixturesSeen.revision;
+}
+
+/** Per rig key, a number that moves whenever its contents do. */
+function rigSignatures(): { fixtures: number; profiles: number } {
+  return { fixtures: fixturesRevision(), profiles: profilesRevision() };
+}
+
+// From the clock, so a restarted server does not reuse a revision a client still holds.
+const rigSeen = { fixtures: -1, profiles: -1, revision: Date.now() };
+
+/** Moves whenever the fixtures or the profiles change. */
+function rigRevision(): number {
+  const { fixtures, profiles } = rigSignatures();
+  if (fixtures !== rigSeen.fixtures || profiles !== rigSeen.profiles) {
+    rigSeen.fixtures = fixtures;
+    rigSeen.profiles = profiles;
+    rigSeen.revision++;
+  }
+  return rigSeen.revision;
+}
+
+/** The rig keys as the publisher reads them: cheap signatures, and the values only when one moved. */
+const rigSource = { signatures: rigSignatures, values: getRigState };
+
+// The catalogues go once on connect, dmxSnapshot on its own channel and the rig's data with getRigState: none is here.
+function getLiveState() {
+  return {
+    control: control.snapshot(),
+    // Copies, not references: these leave the module.
+    artnet: { ...state.artnet },
+    bpm: state.bpm,
+    clock: clockState(),
+    tempoMode: state.tempoMode,
+    beatDivision: state.beatDivision,
+    running: state.running,
+    pattern: state.pattern,
+    colorA: state.colorA,
+    colorB: state.colorB,
+    colorC: state.colorC,
+    colorD: state.colorD,
+    masterDimmer: state.masterDimmer,
+    background: structuredClone(state.background),
+    masterBlackout: state.masterBlackout,
+    flashLimit: state.flashLimit,
+    strobeSpeed: state.strobeSpeed,
+    strobeFunction: state.strobeFunction,
+    pixelMap: state.pixelMap,
+    pixelPattern: state.pixelPattern,
+    panelPattern: state.panelPattern,
+    energyOverride: state.heldEnergy ?? state.energyOverride,
+    // The hidden latch under a hold too.
+    voices: voices.list(),
+    palette: state.palette,
+    // Hex on the wire, as a palette is written everywhere else.
+    paletteOverride: state.paletteOverride ? state.paletteOverride.map(toHex) : null,
+    paletteOverrideId: state.paletteOverrideId,
+    effectColours: state.effectColours,
+    basePalette: state.basePalette,
+    overridePalette: state.overridePalette,
+    safety: safety.status(),
+    strobe: strobe.status(),
+    matrix: matrix.status(),
+    universes: wireUniverses(),
+    // A remote lights its arm button by this.
+    armed: isArmed(),
+    // Pages pause their preview after the same minutes without input.
+    idleStopMin: settings.get('outputs.idleStopMin'),
+    picture: { ...settings.group('picture'), input: pictureInput.status(), unmet: pictureState.unmet },
+    rigRevision: rigRevision(),
+    // Labels for the patch table and inspector; never the keys.
+    hueStrobe: settings.group('hue').strobe ?? 'flash',
+    hardware: settings.group('hardware'),
+    hueBridges: settings.group('hue').bridges.map(({ id, label, host, enabled }) => ({ id, label, host, enabled })),
+    // HA's sensor.lightshow polls this state, so a board ignoring the show is said where HA reads.
+    wled: wledStatus(),
+    hue: hueStatus(),
+    ...extrasProvider(),
+  };
+}
+
+// Keyed by universe, internal ones too: the swatches and stage show a Hue lamp's colour from them.
+function getDmxSnapshot(): Record<number, number[]> {
+  const out: Record<number, number[]> = {};
+  for (const universe of activeUniverses()) {
+    const size = getDmxSnapshotSize(universe);
+    out[universe] = Array.from(universes.getBuffer(universe).subarray(0, size));
+  }
+  return out;
+}
+
+// Views onto the engine's buffers, for the binary DMX feed (shared/dmx-frame.ts).
+function getDmxUniverses(): [number, Uint8Array][] {
+  return activeUniverses().map((universe) => [universe, universes.getBuffer(universe).subarray(0, getDmxSnapshotSize(universe))]);
+}
+
+// The three incremental parts reassembled, so there is no second field list to drift.
+function getClientState() {
+  return {
+    ...getLiveState(),
+    ...getRigState(),
+    ...getCatalogs(),
+    dmxSnapshot: getDmxSnapshot(),
+  };
+}
+
+export {
+  state,
+  voices,
+  legacyEnergy,
+  strobe,
+  matrix,
+  latchEnergy,
+  onVoicesChange,
+  freeClockRuns,
+  reconcileFreeClock,
+  universeOf,
+  maxBrightnessOf,
+  activeUniverses,
+  wireUniverses,
+  placeAddresslessFixtures,
+  countUniverses,
+  getFixture,
+  allocateFixtureId,
+  getDmxSnapshotSize,
+  getClientState,
+  getLiveState,
+  getRigState,
+  rigRevision,
+  rigSource,
+  clockState,
+  getCatalogs,
+  getDmxSnapshot,
+  getDmxUniverses,
+  setExtrasProvider,
+};

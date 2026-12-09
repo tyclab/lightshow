@@ -1,0 +1,213 @@
+// Computed preview emitter values compared with renderer buffers on synthetic fixtures.
+
+import test from 'node:test';
+import assert from 'node:assert';
+
+import { state } from '../../src/server/state.ts';
+import * as universes from '../../src/server/universes.ts';
+import { getProfile } from '../../src/server/profiles.ts';
+import { startEngine, stopEngine } from '../../src/server/engine.ts';
+import { conductor } from '../../src/server/conductor.ts';
+import { applyPatch } from '../../src/server/patch.ts';
+import { COLOR_PRESETS } from '../../src/server/presets.ts';
+import { createPreviewSampler } from '../../src/shared/preview.ts';
+
+const FRAME_MS = 25;
+const frames = (n = 3) => new Promise((r) => setTimeout(r, FRAME_MS * n + 20));
+
+const EMITTERS = ['red', 'green', 'blue', 'white', 'amber', 'uv'];
+const AS_KEY = { red: 'r', green: 'g', blue: 'b', white: 'w', amber: 'a', uv: 'uv' };
+
+/** What the rig is actually driving the first fixture's emitters at. */
+function rigEmitters() {
+  const fix = state.fixtures[0];
+  const buf = universes.getBuffer(fix.universe ?? state.artnet.universe);
+  const ch = getProfile(fix).channelMap;
+  const base = fix.address - 1;
+  const out = {};
+  for (const name of EMITTERS) {
+    if (ch[name] !== undefined) out[AS_KEY[name]] = buf[base + ch[name]];
+  }
+  return out;
+}
+
+/** The same look, resolved by the browser's sampler instead. */
+function previewEmitters(colorA) {
+  const sample = createPreviewSampler({ pattern: 'solid', colorA, bpm: 120, beatDivision: 1 });
+  const [first] = sample(10, [{ maxBrightness: 255 }], COLOR_PRESETS);
+  const out = {};
+  for (const name of EMITTERS) out[AS_KEY[name]] = first[AS_KEY[name]];
+  return out;
+}
+
+/** Only the emitters this fixture's profile actually has. */
+const comparable = (rig, preview) => {
+  const picked = {};
+  for (const key of Object.keys(rig)) picked[key] = preview[key];
+  return picked;
+};
+
+test.before(() => {
+  state.artnet.enabled = false;
+  state.masterBlackout = false;
+  // Master at full, so the one thing the preview deliberately ignores cannot
+  // account for a difference. Everything else must match exactly.
+  applyPatch({
+    pattern: 'solid', running: true, masterDimmer: 255, colorA: 1,
+    masterBlackout: false, showDynamics: null, energyOverride: null,
+  });
+  startEngine();
+});
+
+test.after(async () => {
+  await stopEngine();
+});
+
+test('a plain lit look previews as the rig drives it', async () => {
+  applyPatch({ colorA: 3, energyOverride: null, masterDimmer: 255, masterBlackout: false });
+  conductor.tap();
+  await frames();
+
+  const rig = rigEmitters();
+  assert.ok(Object.keys(rig).length > 0, 'the test fixture should have emitters');
+  assert.deepStrictEqual(comparable(rig, previewEmitters(3)), rig);
+});
+
+test('a split look rehearses as the rig plays it', () => {
+  const sample = createPreviewSampler({ pattern: 'solid', colorA: 0, colorB: 5, bpm: 120, beatDivision: 1, split: 1 });
+  const rig = [{ group: 'front' }, { group: 'back' }, {}];
+  const out = sample(100, rig, COLOR_PRESETS);
+  assert.deepStrictEqual(out.map((c) => [c.r, c.b]), [[255, 0], [0, 255], [255, 0]]);
+});
+
+test('a look steps at its own tempo', () => {
+  const sample = createPreviewSampler({ pattern: 'chase', colorA: 1, colorB: 5, bpm: 120, beatDivision: 1 });
+  const rig = [{}, {}, {}, {}];
+  const brightness = (c) => Math.max(c.r, c.g, c.b, c.w, c.a);
+  const lit = (ms) => sample(ms, rig, COLOR_PRESETS).findIndex((c) => brightness(c) > 200);
+  assert.deepStrictEqual([lit(250), lit(750), lit(1250), lit(1750)], [0, 1, 2, 3], 'a step every half second');
+});
+
+// ── LED bars ────────────────────────────────────────────────────────────────
+// The preview answers per light — one entry per par, one per cell of a bar —
+// through the same pattern layer as the rig, so a wave rehearsed along a bar
+// is the wave the bar will play.
+
+import { registerProfile, unregisterProfile, getProfile as profileFor } from '../../src/server/profiles.ts';
+import { buildRig } from '../../src/shared/rig.ts';
+import { renderFrame, resizeFixtureBuffers } from '../../src/server/engine.ts';
+import { EXPRESSION_REST } from '../../src/shared/look-math.ts';
+
+const BARE_BAR = {
+  id: 'parity-bar', name: 'Parity bar', channelCount: 24, channelMap: {},
+  cells: Array.from({ length: 8 }, (_, i) => ({ channelMap: { red: i * 3, green: i * 3 + 1, blue: i * 3 + 2 } })),
+};
+
+test('rig and preview agree on every cell of a bar', () => {
+  const realNow = performance.now;
+  let now = 1e9;
+  performance.now = () => now;
+  registerProfile(BARE_BAR);
+  const before = state.fixtures;
+  let beat = 0;
+  conductor.setLiveSource(() => ({ beatPos: beat, bpm: 120 }));
+  try {
+    stopEngine();                                   // one frame at a time from here
+    state.fixtures = [
+      { id: 0, label: 'Par', address: 1, universe: 0, profileId: 'cameo-root-par-6-12ch', maxBrightness: 255, override: null, position: { x: 15, y: 40 } },
+      { id: 1, label: 'Bar', address: 13, universe: 0, profileId: 'parity-bar', maxBrightness: 200, override: null, position: { x: 55, y: 40 }, geometry: { length: 40, angle: 0 } },
+    ];
+    resizeFixtureBuffers();
+    const rig = buildRig(state.fixtures, profileFor);
+    for (const pattern of ['wave', 'rainbow', 'chase', 'solid', 'gradient', 'comet', 'burst', 'plasma', 'meter']) {
+      const look = { pattern, colorA: 1, colorB: 5, colorC: 3, colorD: 8, bpm: 120, beatDivision: 2, split: null };
+      const sample = createPreviewSampler(look);
+      beat = 0;
+      now += 10000;
+      // The stand-in deck keeps the beat, at the look's 120 BPM. Typed into
+      // the patch, the BPM would take the tempo from the deck by hand.
+      const { bpm: _tempo, ...onDeck } = look;
+      applyPatch({ ...onDeck, running: true, masterDimmer: 255, masterBlackout: false, energyOverride: null, showDynamics: null });
+      for (beat = 0.1; beat < 6; beat += 0.25) {
+        now += 125;
+        renderFrame();
+        const preview = sample(beat * 500, state.fixtures, COLOR_PRESETS, rig);
+        assert.strictEqual(preview.length, 9, 'one light for the par, eight for the bar');
+        const dmx = universes.getBuffer(0);
+        assert.deepStrictEqual([dmx[3], dmx[4], dmx[5]], [preview[0].r, preview[0].g, preview[0].b], `${pattern} par at ${beat}`);
+        for (let c = 0; c < 8; c++) {
+          const at = 12 + c * 3;
+          assert.deepStrictEqual([dmx[at], dmx[at + 1], dmx[at + 2]], [preview[1 + c].r, preview[1 + c].g, preview[1 + c].b],
+            `${pattern} cell ${c + 1} at beat ${beat}`);
+        }
+      }
+    }
+  } finally {
+    conductor.setLiveSource(null);
+    state.fixtures = before;
+    resizeFixtureBuffers();
+    unregisterProfile('parity-bar');
+    performance.now = realNow;
+    startEngine();
+  }
+});
+
+// The rig always hands ribbon and ensemble its expression channel — resting
+// values when no show is feeding it. The preview used to hand them nothing, so
+// they fell back to defaults of their own and rehearsed a different ribbon.
+test('the expressive patterns rehearse without a show as the rig plays them', () => {
+  const rig = [{ maxBrightness: 255 }, { maxBrightness: 255 }, { maxBrightness: 255 }, { maxBrightness: 255 }, { maxBrightness: 255 }];
+  for (const pattern of ['ribbon', 'ensemble']) {
+    const look = { pattern, colorA: 1, colorB: 5, colorC: 1, colorD: 5, bpm: 120, beatDivision: 1 };
+    const bare = createPreviewSampler({ ...look, showDynamics: null });
+    const resting = createPreviewSampler({ ...look, showDynamics: { ...EXPRESSION_REST } });
+    for (const t of [0, 700, 1900]) {
+      assert.deepStrictEqual(bare(t, rig, COLOR_PRESETS), resting(t, rig, COLOR_PRESETS), `${pattern} at ${t} ms`);
+    }
+  }
+});
+
+// The unit space (room metres) reaches both paths; a look that does not read it is unchanged by it.
+test('solid previews as the rig drives it, with and without a unit space', async () => {
+  const { createRenderer } = await import('../../src/server/renderer.ts');
+  const { profilesRevision } = await import('../../src/server/profiles.ts');
+  const { buildRig } = await import('../../src/shared/rig.ts');
+  const { buildUnitSpace } = await import('../../src/shared/space.ts');
+  const { lookInput } = await import('../../scripts/golden-party-looks.js');
+  const { syntheticRig } = await import('../../scripts/golden-frames.js');
+  const pars = syntheticRig().fixtures.slice(0, 6);
+  const rig = buildRig(pars, getProfile);
+  const red = getProfile(pars[0]).channelMap.red;
+  for (const space of [null, buildUnitSpace(rig, syntheticRig().room)]) {
+    const renderer = createRenderer({ profileOf: getProfile, profilesRevision, now: 0 });
+    renderer.setSpace(space);
+    const store = universes.createUniverseStore(universes.allocateShared());
+    renderer.frame(lookInput('solid', pars), { beatPos: 0, bpm: 120, epoch: 0 }, 0, store);
+    const preview = createPreviewSampler({ pattern: 'solid', colorA: 0, bpm: 120 }, { space })(0, pars, COLOR_PRESETS, rig);
+    assert.deepStrictEqual(preview.map((c) => c.r), pars.map((f) => store.getBuffer(0)[f.address - 1 + red]));
+  }
+});
+
+// The rig drives a dimmer channel at the light's level as well as the emitters (renderer.ts writePar),
+// so what a dimmer fixture emits, and what the page reads from its DMX, is both. The stopped stage's
+// demo-beat look (Show v3, G6) draws under the master, so a partial level has to read as the rig's.
+import { getLiveState } from '../../src/server/state.ts';
+import { demoLookSampler } from '../../public-src/preview-inputs.js';
+import { fixtureLight } from '../../public-src/utils.js';
+
+test('a partly dimmed look previews as the page reads the rig: the dimmer channel dims what the emitters send', async () => {
+  const fix = state.fixtures[0], profile = getProfile(fix);
+  assert.notStrictEqual(profile.channelMap.dimmer, undefined, 'the test fixture has a dimmer channel');
+  const universe = fix.universe ?? state.artnet.universe;
+  const off = { version: 1, mode: 'off', level: 1, colour: { r: 0, g: 0, b: 0, w: 0, a: 0, uv: 0 } };
+  for (const masterDimmer of [255, 128, 40]) {
+    applyPatch({ pattern: 'solid', colorA: 3, energyOverride: null, masterDimmer, masterBlackout: false, background: off });
+    conductor.tap();
+    await frames();
+    const read = fixtureLight(fix, { profiles: { [fix.profileId]: profile } }, { [universe]: Array.from(universes.getBuffer(universe)) });
+    const sample = demoLookSampler({ ...getLiveState(), profiles: { [fix.profileId]: profile } });
+    const [preview] = sample(1000, [fix], COLOR_PRESETS, buildRig([fix], () => profile));
+    assert.deepStrictEqual(comparable(read, preview), read, `master ${masterDimmer}`);
+  }
+  applyPatch({ masterDimmer: 255 });
+});

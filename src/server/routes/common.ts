@@ -1,0 +1,92 @@
+import type { ErrorRequestHandler, NextFunction, Request, RequestHandler, Response } from 'express';
+import { messageOf, statusOf } from '../../errors.ts';
+import { cues as defaultCues } from '../cues.ts';
+import { wledClient } from '../wled.ts';
+import { openrgbClient } from '../openrgb.ts';
+import { listEntertainmentConfigs, pair } from '../hue.ts';
+import * as output from '../output.ts';
+import type { HueBridgeSettings } from '../settings.ts';
+import type { CueStore } from '../cues.ts';
+import type MidiController from '../../midi.ts';
+import type { ArmOrigin, createApplier } from '../apply.ts';
+import type { setupIntegrations } from '../integrations.ts';
+import type { WledClient } from '../wled.ts';
+import type { OpenRgbClient } from '../openrgb.ts';
+import type { RoomSceneStore } from '../room-scene-store.ts';
+
+export interface RouteDeps {
+  midi: MidiController;
+  integrations: ReturnType<typeof setupIntegrations>;
+  applier: ReturnType<typeof createApplier>;
+  wled?: WledClient;
+  openrgb?: OpenRgbClient;
+  hueAreas?: typeof listEntertainmentConfigs;
+  huePair?: typeof pair;
+  cues?: CueStore;
+  // The Stage room a WLED refresh carries cell bindings through; the shared store when absent.
+  roomScene?: RoomSceneStore;
+  restart?: (reason: string) => boolean;
+}
+
+export type RouteContext = RouteDeps & {
+  wled: WledClient; openrgb: OpenRgbClient; hueAreas: typeof listEntertainmentConfigs; huePair: typeof pair; cues: CueStore;
+};
+
+export function routeContext(deps: RouteDeps): RouteContext {
+  return {
+    ...deps,
+    wled: deps.wled || wledClient,
+    openrgb: deps.openrgb || openrgbClient,
+    hueAreas: deps.hueAreas || listEntertainmentConfigs,
+    huePair: deps.huePair || pair,
+    cues: deps.cues || defaultCues,
+  };
+}
+
+const ORIGIN_HEADER_MAX = 160;
+
+function headerOf(req: Request, name: string): string | undefined {
+  const value = req.get(name)?.replace(/[^\x20-\x7e]/g, '').trim().slice(0, ORIGIN_HEADER_MAX);
+  return value || undefined;
+}
+
+// The path without its query, as a token may ride in ?token=; Referer can carry one too, so it is left out.
+export function requestOrigin(req: Request): ArmOrigin {
+  const client = headerOf(req, 'x-lightshow-client');
+  const fields = {
+    route: `${req.method} ${req.path}`,
+    remote: req.socket.remoteAddress,
+    forwardedFor: headerOf(req, 'x-forwarded-for'),
+    userAgent: headerOf(req, 'user-agent'),
+    client,
+  };
+  const origin: ArmOrigin = { via: 'rest' };
+  for (const [key, value] of Object.entries(fields)) if (value) Object.assign(origin, { [key]: value });
+  return origin;
+}
+
+export function asyncHandler(fn: (req: Request, res: Response, next: NextFunction) => unknown): RequestHandler {
+  return (req, res, next) => { Promise.resolve(fn(req, res, next)).catch(next); };
+}
+
+export function resolveHueBridge(req: Request, res: Response): HueBridgeSettings | null {
+  const bridges = output.getHueConfig().bridges;
+  const id = (req.params as Record<string, string | undefined>).bridge;
+  const bridge = bridges.find((b) => b.id === id);
+  if (bridge) return bridge;
+  res.status(404).json({ ok: false, error: `No Hue bridge "${id}" — GET /api/hue/status lists them.` });
+  return null;
+}
+
+export const errorHandler: ErrorRequestHandler = (err: unknown, _req, res, _next) => {
+  if (res.headersSent) return;
+  const e = (err ?? {}) as { status?: number; statusCode?: number; stack?: string; message?: string };
+
+  const status = statusOf(err) || e.statusCode;
+  if (status && status >= 400 && status < 500) {
+    return res.status(status).json({ ok: false, error: messageOf(err) });
+  }
+
+  console.error('[api] unhandled error:', e.stack ? e.stack : err);
+  res.status(500).json({ ok: false, error: e.message || 'Internal error' });
+};

@@ -1,0 +1,401 @@
+import { checkLegacyControlPatch, control } from './control.ts';
+import { state, getClientState, getLiveState, getRigState, getFixture, countUniverses, universeOf, placeAddresslessFixtures, voices, legacyEnergy, onVoicesChange } from './state.ts';
+import { applyPatch, applyOverride, processTap } from './patch.ts';
+import { overrideMessageSchema, fixtureMessageSchema, validate } from './validation.ts';
+import { listProfiles, getProfile, universeOverflow, HUE_BY_HAND, DEVICE_BY_HAND } from './profiles.ts';
+import { INTERNAL_UNIVERSE, hasNoAddress, isHueLamp, isWled } from '../shared/placement.ts';
+import { isHueProfile } from '../shared/hue-lamp.ts';
+import { geometryUnitIssue } from '../shared/rig.ts';
+import { showStore } from './show-store.ts';
+import { MAX_UNIVERSES } from './universes.ts';
+import { connectMidi } from './midi-connect.ts';
+import { midiMap } from './midi-map.ts';
+import { ENERGY_EFFECTS } from './presets.ts';
+import { launchOf, targetsOf } from './voices.ts';
+import { padIndex, STROBE_ID } from './pads.ts';
+import { presetLookup } from './routes/voices.ts';
+import { ddpConflict } from './ddp-routes.ts';
+import { HttpError, messageOf } from '../errors.ts';
+import { ROOM, TOPICS } from './protocol.ts';
+import { pixelInputs } from './pixel-input-live.ts';
+import { PixelInputError } from './pixel-input.ts';
+import { pictureInput, pictureUnits } from './picture-live.ts';
+import { PictureInputError } from './picture.ts';
+import { VISUAL_INPUT_MESSAGE_BUDGET } from './visual-input-rate.ts';
+import type { Server, Socket } from 'socket.io';
+import type { MidiPorts } from './midi-connect.ts';
+import type { Publisher } from './protocol.ts';
+import type { Pads } from './pads.ts';
+import type { SampleRelay, SampleSocket } from './sample-relay.ts';
+
+/** A browser holding an energy effect down. */
+interface EnergyHoldMessage {
+  action?: unknown;
+  token?: unknown;
+  effect?: unknown;
+}
+
+/** A browser holding a voice down: an effect, a preset (`effect: { preset }`) or a pad, on the rig or some fixtures. */
+interface VoiceHoldMessage extends EnergyHoldMessage {
+  pad?: unknown;
+  targets?: unknown;
+}
+
+/** A hold's token: a short string of the page's own, as the energy hold has always taken. */
+const validToken = (token: unknown): token is string => typeof token === 'string' && token.length > 0 && token.length <= 64;
+
+/** The pad a voice-hold message names, `{ bank, slot }`; a 400 for one that is none. */
+function padOf(raw: unknown): { bank: number; slot: number } {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) throw new HttpError(400, 'voice-hold: pad is { bank, slot }');
+  const { bank, slot } = raw as { bank?: unknown; slot?: unknown };
+  padIndex(bank, slot);
+  return { bank: bank as number, slot: slot as number };
+}
+
+/**
+ * What a voice-hold press launches: its effect, given or by preset, for as
+ * long as the page renews it. The voice tier, as every effect a client
+ * launches: nothing it holds outranks the strobe. A pad plays as its launch
+ * says (pads.ts), and the strobe goes through the pads' strobe hook, as the
+ * strobe pad does.
+ */
+function pressVoice(owner: string, token: string, payload: VoiceHoldMessage, lookup: ReturnType<typeof presetLookup>, pads?: Pads): void {
+  if (payload.pad !== undefined) {
+    if (!pads) throw new HttpError(409, 'No pads on this server');
+    const { bank, slot } = padOf(payload.pad);
+    pads.press(bank, slot, owner, token);
+    return;
+  }
+  const effect = payload.effect;
+  const byPreset = !!effect && typeof effect === 'object' && !Array.isArray(effect) && Object.hasOwn(effect, 'preset');
+  if (byPreset && Object.keys(effect as object).length !== 1) throw new HttpError(400, 'voice-hold: effect is a spec or { preset }');
+  if (byPreset && pads && (effect as { preset: unknown }).preset === STROBE_ID) {
+    pads.holdStrobe(owner, token, payload.targets);
+    return;
+  }
+  const launch = launchOf(byPreset ? { preset: (effect as { preset: unknown }).preset } : { effect }, lookup);
+  const targets = targetsOf(payload.targets, state.fixtures.map((f) => f.id));
+  voices.start({ spec: launch.spec, targets, mode: 'hold', tier: 'voice', source: 'api', label: launch.label, owner, token });
+}
+
+/** A voice-hold release: the hold its token names, through the pad it names, if any. */
+function releaseVoice(owner: string, token: string, payload: VoiceHoldMessage, pads?: Pads): void {
+  if (!pads) return voices.release(owner, token);
+  if (payload.pad === undefined) pads.releaseHold(owner, token);
+  else {
+    const { bank, slot } = padOf(payload.pad);
+    pads.release(bank, slot, owner, token);
+  }
+  // A hold a stop ended: its token is fresh again (voices.ts).
+  voices.release(owner, token);
+}
+
+/** The protocol a page asked for when it connected; every page is answered in protocol 2. */
+function askedProtocol(socket: Pick<Socket, 'handshake'>): number | 'none' {
+  const asked = (socket.handshake.auth as { protocol?: unknown } | undefined)?.protocol;
+  return typeof asked === 'number' ? asked : 'none';
+}
+
+/** The connect log line: the protocol asked for, where the client came from and what it calls itself, so a client too old to ask for protocol 2 can be found. */
+export function describeClient(socket: Pick<Socket, 'id' | 'handshake'>): string {
+  const headers = socket.handshake.headers ?? {};
+  const forwarded = headers['x-forwarded-for'];
+  const from = (Array.isArray(forwarded) ? forwarded[0] : forwarded)?.split(',')[0].trim() || socket.handshake.address || 'unknown address';
+  const agent = headers['user-agent'];
+  return `Client connected: ${socket.id} (protocol ${askedProtocol(socket)}, ${from}${agent ? `, ${agent}` : ''})`;
+}
+
+const topicNames = (payload: unknown): unknown[] => (Array.isArray(payload) ? payload : [payload]);
+
+/** The feeds named in a subscribe message that exist, as their rooms. */
+function topicRooms(payload: unknown): string[] {
+  return topicNames(payload).filter((t): t is keyof typeof TOPICS => typeof t === 'string' && Object.hasOwn(TOPICS, t))
+    .map((t) => TOPICS[t]);
+}
+
+function attachSockets(io: Server, { midi, integrations, activity = () => {}, now = () => performance.now() }: {
+  midi: MidiPorts & { onLearn(fn: (event: unknown) => void): void };
+  integrations: { broadcast(): void; publisher: Publisher; library?: Parameters<typeof presetLookup>[0]; pads?: Pads; samples?: SampleRelay };
+  /** A page's deliberate input, at most once a minute: the idle stop counts from it (idle-stop.ts). */
+  activity?: () => void;
+  /** The clock of the pixel and picture message budget, in milliseconds. */
+  now?: () => number;
+}): void {
+  const { publisher } = integrations;
+  // Every page hears a voice start and end: a press, a release, a lease run
+  // out, a stop from REST. Once the change is done, so a launch inside a
+  // patch or a frame is not broadcast halfway through it.
+  let queued = false;
+  onVoicesChange(() => {
+    if (queued) return;
+    queued = true;
+    queueMicrotask(() => {
+      queued = false;
+      integrations.broadcast();
+    });
+  });
+  // Learn is a whole-server mode, not a per-socket one: whoever armed it needs
+  // to see the capture, and every other open page needs to stop
+  // showing a stale map. Both go to everyone.
+  midi.onLearn((event) => io.emit('midi-learn', event));
+  midiMap.onChange(() => io.emit('midi-map', midiMap.snapshot()));
+
+  io.on('connection', (socket) => {
+    console.log(describeClient(socket));
+    let pixelWindow = 0, pixelMessages = 0;
+    for (const operation of ['claim', 'frame', 'release'] as const) socket.on(`pixel-input:${operation}`, (payload: unknown, ack?: (answer: unknown) => void) => {
+      const at = now();
+      if (at - pixelWindow >= 1000) { pixelWindow = at; pixelMessages = 0; }
+      if (++pixelMessages > VISUAL_INPUT_MESSAGE_BUDGET) {
+        if (typeof ack === 'function') ack({ ok: false, code: 'RATE_LIMIT', error: 'Too many pixel-input messages' });
+        socket.disconnect(true); return;
+      }
+      try {
+        const answer = pixelInputs[operation](socket.id, payload);
+        if (typeof ack === 'function') ack(answer);
+      } catch (err) {
+        if (typeof ack === 'function') ack({ ok: false, code: err instanceof PixelInputError ? err.code : 'INVALID', error: messageOf(err) });
+      }
+    });
+    // One socket may send both a room picture and a panel at their negotiated rate.
+    socket.on('picture:units', (ack?: (answer: unknown) => void) => { if (typeof ack === 'function') ack({ ok: true, ...pictureUnits() }); });
+    for (const operation of ['claim', 'frame', 'release'] as const) socket.on(`picture:${operation}`, (payload: unknown, ack?: (answer: unknown) => void) => {
+      const at = now();
+      if (at - pixelWindow >= 1000) { pixelWindow = at; pixelMessages = 0; }
+      if (++pixelMessages > VISUAL_INPUT_MESSAGE_BUDGET) {
+        if (typeof ack === 'function') ack({ ok: false, code: 'RATE_LIMIT', error: 'Too many picture messages' });
+        socket.disconnect(true); return;
+      }
+      try {
+        const answer = pictureInput[operation](socket.id, payload);
+        if (typeof ack === 'function') ack(answer);
+      } catch (err) {
+        if (typeof ack === 'function') ack({ ok: false, code: err instanceof PictureInputError ? err.code : 'INVALID', error: messageOf(err) });
+      }
+    });
+    socket.join(ROOM.v2);
+    socket.emit('snapshot', publisher.snapshot(getClientState()));
+    // A page that finds a gap in a domain's versions asks for the whole
+    // state again rather than drifting. The browser helper polls with
+    // `{ live: true }` and reads no catalogue, so it is sent none; with the
+    // `rigRevision` it holds, the rig's data only when that has moved. One
+    // that names no revision (an older helper) gets the rig's data always.
+    socket.on('sync', (options?: unknown, ack?: unknown) => {
+      if (typeof options === 'function') [ack, options] = [options, undefined];
+      const asked = (options && typeof options === 'object' ? options : {}) as { live?: unknown; rigRevision?: unknown };
+      let full: Record<string, unknown>;
+      if (asked.live !== true) full = getClientState();
+      else {
+        const live = getLiveState();
+        full = asked.rigRevision !== undefined && asked.rigRevision === live.rigRevision ? live : { ...live, ...getRigState() };
+      }
+      const snapshot = publisher.snapshot(full);
+      if (typeof ack === 'function') ack(snapshot);
+      else socket.emit('snapshot', snapshot);
+    });
+    socket.on('subscribe', (payload) => {
+      for (const room of topicRooms(payload)) {
+        socket.join(room);
+        // What the others already have: the feeds only send a change.
+        const frame = room === ROOM.dmx ? publisher.lastDmxFrame() : null;
+        if (frame) socket.emit('dmx-frame', frame);
+        const image = room === ROOM.picture ? pictureInput.image() : null;
+        if (image) socket.emit('picture-image', image);
+        const audio = room === ROOM.audio ? publisher.lastAudio() : undefined;
+        if (audio !== undefined) socket.emit('audio', audio);
+      }
+      // The live input's samples go to each subscriber one acknowledged packet at a time (sample-relay.ts).
+      if (topicNames(payload).includes('samples')) integrations.samples?.add(socket as unknown as SampleSocket);
+    });
+    socket.on('unsubscribe', (payload) => {
+      for (const room of topicRooms(payload)) socket.leave(room);
+      if (topicNames(payload).includes('samples')) integrations.samples?.remove(socket.id);
+    });
+
+    socket.on('set', async (payload) => {
+      try {
+        checkLegacyControlPatch(payload);
+        if (payload && Object.hasOwn(payload, 'artnet')) {
+          if (Object.keys(payload).length !== 1) throw new HttpError(400, 'Send routing separately from other settings');
+          const result = await showStore.commitArtnet(payload.artnet);
+          integrations.broadcast();
+          if (!result.applied) throw new HttpError(503, result.error || 'Routing saved but not applied');
+        } else if (payload?.masterBlackout === true) await control.execute({ action: 'blackout' });
+        else applyPatch(payload);
+      }
+      catch (err) { socket.emit('error-msg', { source: 'set', message: messageOf(err) }); }
+    });
+
+    socket.on('override', (payload) => {
+      try {
+        const { id, override } = validate(overrideMessageSchema, payload, 'override-msg');
+        applyOverride(id, override);
+      } catch (err) {
+        socket.emit('error-msg', { source: 'override', message: messageOf(err) });
+      }
+    });
+
+    // The ack follows the state broadcast, so the sender knows its change is applied.
+    socket.on('fixture', (payload, ack?: unknown) => {
+      try {
+        const { id, address, universe, label, profileId, maxBrightness, position, group, geometry, emission, output, productId, hardware, admission } = validate(fixtureMessageSchema, payload, 'fixture-msg');
+        const fixture = getFixture(id);
+        if (!fixture) return;
+
+        const profiles = listProfiles();
+        const nextProfileId = (profileId !== undefined && profiles[profileId])
+          ? profileId : fixture.profileId;
+        const nextProfile = getProfile({ profileId: nextProfileId });
+        const mapIssue = geometryUnitIssue(geometry === undefined ? fixture.geometry : geometry, nextProfile);
+        if (mapIssue) {
+          socket.emit('error-msg', { source: 'fixture', message: mapIssue });
+          return;
+        }
+        // A Hue lamp is the bridge's: patched from its entertainment area on
+        // the profile for what the lamp can show, and it stays a Hue lamp. No
+        // other fixture becomes one, and its output (the channel) is not
+        // changed by hand. The schema already refuses a Hue output here.
+        const addressless = hasNoAddress(fixture);
+        if (isHueLamp(fixture) ? (output !== undefined || nextProfileId !== fixture.profileId) : isHueProfile(nextProfile)) {
+          socket.emit('error-msg', { source: 'fixture', message: HUE_BY_HAND });
+          return;
+        }
+        const nextOutput = output !== undefined ? output : fixture.output ?? null;
+        if (addressless !== hasNoAddress({ output: nextOutput }) || (nextOutput && nextOutput.protocol !== fixture.output?.protocol)
+          || isWled({ output: nextOutput }) !== isWled(fixture)) {
+          socket.emit('error-msg', { source: 'fixture', message: DEVICE_BY_HAND });
+          return;
+        }
+        const nextAddress = addressless || address === undefined ? fixture.address : address;
+        const nextUniverse = addressless || universe === undefined ? universeOf(fixture) : universe;
+
+        // A fixture has to fit inside its universe. Past channel 512 the writes
+        // land outside the DMX buffer and Node drops them silently, leaving the
+        // fixture half-controllable with no error. A strip longer than a
+        // universe runs on into the next, from channel 1. One with no DMX
+        // address is placed by the server, which only needs it to be patchable.
+        const overflow = addressless
+          ? universeOverflow(label ?? fixture.label, 1, nextProfile, INTERNAL_UNIVERSE)
+          : universeOverflow(label ?? fixture.label, nextAddress, nextProfile, nextUniverse);
+        if (overflow) {
+          socket.emit('error-msg', { source: 'fixture', message: overflow });
+          return;
+        }
+
+        // Each universe is another stream going out at the render rate, so the
+        // patch may not spread across more of them than the engine transmits.
+        // Copies throughout: placing the Hue lamps must not touch the live patch
+        // until the change is known to be good.
+        const proposed = state.fixtures.map((f) => (f.id === id
+          ? { ...f, address: nextAddress, universe: nextUniverse, profileId: nextProfileId, output: nextOutput } : { ...f }));
+        placeAddresslessFixtures(proposed);
+        // Two fixtures on one WLED may not share a LED, nor two be one OpenRGB device.
+        const wled = ddpConflict(proposed, getProfile);
+        if (wled) {
+          socket.emit('error-msg', { source: 'fixture', message: wled });
+          return;
+        }
+        if (countUniverses(proposed) > MAX_UNIVERSES) {
+          socket.emit('error-msg', {
+            source: 'fixture',
+            message: `Moving "${fixture.label}" to universe ${nextUniverse} would put the `
+              + `patch on more than the ${MAX_UNIVERSES} universes this server transmits`,
+          });
+          return;
+        }
+
+        fixture.address = nextAddress;
+        fixture.universe = nextUniverse;
+        fixture.profileId = nextProfileId;
+        fixture.output = nextOutput;
+        placeAddresslessFixtures();
+        if (label !== undefined) fixture.label = label;
+        if (productId !== undefined) fixture.productId = productId;
+        if (hardware !== undefined) fixture.hardware = hardware;
+        if (admission !== undefined) fixture.admission = admission;
+        // A trim, not part of the patch: it needs none of the universe or
+        // address checks above, but it rides the same message so dragging the
+        // slider does not need a second channel.
+        if (maxBrightness !== undefined) fixture.maxBrightness = maxBrightness;
+        if (position !== undefined) {
+          // Plot moves only send x/y; retain the fixture's height until it is
+          // changed explicitly or the operator resets the whole position.
+          fixture.position = position && position.height === undefined && fixture.position?.height !== undefined
+            ? { ...position, height: fixture.position.height } : position;
+        }
+        if (group !== undefined) fixture.group = group;
+        if (geometry !== undefined) fixture.geometry = geometry;
+        if (emission !== undefined) fixture.emission = emission;
+        showStore.scheduleSave();
+        integrations.broadcast();
+      } catch (err) {
+        socket.emit('error-msg', { source: 'fixture', message: messageOf(err) });
+      } finally {
+        if (typeof ack === 'function') ack();
+      }
+    });
+
+    socket.on('tap', processTap);
+    socket.on('activity', () => activity());
+
+    // The energy effects' hold, as the pages before voices sent
+    // it: a voice under its energy's id, over the latched one (state.ts). Its
+    // lease is the voices': one token names one hold, whichever event pressed it.
+    // A press refused (a strobe before the acknowledgement) is told as a voice-hold's is.
+    socket.on('energy-hold', (payload: EnergyHoldMessage | null) => {
+      if (!payload || !validToken(payload.token)) return;
+      const { action, token, effect } = payload;
+      try {
+        if (action === 'press' && ENERGY_EFFECTS.some((e) => e.id === effect)) {
+          legacyEnergy.press(socket.id, token, effect as string);
+        } else if (action === 'renew') legacyEnergy.renew(socket.id, token);
+        else if (action === 'release') legacyEnergy.release(socket.id, token);
+      } catch (err) {
+        socket.emit('error-msg', { source: 'energy-hold', token, message: messageOf(err) });
+      }
+    });
+
+    // Any effect or pad held down: renewed by this page, gone with it. The
+    // owner is this socket, never anything the message says. A release goes
+    // the way its press went (pads.ts): a pad's to its pad, the strobe's to
+    // the strobe.
+    socket.on('voice-hold', (payload: VoiceHoldMessage | null) => {
+      if (!payload || !validToken(payload.token)) return;
+      const { action, token } = payload;
+      const { pads } = integrations;
+      try {
+        if (action === 'press') pressVoice(socket.id, token, payload, presetLookup(integrations.library), pads);
+        else if (action === 'renew') voices.renew(socket.id, token);
+        else if (action === 'release') releaseVoice(socket.id, token, payload, pads);
+      } catch (err) {
+        // The token says which press was refused: a page may have a newer one down already.
+        socket.emit('error-msg', { source: 'voice-hold', token, message: messageOf(err) });
+      }
+    });
+
+    socket.on('midi-connect', (payload) => {
+      try {
+        socket.emit('midi-status', connectMidi(midi, payload));
+      } catch (err) {
+        socket.emit('error-msg', { source: 'midi-connect', message: messageOf(err) });
+      }
+    });
+
+    socket.on('midi-ports', () => {
+      const before = JSON.stringify(midi.listPorts());
+      if (JSON.stringify(midi.refreshPorts()) !== before) integrations.broadcast();
+    });
+
+    socket.on('disconnect', () => {
+      pixelInputs.disconnect(socket.id);
+      pictureInput.disconnect(socket.id);
+      integrations.samples?.remove(socket.id);
+      voices.disconnect(socket.id);
+      console.log('Client disconnected:', socket.id);
+    });
+  });
+}
+
+export {
+  attachSockets,
+};

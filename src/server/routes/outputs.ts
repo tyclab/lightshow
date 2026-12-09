@@ -1,0 +1,217 @@
+import os from 'node:os';
+import { startSyncTest, resizeFixtureBuffers } from '../engine.ts';
+import { hueDisconnectSchema, huePairSchema, validate } from '../validation.ts';
+import * as output from '../output.ts';
+import { discoverNodes } from '../artnet.ts';
+import { interfaces } from '../artnet-nodes.ts';
+import { discoverBridges } from '../hue.ts';
+import { settings } from '../settings.ts';
+import { state, placeAddresslessFixtures } from '../state.ts';
+import { showStore } from '../show-store.ts';
+import { pixelInputs } from '../pixel-input-live.ts';
+import { pictureInput, pictureState, pictureUnits } from '../picture-live.ts';
+import { getProfile } from '../profiles.ts';
+import { squidPanel } from '../../shared/squid.ts';
+import { pictureGradePatchSchema, pictureSourceSchema } from '../validation.ts';
+import { messageOf } from '../../errors.ts';
+import type { Express } from 'express';
+import type { ArtNode } from '../artnet.ts';
+import type { EntertainmentArea } from '../hue.ts';
+import type { HueBridgeSettings } from '../settings.ts';
+import { asyncHandler, resolveHueBridge } from './common.ts';
+import type { RouteContext } from './common.ts';
+
+export function attachOutputRoutes(app: Express, ctx: RouteContext): void {
+  const { applier, integrations, hueAreas, huePair } = ctx;
+  app.get('/api/pixel-input', (_req, res) => res.json({ ok: true, inputs: pixelInputs.status() }));
+
+  // The room picture: which base the show paints from, its lift and colour grade, who is sending it, and the units a sender samples.
+  const picture = () => ({ ok: true, ...settings.group('picture'), input: pictureInput.status(), unmet: pictureState.unmet });
+  app.get('/api/picture', (_req, res) => res.json(picture()));
+  app.get('/api/picture/units', (_req, res) => res.json({ ok: true, ...pictureUnits() }));
+  app.post('/api/picture/source', (req, res) => {
+    const { source } = validate(pictureSourceSchema, req.body, 'picture-source');
+    // Squid without a panel is refused (G5): no sender can bring one. Every other source is accepted while unmet: its sender claims after the choice.
+    if (source === 'squid' && !squidPanel(state.fixtures, getProfile)) {
+      return res.status(409).json({ ok: false, code: 'squid_no_panel', error: 'Squid needs an LED panel (a DDP grid of at least 2 × 2)' });
+    }
+    applier.applyChanged(settings.update({ picture: { source } }));
+    res.json(picture());
+  });
+  // Fields left out keep their value, so a slider sends only its own.
+  app.post('/api/picture/grade', (req, res) => {
+    const patch = validate(pictureGradePatchSchema, req.body, 'picture-grade');
+    applier.applyChanged(settings.update({ picture: { grade: { ...settings.group('picture').grade, ...patch } } }));
+    res.json(picture());
+  });
+
+  // Use bridge-issued pairing and area discovery because these values cannot be ordinary settings fields.
+
+  app.get('/api/hue/status', (_req, res) => {
+    const config = output.getHueConfig();
+    // Both lists are the bridge sessions', so each bridge has its status.
+    const live = new Map(output.getHueStatus().map((s) => [s.id, s]));
+    res.json({
+      ok: true,
+      latencyMs: config.latencyMs,
+      bridges: config.bridges.map((b) => {
+        const session = live.get(b.id)!;
+        return {
+          id: b.id,
+          label: b.label,
+          host: b.host,
+          enabled: b.enabled,
+          paired: !!(b.username && b.clientKey),
+          applicationId: b.applicationId,
+          area: b.entertainmentId,
+          configured: session.configured,
+          stream: session.status,
+          lastError: session.error,
+          occupiedBy: session.occupiedBy,
+          state: session.state,
+          reason: session.reason,
+          fix: session.fix,
+        };
+      }),
+    });
+  });
+
+  app.post('/api/hue/sync-test', (_req, res) => {
+    res.json({ ok: true, seconds: startSyncTest(10) });
+  });
+
+  app.get('/api/artnet/nodes', asyncHandler(async (req, res) => {
+    const discovery = output.artnetDiscovery;
+    const scan = req.query.scan === '1' || req.query.scan === 'true';
+    if (scan && discovery.active) {
+      discovery.pollNow();
+      await new Promise((r) => setTimeout(r, 1200));
+    }
+    const status = discovery.status();
+    let nodes: (ArtNode & { from: string; seenAt?: number })[] = status.nodes;
+    let error = status.error;
+    if (scan && !discovery.active) {
+      const hosts = interfaces().map((i) => i.broadcast);
+      if (hosts.length) {
+        const found = await discoverNodes({ hosts, port: 6454, timeoutMs: 1200 });
+        nodes = found.nodes;
+        error = found.error;
+      }
+    }
+    res.json({
+      ok: true,
+      routing: status.active,
+      error,
+      nodes: nodes.map((n) => ({
+        address: n.from || n.address,
+        shortName: n.shortName,
+        longName: n.longName,
+        outputs: n.outputs,
+        mac: n.mac,
+        seenAgoMs: n.seenAt ? Math.max(0, Date.now() - n.seenAt) : 0,
+      })),
+    });
+  }));
+
+  app.get('/api/network/interfaces', (_req, res) => {
+    res.json({ ok: true, interfaces: interfaces().map(({ name, address, netmask, broadcast }) => ({ name, address, netmask, broadcast })) });
+  });
+
+  app.get('/api/hue/discover', asyncHandler(async (_req, res) => {
+    const { bridges, error } = await discoverBridges();
+    res.json({ ok: true, bridges, error });
+  }));
+
+  app.post('/api/hue/pair', asyncHandler(async (req, res) => {
+    const { host, label } = validate(huePairSchema, req.body || {}, 'hue pair');
+    const result = await huePair(host, { label: os.hostname() });
+    if (!result.ok) {
+      return res.status(result.pressLink ? 409 : 502)
+        .json({ ok: false, error: result.error, pressLink: !!result.pressLink });
+    }
+
+    const bridges = settings.group('hue').bridges;
+    const existing = bridges.find((b) => b.host === host) || null;
+    const entry: HueBridgeSettings = {
+      id: existing ? existing.id : nextBridgeId(bridges),
+      label: label || (existing ? existing.label : '') || host,
+      enabled: existing ? existing.enabled : true,
+      host,
+      username: result.username,
+      clientKey: result.clientKey,
+      applicationId: result.applicationId || '',
+      entertainmentId: existing ? existing.entertainmentId : '',
+    };
+    const changed = settings.update({
+      hue: { bridges: existing ? bridges.map((b) => (b.id === entry.id ? entry : b)) : [...bridges, entry] },
+    });
+    applier.applyChanged(changed);
+
+    let areas: EntertainmentArea[] = [];
+    let areasError: string | null = null;
+    try {
+      areas = await hueAreas(host, result.username);
+    } catch (err) {
+      areasError = messageOf(err);
+    }
+    res.json({ ok: true, bridge: { id: entry.id, label: entry.label, host }, host, areas, areasError });
+  }));
+
+  app.get('/api/hue/:bridge/areas', asyncHandler(async (req, res) => {
+    const bridge = resolveHueBridge(req, res);
+    if (!bridge) return;
+    if (!bridge.host || !bridge.username) {
+      return res.status(409).json({ ok: false, error: `Pair with "${bridge.label || bridge.id}" first.` });
+    }
+    try {
+      const areas = await hueAreas(bridge.host, bridge.username);
+      res.json({ ok: true, bridge: { id: bridge.id, label: bridge.label }, areas });
+    } catch (err) {
+      res.status(502).json({ ok: false, error: messageOf(err) });
+    }
+  }));
+
+  app.post('/api/hue/:bridge/disconnect', (req, res) => {
+    try {
+      const body = validate(hueDisconnectSchema, req.body || {}, 'hue disconnect');
+      const bridge = resolveHueBridge(req, res);
+      if (!bridge) return;
+      const name = bridge.label || bridge.id;
+      const lamps = state.fixtures.filter((f) => f.output?.protocol === 'hue' && f.output.bridge === bridge.id);
+      if (lamps.length && !body.removeFixtures) {
+        return res.status(409).json({
+          ok: false,
+          error: `${lamps.length} lamp${lamps.length === 1 ? '' : 's'} of "${name}" ${lamps.length === 1 ? 'is' : 'are'} in the patch: `
+            + `${lamps.map((f) => `"${f.label}"`).join(', ')}. Remove ${lamps.length === 1 ? 'it' : 'them'} first, or forget the bridge with its lamps.`,
+          fixtures: lamps.map((f) => f.id),
+        });
+      }
+      if (lamps.length && lamps.length >= state.fixtures.length) {
+        return res.status(400).json({ ok: false, error: 'Must have at least one fixture: add another before forgetting this bridge with its lamps.' });
+      }
+      if (lamps.length) {
+        const gone = new Set(lamps.map((f) => f.id));
+        for (let i = state.fixtures.length - 1; i >= 0; i--) {
+          if (gone.has(state.fixtures[i].id)) state.fixtures.splice(i, 1);
+        }
+        placeAddresslessFixtures();
+        resizeFixtureBuffers();
+        showStore.scheduleSave();
+      }
+      const changed = settings.update({ hue: { bridges: settings.group('hue').bridges.filter((b) => b.id !== bridge.id) } });
+      applier.applyChanged(changed);
+      integrations.broadcast();
+      res.json({ ok: true, removed: lamps.map((f) => f.id) });
+    } catch (err) {
+      res.status(400).json({ ok: false, error: messageOf(err) });
+    }
+  });
+}
+
+function nextBridgeId(bridges: readonly { id: string }[]): string {
+  const taken = new Set(bridges.map((b) => b.id));
+  for (let n = 1; ; n++) {
+    const id = `bridge-${n}`;
+    if (!taken.has(id)) return id;
+  }
+}

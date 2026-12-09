@@ -1,0 +1,302 @@
+import { performanceReport } from './performance.js';
+import { computed, effect, signal } from '@preact/signals';
+import { io } from 'socket.io-client';
+import { createVoiceHolds } from './hold-control.js';
+import { createStore } from './store.js';
+import { createIdlePause } from './idle-pause.js';
+import { decodeDmxFrame } from '../src/shared/dmx-frame.ts';
+
+// One signal per state key (store.js, protocol v2), so a field re-renders only its readers.
+export const store = createStore();
+export const field = store.field;
+export const stateSig = store.all;
+
+/** Reads the named keys, so the caller re-renders on those alone. */
+export function pick(keys) {
+  const out = {};
+  for (const key of keys) out[key] = field(key).value;
+  return out;
+}
+export const connectedSig = signal(false);
+
+// 'unauthorized' apart from 'reconnecting': a refused handshake is never retried; auth.js asks for the token.
+export const connectionSig = signal({ status: 'connecting' });
+
+// Its own signal, so frames at the engine's rate wake only the DMX views that subscribed (wantDmx).
+export const dmxSig = signal({});
+
+// Changes only when the rig does, so the monitor lays out once rather than every frame.
+export const dmxShapeSig = computed(() => {
+  const snap = dmxSig.value || {};
+  return Object.keys(snap).map(Number).sort((a, b) => a - b)
+    .map((u) => `${u}:${(snap[u] || []).length}`).join(',');
+});
+
+// Shared by the stage preview in both views so they never disagree; a drag stays in the component.
+export const stagePreviewSig = signal({ edit: false });
+
+// The Preview look choice of before Show v3 is dropped and read by nothing.
+try { localStorage.removeItem('lightshow.previewLook'); } catch { /* private mode */ }
+
+// From public/auth.js, loaded first; guarded in case it is not.
+const auth = (typeof window !== 'undefined' && window.LightshowAuth) || {
+  token: '', connected: () => {}, requireToken: () => {}, onToken: () => {},
+};
+
+// Beside the page, like every request it makes, so a proxy may serve it under a path prefix.
+export const socket = io({
+  path: new URL('socket.io', globalThis.document?.baseURI || 'http://localhost/').pathname,
+  transports: ['websocket', 'polling'],
+  auth: { token: auth.token || '', protocol: 2 },
+});
+
+// Before the socket listeners, so a fast disconnect at startup cannot hit the TDZ.
+export const voiceHolds = createVoiceHolds((payload) => emitLive('voice-hold', payload));
+
+// Tells "not up yet" from "lost it"; connectionSig is already 'reconnecting' when retries fail.
+let everOnline = false;
+
+socket.on('connect', () => {
+  everOnline = true;
+  connectedSig.value = true;
+  connectionSig.value = { status: 'online' };
+  auth.connected();                       // clears the token prompt, if it was up
+  loadLibrary();
+});
+
+socket.on('disconnect', () => {
+  voiceHolds.releaseAll();
+  connectedSig.value = false;
+  connectionSig.value = { status: 'reconnecting' };
+});
+
+// socket.active: still retrying (server or network down); false: the token was refused.
+socket.on('connect_error', () => {
+  connectedSig.value = false;
+  if (socket.active) {
+    connectionSig.value = { status: everOnline ? 'reconnecting' : 'connecting' };
+    return;
+  }
+  connectionSig.value = { status: 'unauthorized' };
+  auth.requireToken();
+});
+
+// Retry with whatever the operator typed into that prompt.
+auth.onToken((token) => {
+  socket.auth = { token, protocol: 2 };
+  connectionSig.value = { status: 'connecting' };
+  socket.connect();
+});
+
+// The whole state on connect, and again whenever a patch shows one was missed.
+socket.on('snapshot', (snapshot) => {
+  if (!snapshot || !snapshot.state) return;
+  store.applySnapshot(snapshot);
+});
+
+// A patch out of sequence means one went missing: resync rather than drift.
+let resyncing = false;
+socket.on('patch', (patch) => {
+  if (!patch) return;
+  const result = store.applyPatch(patch);
+  if (result === 'gap' && !resyncing) {
+    resyncing = true;
+    socket.emit('sync', (snapshot) => {
+      resyncing = false;
+      if (snapshot && snapshot.state) store.applySnapshot(snapshot);
+      // A library change may be among what was missed.
+      loadLibrary();
+    });
+    return;
+  }
+  if (result === 'ok' && patch.d === 'library') loadLibrary();
+});
+
+export let dmxReceivedAt = 0;
+// DMX as bytes (src/shared/dmx-frame.ts), while subscribed.
+socket.on('dmx-frame', (message) => {
+  const started = performanceReport ? performance.now() : 0;
+  const frame = decodeDmxFrame(message);
+  if (performanceReport) {
+    performanceReport.count('dmx.received');
+    performanceReport.sample('dmx.decode', performance.now() - started);
+    if (!frame) performanceReport.count('dmx.invalid');
+    else {
+      if (dmxReceivedAt) performanceReport.sample('dmx.receiveInterval', started - dmxReceivedAt);
+      dmxReceivedAt = started;
+    }
+  }
+  if (frame) dmxSig.value = frame;
+});
+
+// The small picture a room sender paints from, for the Stage's screens (wantPicture), up to
+// 24 a second; null once the sender is gone.
+export const pictureImageSig = signal(null);
+socket.on('picture-image', (message) => {
+  pictureImageSig.value = message && message.data && message.width > 0 && message.height > 0
+    ? { width: message.width, height: message.height, data: new Uint8Array(message.data) } : null;
+  if (performanceReport) performanceReport.count('picture.received');
+});
+
+// After the idle-stop minutes without input while disarmed, the page lets its feeds go until it is resumed (idle-pause.js).
+export const idlePause = createIdlePause({
+  now: () => Date.now(),
+  setTimer: (fn, ms) => setTimeout(fn, ms),
+  clearTimer: (id) => clearTimeout(id),
+  send: () => emitLive('activity'),
+  target: typeof document === 'undefined' ? null : document,
+});
+effect(() => idlePause.update({ minutes: field('idleStopMin').value, armed: field('armed').value }));
+
+// A hidden page holds no feed, or a phone left on a view keeps the engine rendering for nobody;
+// its views stay counted, so showing it subscribes again and the server replays the latest.
+const pageVisible = () => typeof document === 'undefined' || document.visibilityState === 'visible';
+
+/** The first view subscribes, the last unsubscribes, and a reconnect subscribes again: while the page is visible and not paused. */
+function visibleFeed(topic) {
+  let wanted = 0;
+  // What the server holds for this socket: a reconnect starts from nothing.
+  let held = false;
+  const sync = () => {
+    const want = wanted > 0 && pageVisible() && idlePause.paused.peek() === null;
+    if (want === held || !socket.connected) return;
+    held = want;
+    socket.emit(want ? 'subscribe' : 'unsubscribe', [topic]);
+  };
+  socket.on('connect', () => { held = false; sync(); });
+  if (typeof document !== 'undefined') document.addEventListener?.('visibilitychange', sync);
+  effect(() => { idlePause.paused.value; sync(); });
+  return () => {
+    wanted++;
+    sync();
+    let released = false;
+    return () => {
+      if (released) return;
+      released = true;
+      wanted--;
+      sync();
+    };
+  };
+}
+
+export const wantDmx = visibleFeed('dmx');
+export const wantPicture = visibleFeed('picture');
+
+// About 30 a second to subscribers only, counted like the DMX feed; null while nobody listens.
+export const audioFeedSig = signal(null);
+socket.on('audio', (feed) => { audioFeedSig.value = feed; });
+let audioWanted = 0;
+export function wantAudio() {
+  if (audioWanted++ === 0 && socket.connected) socket.emit('subscribe', ['audio']);
+  let released = false;
+  return () => {
+    if (released) return;
+    released = true;
+    if (--audioWanted === 0) {
+      if (socket.connected) socket.emit('unsubscribe', ['audio']);
+      audioFeedSig.value = null;
+    }
+  };
+}
+socket.on('connect', () => { if (audioWanted > 0) socket.emit('subscribe', ['audio']); });
+
+// From public/toast.js, loaded first; guarded in case it is not.
+const toast = (typeof window !== 'undefined' && window.Toast) || {
+  error: () => {}, info: () => {}, success: () => {}, push: () => () => {},
+};
+export { toast };
+
+// Socket refusals reach the operator; the messages are written for a person, so shown as-is.
+socket.on('error-msg', ({ source, message, token }) => {
+  // A refused hold must not stay lit and renewing.
+  if (source === 'voice-hold') voiceHolds.refuse(token);
+  if (message) toast.error(message);
+});
+
+// Toasts every failure, since most callers fire and forget; returns the parsed body either way.
+// A caller that says the failure itself passes { quiet: true }.
+export async function api(path, init, { quiet = false } = {}) {
+  try {
+    const res = await fetch(path, {
+      ...init,
+      ...(init && init.body ? { headers: { 'Content-Type': 'application/json', ...(init.headers || {}) } } : {}),
+    });
+    // Only a request that asked whether something changed (If-None-Match) is answered 304.
+    if (res.status === 304) return { ok: true, notModified: true };
+    const body = await res.json().catch(() => ({}));
+    if (!res.ok || body.ok === false) {
+      // Work the operator called off, or a newer track overtook, is not a failure.
+      if (!body.cancelled && !quiet) toast.error(body.error || `${init && init.method ? init.method : 'GET'} ${path} failed (${res.status})`);
+      return { ok: false, error: body.error || `HTTP ${res.status}`, ...body };
+    }
+    return { ok: true, ...body };
+  } catch (err) {
+    // Almost always the server went away mid-show: say so rather than a bare TypeError.
+    const error = `Could not reach the server: ${err.message}`;
+    if (!quiet) toast.error(error);
+    return { ok: false, error };
+  }
+}
+
+// The live state has only summaries: specs come from GET /api/effects on connect and library changes.
+export const librarySig = signal({ status: 'idle', families: [], builtin: [], user: [], palettes: { builtin: [], user: [] } });
+
+let libraryLoads = 0;
+export async function loadLibrary() {
+  const load = ++libraryLoads;
+  const res = await api('api/effects');
+  // Two loads in flight answer in either order; only the latest may land.
+  if (load !== libraryLoads) return res;
+  librarySig.value = res.ok
+    ? { status: 'ready', families: res.families || [], builtin: res.builtin || [], user: res.user || [],
+      palettes: { builtin: [], user: [], ...(res.palettes || {}) } }
+    : { ...librarySig.value, status: 'error' };
+  return res;
+}
+
+/** Change the library on this page the moment a save answers, ahead of the broadcast. */
+export function patchLibrary(fn) {
+  librarySig.value = fn(librarySig.value);
+}
+
+// Live actions must never queue up for replay after reconnecting.
+export function emitLive(event, payload, ack) {
+  if (!socket.connected) return false;
+  if (ack) socket.emit(event, payload, ack); else socket.emit(event, payload);
+  return true;
+}
+
+export function send(patch) { return emitLive('set', patch); }
+export function emitOverride(id, override) { return emitLive('override', { id, override }); }
+// A fixture edit builds on what was last sent until the server acknowledges it; a render can predate the echo.
+const unacked = new Map();
+export const fixtureAckSig = signal(0);
+const LOST_ACK_MS = 5000;
+export function latestSent(id, key, server, now = Date.now()) {
+  const entry = unacked.get(`${id}:${key}`);
+  if (!entry) return server;
+  if (entry.value === null || now - entry.at > LOST_ACK_MS) {
+    unacked.delete(`${id}:${key}`);
+    return server;
+  }
+  return entry.value;
+}
+/** Holds the sent fields; the returned ack releases them unless a later edit replaced them. */
+export function rememberSent(id, patch, now = Date.now()) {
+  const held = ['position', 'emission', 'geometry'].filter((key) => key in patch)
+    .map((key) => [`${id}:${key}`, { value: patch[key], at: now }]);
+  for (const [k, entry] of held) unacked.set(k, entry);
+  return () => {
+    for (const [k, entry] of held) if (unacked.get(k) === entry) unacked.delete(k);
+    fixtureAckSig.value++;
+  };
+}
+export function emitFixture(payload) {
+  const ack = rememberSent(payload.id, payload);
+  if (emitLive('fixture', payload, ack)) return true;
+  ack();
+  return false;
+}
+export function emitTap() { return emitLive('tap'); }
+export function followMusic() { return api('api/tempo/auto', { method: 'POST' }); }
+

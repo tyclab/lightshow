@@ -1,0 +1,75 @@
+import { test, expect } from '@playwright/test';
+import { control, open, reset, set, state, until } from './helpers.js';
+
+test.beforeEach(async ({ request }) => { await request.delete('/api/performance/automation'); await reset(request); });
+test.afterEach(async ({ request }) => { await request.delete('/api/performance/automation'); await reset(request); });
+
+test('live tempo automation applies from Perform and a manual edit ends the selected axis', async ({ page, request }) => {
+  await open(page, 'perform');
+  await page.locator('.live-automation summary').click();
+  const tempo = page.locator('.live-automation > fieldset').first();
+  await tempo.getByLabel('period in seconds', { exact: true }).fill('1');
+  await tempo.getByLabel('period in seconds', { exact: true }).press('Enter');
+  await tempo.getByLabel('target', { exact: true }).fill('150');
+  await tempo.getByLabel('target', { exact: true }).press('Enter');
+  await tempo.getByRole('button', { name: 'Start tempo automation', exact: true }).click();
+  await until(request, (s) => s.bpm === 150 && !s.liveAutomation.tempo, { timeout: 5000 });
+  const settings = { mode: 'sine', period: 8, min: 90, max: 140, growing: true };
+  expect((await request.put('/api/performance/automation', { data: { axis: 'tempo', settings } })).ok()).toBe(true);
+  await page.getByRole('button', { name: 'Half tempo', exact: true }).click();
+  await until(request, (s) => !s.liveAutomation.tempo);
+  expect((await state(request)).bpm).toBeLessThan(90);
+  expect((await request.put('/api/performance/automation', { data: { axis: 'tempo', settings: { ...settings, max: 500 } } })).status()).toBe(400);
+});
+
+// G3: the header's picker is gone; its Audio-reactive rows and colour wells are in Show's Effects card while the
+// selected effect is Audio-reactive, stopped, frozen or playing.
+test('Audio-reactive looks and colour wells in Show\'s Effects card follow the selected look, apply immediately and retain white, amber and UV', async ({ page, request }) => {
+  const before = await state(request);
+  const { settings } = await (await request.get('/api/settings')).json();
+  const acknowledge = (value) => request.put('/api/settings', { data: { safety: { photosensitivityAcknowledged: value } } });
+  const card = () => page.locator('.contained-effects');
+  try {
+    // Every Audio-reactive look flashes on hits, so it needs the acknowledgement.
+    expect((await acknowledge(true)).ok()).toBe(true);
+    await open(page, 'show');
+    await expect(card().getByRole('group', { name: 'Audio-reactive looks' })).toHaveCount(0);
+    await expect(card().getByRole('region', { name: 'Audio-reactive colours' }), 'not for another look').toHaveCount(0);
+    await set(request, { pattern: 'ldj.visualizer.solid', overridePalette: { colours: ['#010203040506', '#AABBCC112233'] } });
+    for (const [label, action] of [['playing', null], ['frozen', 'freeze'], ['stopped and frozen', 'stop'], ['stopped', 'resume']]) {
+      if (action) await control(request, action);
+      await expect(card().getByRole('group', { name: 'Audio-reactive Mellow' }).getByRole('button', { name: 'Audio-reactive Solid' }), label)
+        .toHaveAttribute('aria-pressed', 'true');
+      await expect(card().getByRole('region', { name: 'Audio-reactive colours' }), label).toBeVisible();
+    }
+    expect((await state(request)).control).toMatchObject({ playing: false, frozen: false });
+    await card().getByRole('group', { name: 'Audio-reactive Active' }).getByRole('button', { name: 'Audio-reactive Flash' }).click();
+    await until(request, (s) => s.pattern === 'ldj.visualizer.flash');
+    await expect(card().getByRole('group', { name: 'Audio-reactive Active' }).getByRole('button', { name: 'Audio-reactive Flash' })).toHaveAttribute('aria-pressed', 'true');
+    const wells = card().getByRole('region', { name: 'Audio-reactive colours' });
+    await wells.getByLabel('Hit colour', { exact: true }).fill('#ff0000');
+    await until(request, (s) => s.paletteOverride?.[1] === '#FF0000112233');
+    await wells.getByRole('button', { name: 'Shuffle Audio-reactive colours' }).click();
+    const colours = (await state(request)).paletteOverride;
+    expect([...colours].sort()).toEqual(['#010203040506', '#FF0000112233'].sort());
+  } finally {
+    await set(request, { pattern: before.pattern, overridePalette: before.overridePalette ?? null });
+    await acknowledge(!!settings.safety.photosensitivityAcknowledged);
+  }
+});
+
+test('guided audio capture reports progress, applies only on request and cancels cleanly', async ({ page, request }) => {
+  let tick = 0;
+  await page.route('**/api/performance/input', (route) => route.fulfill({ json: { ok: true, listening: true, source: 'input', reading: { t: tick++ / 4, bpm: 128, locked: true } } }));
+  await open(page, 'perform');
+  await page.locator('.bpm-capture summary').click();
+  await page.getByRole('button', { name: 'Start tempo capture', exact: true }).click();
+  await expect(page.getByRole('progressbar', { name: 'Tempo capture progress' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Use captured tempo' })).toBeVisible({ timeout: 16000 });
+  expect((await state(request)).bpm).toBe(120);
+  await page.getByRole('button', { name: 'Use captured tempo' }).click();
+  await until(request, (s) => s.bpm === 128);
+  await page.getByRole('button', { name: 'Start tempo capture', exact: true }).click();
+  await page.getByRole('button', { name: 'Cancel capture', exact: true }).click();
+  await expect(page.getByRole('button', { name: 'Use captured tempo' })).toHaveCount(0);
+});

@@ -1,0 +1,123 @@
+import { z } from 'zod';
+import { FAMILIES } from '../../shared/effects/index.ts';
+import { toHex } from '../../shared/effects/palette.ts';
+import { effectCommand } from '../engine.ts';
+import { applyPatch } from '../patch.ts';
+import { safety } from '../safety.ts';
+import { state } from '../state.ts';
+import { OFFERED_PALETTES } from '../palette-catalogue.ts';
+import { paletteBodySchema } from '../../shared/palette-model.ts';
+import { validate } from '../validation.ts';
+import { asyncHandler } from './common.ts';
+import type { Express } from 'express';
+import type { CommandStatus } from '../renderer.ts';
+import type { RouteContext } from './common.ts';
+
+const commandSchema = z.object({ cmd: z.string().min(1).max(64), arg: z.unknown().optional() }).strict();
+
+const overrideSchema = z.union([
+  paletteBodySchema,
+  z.object({ paletteId: z.string().min(1).max(64) }).strict(),
+], { error: 'expected { colours: hex[] } (1 to 8) or { paletteId }' });
+
+const REFUSALS: Record<Exclude<CommandStatus, 'applied'>, [number, string]> = {
+  unsupported: [409, 'The look on stage is not an effect that takes commands'],
+  stale: [409, 'The look on stage changed before the command reached it'],
+  unavailable: [409, 'The effect on stage cannot take a command now: the engine is not running, or the effect is not playing'],
+  duplicate: [409, 'That command was already decided'],
+  invalid: [400, 'Not a command the effects know, or not its argument'],
+};
+
+export function attachEffectRoutes(app: Express, ctx: RouteContext): void {
+  const effects = () => ctx.integrations.library.effects;
+  const palettes = () => ctx.integrations.library.palettes;
+
+  app.get('/api/effects', (_req, res) => {
+    const { builtin, user } = effects().list();
+    res.json({ ok: true, families: FAMILIES, builtin, user, palettes: { builtin: OFFERED_PALETTES, user: palettes().list() } });
+  });
+
+  app.post('/api/effects/command', asyncHandler(async (req, res) => {
+    const { cmd, arg } = validate(commandSchema, req.body ?? {}, 'command');
+    const result = await effectCommand(cmd, arg);
+    if (result.status === 'applied') return res.json({ ok: true, ...result });
+    const [status, error] = REFUSALS[result.status];
+    res.status(status).json({ ok: false, error, ...result });
+  }));
+
+  app.get('/api/effects/:id', (req, res) => {
+    const entry = effects().get(req.params.id);
+    if (!entry) return res.status(404).json({ ok: false, error: 'No such effect' });
+    res.json({ ok: true, ...entry });
+  });
+
+  app.post('/api/effects', (req, res) => {
+    res.status(201).json({ ok: true, preset: effects().create(req.body ?? {}) });
+  });
+
+  const noPreset = (id: string) => (effects().get(id)
+    ? 'A built-in preset cannot be changed: save a copy as a preset of your own'
+    : 'No such preset');
+
+  app.put('/api/effects/:id', (req, res) => {
+    const preset = effects().update(req.params.id, req.body ?? {});
+    if (!preset) return res.status(404).json({ ok: false, error: noPreset(req.params.id) });
+    res.json({ ok: true, preset });
+  });
+
+  app.delete('/api/effects/:id', (req, res) => {
+    if (!effects().remove(req.params.id)) return res.status(404).json({ ok: false, error: noPreset(req.params.id) });
+    res.json({ ok: true });
+  });
+
+  app.get('/api/palettes/:id', (req, res) => {
+    const entry = palettes().get(req.params.id);
+    if (!entry) return res.status(404).json({ ok: false, error: 'No such palette' });
+    res.json({ ok: true, ...entry });
+  });
+
+  app.post('/api/palettes', (req, res) => {
+    res.status(201).json({ ok: true, palette: palettes().create(req.body ?? {}) });
+  });
+
+  app.put('/api/palettes/:id', (req, res) => {
+    const palette = palettes().update(req.params.id, req.body ?? {});
+    if (!palette) return res.status(404).json({ ok: false, error: 'No such palette of your own' });
+    res.json({ ok: true, palette });
+  });
+
+  app.delete('/api/palettes/:id', (req, res) => {
+    const id = req.params.id;
+    if (palettes().get(id)?.source !== 'user') return res.status(404).json({ ok: false, error: 'No such palette of your own' });
+    const references: string[] = [];
+    if (state.palette === id) references.push('Base palette on stage');
+    if (state.paletteOverrideId === id) references.push('Palette override on stage');
+    if (references.length) return res.status(409).json({ ok: false, references,
+      error: `This palette is used by ${references.join('; ')}. Choose another palette there before deleting it.` });
+    if (!palettes().remove(req.params.id)) return res.status(404).json({ ok: false, error: 'No such palette of your own' });
+    res.json({ ok: true });
+  });
+
+  const overrideNow = () => (state.paletteOverride ? state.paletteOverride.map(toHex) : null);
+
+  app.put('/api/palette-override', (req, res) => {
+    const body = validate(overrideSchema, req.body ?? {}, 'palette-override');
+    const palette = 'paletteId' in body ? palettes().materializeBody(body.paletteId) : body;
+    if (!palette) return res.status(404).json({ ok: false, error: 'No such palette' });
+    applyPatch({ overridePalette: palette }, { paletteOverrideId: 'paletteId' in body ? body.paletteId : null });
+    res.json({ ok: true, paletteOverride: overrideNow() });
+  });
+
+  app.delete('/api/palette-override', (_req, res) => {
+    applyPatch({ paletteOverride: null });
+    res.json({ ok: true, paletteOverride: null });
+  });
+
+  app.get('/api/safety', (_req, res) => res.json({ ok: true, ...safety.status() }));
+
+  app.post('/api/safety/acknowledge', (_req, res) => {
+    safety.acknowledge();
+    ctx.integrations.broadcast();
+    res.json({ ok: true, ...safety.status() });
+  });
+}

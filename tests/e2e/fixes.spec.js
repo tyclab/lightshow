@@ -1,0 +1,53 @@
+import { test, expect } from '@playwright/test';
+import { open, reset, until, state } from './helpers.js';
+
+test.beforeEach(async ({ request }) => { await reset(request); });
+
+test('Space taps tempo without retriggering a clicked button', async ({ page, request }) => {
+  const taps = [];
+  page.on('websocket', (socket) => socket.on('framesent', ({ payload }) => {
+    if (typeof payload !== 'string' || !payload.startsWith('42')) return;
+    const [event] = JSON.parse(payload.slice(2));
+    if (event === 'tap') taps.push(event);
+  }));
+  await open(page, 'effects');
+  await page.getByRole('group', { name: 'Global show controls' }).getByRole('button', { name: 'Blackout', exact: true }).click();
+  await until(request, (s) => s.masterBlackout === true);
+  // Clicked again, so focus is left on the button, as a click leaves it.
+  await page.getByRole('group', { name: 'Global show controls' }).getByRole('button', { name: 'Blackout, Restore', exact: true }).click();
+  await until(request, (s) => s.masterBlackout === false);
+  for (let i = 0; i < 4; i++) await page.keyboard.press('Space');
+  await expect.poll(() => taps.length).toBe(4);
+  expect((await state(request)).masterBlackout).toBe(false);
+});
+
+// G7: the typed tempo and the division row left with the command bar for Perform's tempo controls.
+test('a tempo can be typed, to a tenth', async ({ page, request }) => {
+  await open(page, 'perform');
+  await page.getByRole('button', { name: /Press to type a tempo/ }).click();
+  const field = page.getByRole('spinbutton', { name: 'Tempo, BPM' });
+  await field.fill('128.5');
+  await field.press('Enter');
+  await until(request, (s) => s.bpm === 128.5);
+  await page.getByRole('button', { name: /Press to type a tempo/ }).click();
+  await page.getByRole('spinbutton', { name: 'Tempo, BPM' }).fill('999');
+  await page.keyboard.press('Escape');
+  expect((await state(request)).bpm).toBe(128.5);
+});
+
+test('the division row goes to 1/16', async ({ page, request }) => {
+  await open(page, 'perform');
+  await page.getByRole('button', { name: '1/16', exact: true }).click();
+  await until(request, (s) => s.beatDivision === 16);
+});
+
+test('the view is where the operator left it after a reload', async ({ page }) => {
+  await page.clock.install();
+  await open(page, 'auto');
+  // Reloaded before the next frame: nothing that waits for a paint or a timer has run.
+  await page.clock.pauseAt(await page.evaluate(() => Date.now() + 1000));
+  await page.getByRole('tab', { name: /Perform/ }).click();
+  await page.goto('/');
+  await page.clock.resume();
+  await expect(page.getByRole('tab', { name: /Perform/ })).toHaveAttribute('aria-selected', 'true');
+});

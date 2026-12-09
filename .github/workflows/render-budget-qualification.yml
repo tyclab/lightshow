@@ -1,0 +1,50 @@
+name: Render budget qualification
+
+# ci.yml calls it when a change touches the benchmark (tests/helpers/render-budget-qualification-scope.js), and its
+# gate waits for the result; it also runs on request.
+on:
+  workflow_dispatch:
+  workflow_call:
+
+permissions:
+  contents: read
+
+jobs:
+  measure:
+    runs-on: ubuntu-latest
+    # ceil(3 * (8 * 49.2 s per pilot triplet + 24 s hosted setup/upload) / 60).
+    timeout-minutes: 21
+    strategy:
+      fail-fast: false
+      matrix:
+        node: ['24', '26']
+        sample: [1, 2]
+    name: Qualify unchanged and mutation (Node ${{ matrix.node }}, sample ${{ matrix.sample }})
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7
+        with:
+          path: candidate
+      # The same commit a second time: the unchanged control is unchanged by construction.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7
+        with:
+          path: reference
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce  # v7
+        with:
+          node-version: ${{ matrix.node }}
+          cache: npm
+          cache-dependency-path: |
+            candidate/package-lock.json
+            reference/package-lock.json
+      - run: npm ci
+        working-directory: candidate
+      - run: npm ci
+        working-directory: reference
+      - name: Measure paired Spatial blocks with unchanged and 30% slower controls
+        run: node candidate/scripts/render-budget-qualification.js candidate reference measurements
+      - name: Retain raw CPU, wall, calibration and machine data
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7
+        with:
+          name: render-qualification-node-${{ matrix.node }}-sample-${{ matrix.sample }}
+          path: measurements/
+          if-no-files-found: error

@@ -1,0 +1,303 @@
+import { effectColoursSchema } from '../shared/effect-colours.ts';
+import { backgroundSchema } from '../shared/background.ts';
+import crypto from 'node:crypto';
+import { z } from 'zod';
+
+import { state } from './state.ts';
+import { applyPatch, applyOverrides } from './patch.ts';
+import { conductor } from './conductor.ts';
+import { overrideSchema, fixtureId, paletteOverride } from './validation.ts';
+import { settings, schema as settingsSchema } from './settings.ts';
+import { COLOR_PRESETS } from './presets.ts';
+import { PIXEL_MAPS } from '../shared/rig.ts';
+import { HOLD_STROBE } from '../shared/look-math.ts';
+import { paletteBodySchema } from '../shared/palette-model.ts';
+import { toHex } from '../shared/effects/palette.ts';
+import { HttpError, messageOf, statusOf } from '../errors.ts';
+import { JsonStore } from './json-store.ts';
+import type { OverrideInput } from './validation.ts';
+import type { SettingsPatch } from './settings.ts';
+import { configFile } from './config-dir.ts';
+
+const MAX_CUES = 128;
+
+const colorIdx = z.number().int().min(0).max(COLOR_PRESETS.length - 1);
+
+const lookSchema = z.object({
+  bpm: z.number().min(20).max(300),
+  beatDivision: z.number().int().min(1).max(16),
+  // The transport is not part of a look; older cues carried it, and the restart record (look-store) still does.
+  running: z.boolean().optional(),
+  pattern: z.string().min(1).max(64),
+  colorA: colorIdx,
+  colorB: colorIdx,
+  colorC: colorIdx,
+  colorD: colorIdx,
+  background: backgroundSchema.optional(),
+  masterDimmer: z.number().int().min(0).max(255),
+  masterBlackout: z.boolean(),
+  strobeSpeed: z.number().int().min(0).max(255),
+  strobeFunction: z.string().min(1).max(64),
+  energyOverride: z.union([z.string().min(1).max(64), z.null()]),
+  pixelMap: z.enum(PIXEL_MAPS).optional(),
+  pixelPattern: z.string().min(1).max(64).nullable().optional(),
+  panelPattern: z.string().min(1).max(64).nullable().optional(),
+  fixtureIds: z.array(fixtureId).max(64).optional(),
+  overrides: z.array(z.union([overrideSchema, z.null()])).max(64),
+  paletteOverride: paletteOverride.optional(),
+  effectColours: effectColoursSchema.nullable().optional(),
+  basePalette: paletteBodySchema.nullable().optional(),
+  overridePalette: paletteBodySchema.nullable().optional(),
+  audioMode: settingsSchema.shape.audio.shape.mode.optional(),
+  strobe: settingsSchema.shape.strobe.optional(),
+}).strict().refine((look) => !look.fixtureIds || (
+  look.fixtureIds.length === look.overrides.length
+    && new Set(look.fixtureIds).size === look.fixtureIds.length
+), { message: 'fixtureIds must contain one unique id per override' });
+
+const cueSchema = z.object({
+  id: z.string().min(1).max(64),
+  name: z.string().min(1).max(80),
+  createdAt: z.string().max(40),
+  updatedAt: z.string().max(40),
+  look: lookSchema,
+}).strict();
+
+const fileSchema = z.object({
+  cues: z.array(cueSchema).max(MAX_CUES),
+}).strict();
+
+const cueWriteSchema = z.object({
+  name: z.string().min(1).max(80).optional(),
+  look: lookSchema.optional(),
+  recapture: z.boolean().optional(),
+}).strict();
+
+const reorderSchema = z.object({
+  ids: z.array(z.string().min(1).max(64)).max(MAX_CUES),
+}).strict();
+
+export type Look = z.output<typeof lookSchema>;
+export type Cue = z.output<typeof cueSchema>;
+
+const cueRestoreSchema = z.object({
+  cue: cueSchema,
+  index: z.number().int().min(0).max(MAX_CUES).optional(),
+}).strict();
+
+function newId(): string {
+  return crypto.randomBytes(8).toString('hex');
+}
+
+function captureLook() {
+  return {
+    bpm: state.bpm,
+    beatDivision: state.beatDivision,
+    pattern: state.pattern,
+    colorA: state.colorA,
+    colorB: state.colorB,
+    colorC: state.colorC,
+    colorD: state.colorD,
+    masterDimmer: state.masterDimmer,
+    background: structuredClone(state.background),
+    masterBlackout: state.masterBlackout,
+    strobeSpeed: state.strobeSpeed,
+    strobeFunction: state.strobeFunction,
+    energyOverride: state.energyOverride === HOLD_STROBE ? null : state.energyOverride,
+    pixelMap: state.pixelMap,
+    pixelPattern: state.pixelPattern,
+    panelPattern: state.panelPattern,
+    fixtureIds: state.fixtures.map((f) => f.id),
+    overrides: state.fixtures.map((f) => (f.override ? { ...f.override } : null)),
+    effectColours: state.effectColours ? structuredClone(state.effectColours) : null,
+    basePalette: state.basePalette ? structuredClone(state.basePalette) : null,
+    overridePalette: state.overridePalette ? structuredClone(state.overridePalette) : null,
+    paletteOverride: state.paletteOverride ? state.paletteOverride.map(toHex) : null,
+    audioMode: settings.get('audio.mode'),
+    strobe: settings.group('strobe'),
+  };
+}
+
+function recallLook(look: Look, restoreBackground = false): void {
+  const { fixtureIds, overrides, bpm, audioMode, strobe, background, running: _running, masterBlackout: _blackout, ...rest } = look;
+  const patch: typeof rest & { bpm?: number; running?: boolean } = {
+    ...rest, ...(restoreBackground && background ? { background } : {}), pixelPattern: rest.pixelPattern ?? null, panelPattern: rest.panelPattern ?? null,
+    paletteOverride: rest.paletteOverride ?? null,
+    basePalette: rest.basePalette ?? null,
+    overridePalette: rest.overridePalette ?? (rest.paletteOverride ? { colours: rest.paletteOverride } : null),
+    energyOverride: rest.energyOverride === HOLD_STROBE ? null : rest.energyOverride,
+  };
+  if (conductor.status().source === 'tap') patch.bpm = bpm;
+  const saved: SettingsPatch = {
+    ...(audioMode !== undefined ? { audio: { mode: audioMode } } : {}),
+    ...(strobe !== undefined ? { strobe } : {}),
+  };
+  applyPatch(patch, { beforeCommit: () => saveSettings(saved) });
+
+  const byId = new Map<number, OverrideInput | null>((overrides || [])
+    .map((override, index) => [fixtureIds?.[index] ?? index, override]));
+  applyOverrides(state.fixtures.map((fixture) => [fixture.id, byId.get(fixture.id) || null] as const));
+}
+
+function saveSettings(patch: SettingsPatch): void {
+  if (!Object.keys(patch).length) return;
+  try {
+    settings.update(patch);
+  } catch (err) {
+    if (statusOf(err)) throw err;
+    console.warn(`[cues] could not save the cue's settings: ${messageOf(err)}`);
+    throw new HttpError(500, `Could not save the cue's settings: ${messageOf(err)}`);
+  }
+}
+
+class CueStore extends JsonStore {
+  declare _cues: Cue[];
+
+  constructor(file: string) {
+    super(file, { tag: 'cues', fallback: 'starting with no cues' });
+    this._cues = [];
+  }
+
+  load(): this {
+    const saved = this.readValid(fileSchema);
+    if (saved) this._cues = saved.cues;
+    return this;
+  }
+
+  useDefaults(): void {
+    this._cues = [];
+  }
+
+  save(): void {
+    this.writeJson({ cues: this._cues });
+  }
+
+  list(): Cue[] {
+    return this._cues.map((c) => JSON.parse(JSON.stringify(c)));
+  }
+
+  summaries() {
+    return this._cues.map((c) => ({
+      id: c.id,
+      name: c.name,
+      updatedAt: c.updatedAt,
+      pattern: c.look.pattern,
+      bpm: c.look.bpm,
+      colors: [c.look.colorA, c.look.colorB, c.look.colorC, c.look.colorD],
+      blackout: c.look.masterBlackout,
+    }));
+  }
+
+  get(id: string): Cue | null {
+    return this._cues.find((c) => c.id === id) || null;
+  }
+
+  findByName(name: string): Cue | null {
+    const wanted = String(name).trim().toLowerCase();
+    if (!wanted) return null;
+    return this._cues.find((c) => c.name.trim().toLowerCase() === wanted) || null;
+  }
+
+  create({ name, look }: { name?: string; look?: unknown }): Cue {
+    if (this._cues.length >= MAX_CUES) {
+      throw new HttpError(400, `Cue stack is full (${MAX_CUES} cues)`);
+    }
+    const now = new Date().toISOString();
+    const cue: Cue = {
+      id: newId(),
+      name: name || `Cue ${this._cues.length + 1}`,
+      createdAt: now,
+      updatedAt: now,
+      look: lookSchema.parse(look || captureLook()),
+    };
+    this._cues.push(cue);
+    this._persist();
+    return cue;
+  }
+
+  update(id: string, { name, look, recapture }: { name?: string; look?: unknown; recapture?: boolean }): Cue | null {
+    const cue = this.get(id);
+    if (!cue) return null;
+    if (name !== undefined) cue.name = name;
+    if (recapture) cue.look = lookSchema.parse(captureLook());
+    else if (look !== undefined) cue.look = lookSchema.parse(look);
+    cue.updatedAt = new Date().toISOString();
+    this._persist();
+    return cue;
+  }
+
+  /**
+   * Delete a cue and hand back what was removed, and from where.
+   *
+   * The caller needs both to offer an undo: re-creating a cue from its look
+   * alone would give it a new id and drop it at the end of the stack, which is
+   * not what "undo" means to someone who just deleted the wrong row.
+   *
+   * @returns {{cue, index}|null} null when the id is unknown.
+   */
+  remove(id: string): { cue: Cue; index: number } | null {
+    const index = this._cues.findIndex((c) => c.id === id);
+    if (index < 0) return null;
+    const [cue] = this._cues.splice(index, 1);
+    this._persist();
+    return { cue, index };
+  }
+
+  insert(cue: unknown, index?: number): Cue | null {
+    const parsed = cueSchema.parse(cue);
+    if (this.get(parsed.id)) return null;
+    if (this._cues.length >= MAX_CUES) {
+      throw new HttpError(400, `Cue stack is full (${MAX_CUES} cues)`);
+    }
+    const at = Math.max(0, Math.min(this._cues.length, Number.isInteger(index) ? index as number : this._cues.length));
+    this._cues.splice(at, 0, parsed);
+    this._persist();
+    return parsed;
+  }
+
+  reorder(ids: readonly string[]): Cue[] {
+    const byId = new Map(this._cues.map((c) => [c.id, c]));
+    const ordered: Cue[] = [];
+    for (const id of ids) {
+      const cue = byId.get(id);
+      if (cue && !ordered.includes(cue)) ordered.push(cue);
+    }
+    for (const cue of this._cues) if (!ordered.includes(cue)) ordered.push(cue);
+    this._cues = ordered;
+    this._persist();
+    return this._cues;
+  }
+
+  recall(id: string, restoreBackground = false): boolean {
+    const cue = this.get(id);
+    if (!cue) return false;
+    recallLook(cue.look, restoreBackground);
+    return true;
+  }
+
+  _persist(): void {
+    try {
+      this.save();
+    } catch (err) {
+      console.warn(`[cues] could not save ${this.file}: ${messageOf(err)}`);
+      throw new HttpError(500, `Could not save cues: ${messageOf(err)}`);
+    }
+  }
+}
+
+const CUES_FILE = configFile('cues.json');
+const cues = new CueStore(CUES_FILE).load();
+
+export {
+  cues,
+  CUES_FILE,
+  CueStore,
+  MAX_CUES,
+  lookSchema,
+  cueSchema,
+  cueWriteSchema,
+  cueRestoreSchema,
+  reorderSchema,
+  captureLook,
+  recallLook,
+};
