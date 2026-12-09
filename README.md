@@ -445,9 +445,4 @@ Repository contribution rules live in [AGENTS.md](AGENTS.md).
 
 ## Licence
 
-[TycStation Lightshow](https://github.com/tyclab/lightshow) builds on
-[LightD31’s ArtNet Lightshow](https://github.com/LightD31/artnet-lightshow) under
-the [MIT license](LICENSE) and is developed independently: upstream is not
-tracked, and an upstream release is not a TycStation Lightshow release.
-
 MIT — see [LICENSE](LICENSE).
