@@ -6,14 +6,10 @@ on:
   pull_request:
 
 jobs:
-  # Node 26 is the LTS target and the oldest supported.
+  # Node 26 is the LTS target and the oldest supported. Every job names it as a literal, which
+  # Renovate raises together with .nvmrc.
   check:
     runs-on: ubuntu-latest
-    strategy:
-      fail-fast: false
-      matrix:
-        node: ['26']
-    name: check (Node ${{ matrix.node }})
     steps:
       # Two commits deep: the render budget compares this commit with its first parent.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
@@ -22,7 +18,7 @@ jobs:
 
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
         with:
-          node-version: ${{ matrix.node }}
+          node-version: '26'
           cache: npm
 
       - run: npm ci
@@ -75,7 +71,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
-          name: render-budget-node-${{ matrix.node }}
+          name: render-budget
           path: test-results/render-budget-*/
           if-no-files-found: ignore
 
@@ -184,8 +180,8 @@ jobs:
     if: needs.qualification-scope.outputs.run != 'false'
     uses: ./.github/workflows/render-budget-qualification.yml
 
-  # The one check the ruleset on main requires, so its name survives a change of
-  # the Node matrix. A job that is not in `needs` does not hold a merge back
+  # The one check the ruleset on main requires, so its name does not depend on the
+  # jobs behind it. A job that is not in `needs` does not hold a merge back
   # (tests/unit/ci-gate.test.js). `always()`: a failed job would otherwise leave
   # this one skipped, and a skipped required check counts as passed. Only the
   # qualification may be skipped, and only when the benchmark is untouched.
