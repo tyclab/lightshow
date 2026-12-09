@@ -7,7 +7,7 @@ import { ShowEffects, pictureForm } from './ShowEffects.jsx';
 import { ShowCues } from './ShowCues.jsx';
 import { pictureSourceSig } from '../picture-source.js';
 
-/** Show: the first screen holds the strobe notice and the room; the effects and colour controls follow, stacked on a phone. */
+/** Show: the first screen holds the strobe notice and the room; the effects follow, then the cue row over the colour controls, stacked on a phone. */
 export function Show() {
   const picture = pictureForm(pictureSourceSig.value);
   return (
@@ -15,12 +15,13 @@ export function Show() {
       <div class={`show-body${picture ? ' picture' : ''}`}>
         <div class="show-first">
           <StrobesOff perform />
-          <div class="show-room"><StageView compact /><ShowCues /><PlayingVoices stopAll /></div>
+          <div class="show-room"><StageView compact /><PlayingVoices stopAll /></div>
         </div>
         <div class="show-main">
           <ShowEffects />
         </div>
         <div class="show-side">
+          <ShowCues />
           <div class="show-colours"><Bands /></div>
           <Background />
         </div>

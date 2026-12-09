@@ -1,4 +1,4 @@
-// Show's cue row: recall a saved cue under the stage, or save the look on stage as one, through the Cues card's own save.
+// Show's Cues card, over the palettes: recall a saved cue, or save the look on stage as one.
 
 import { test, expect } from '@playwright/test';
 import { open, reset, set, until } from './helpers.js';
@@ -61,7 +61,7 @@ test('a cue is saved and recalled from Show', async ({ page, request }) => {
   await expect(select.locator('option')).toHaveText(['Choose a saved cue…', 'Aurora evening']);
   const recall = page.waitForRequest((r) => r.method() === 'POST' && r.url().endsWith(`/api/cues/${saved.id}/recall`));
   await select.selectOption({ label: 'Aurora evening' });
-  expect((await recall).postDataJSON(), 'recalled as the Cues card recalls').toEqual({ restoreBackground: false });
+  expect((await recall).postDataJSON(), 'recalled without the saved background').toEqual({ restoreBackground: false });
   await until(request, (s) => s.pattern === 'v2.aurora' && s.masterDimmer === 255);
   await expect(row.getByRole('status')).toHaveText('Recalled “Aurora evening”.');
   await expect(select).toHaveValue('');
