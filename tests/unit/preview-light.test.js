@@ -2,10 +2,6 @@
 
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import fs from 'node:fs';
-import os from 'node:os';
-import path from 'node:path';
-import esbuild from 'esbuild';
 
 import { state, getLiveState } from '../../src/server/state.ts';
 import * as universes from '../../src/server/universes.ts';
@@ -18,31 +14,12 @@ import { buildRig } from '../../src/shared/rig.ts';
 import { buildUnitSpace } from '../../src/shared/space.ts';
 import { fixtureLight } from '../../public-src/utils.js';
 import { acknowledgeFlashes } from '../helpers/acknowledged.js';
+import { loadAudited } from '../helpers/render-audit.js';
 
-const root = path.join(import.meta.dirname, '../..');
-const built = await esbuild.build({
-  stdin: { contents: `export { store } from './public-src/state.js';
-    export { startAudition, setAudition, useAuditionSampler } from './public-src/audition.js';
-    export { runner } from 'preact/hooks';`, resolveDir: root },
-  bundle: true, format: 'esm', platform: 'node', write: false, logLevel: 'silent',
-  alias: { 'socket.io-client': path.join(root, 'tests/helpers/fake-socket-io.js') },
-  plugins: [{ name: 'hooks-once', setup(build) {
-    build.onResolve({ filter: /^preact\/hooks$/ }, () => ({ path: 'hooks', namespace: 'once' }));
-    build.onLoad({ filter: /.*/, namespace: 'once' }, () => ({ contents: `
-      let current;
-      export function runner() { const slots=[]; return fn => { current={slots, at:0}; try{return fn();}finally{current=null;} }; }
-      export function useMemo(fn,deps) { const i=current.at++, old=current.slots[i];
-        if(old && old.deps.length===deps.length && deps.every((v,n)=>Object.is(v,old.deps[n]))) return old.value;
-        const value=fn(); current.slots[i]={value,deps}; return value; }
-      export function useEffect() {}
-      export function useRef(value) { return useMemo(()=>({current:value}),[]); }
-      export function useState(initial) { return [useMemo(()=>typeof initial==='function'?initial():initial,[]),()=>{}]; }
-    ` }));
-  } }],
-});
-const temporary = fs.mkdtempSync(path.join(os.tmpdir(), 'preview-light-'));
-fs.writeFileSync(path.join(temporary, 'bundle.mjs'), built.outputFiles[0].text);
-const ui = await import(path.join(temporary, 'bundle.mjs'));
+const ui = await loadAudited(`
+  export { store } from './public-src/state.js';
+  export { startAudition, setAudition, useAuditionSampler } from './public-src/audition.js';
+`);
 
 const FRAME_MS = 25;
 const frames = (n = 3) => new Promise((r) => setTimeout(r, FRAME_MS * n + 20));
@@ -65,7 +42,6 @@ test.after(() => {
   applyPatch({ masterDimmer: 255, basePalette: before.basePalette });
   restore();
   ui.setAudition({ active: false, playing: false });
-  fs.rmSync(temporary, { recursive: true, force: true });
 });
 
 /** Only the emitters this fixture's profile has. */

@@ -1,43 +1,20 @@
 import test, { mock } from 'node:test';
 import assert from 'node:assert/strict';
-import fs from 'node:fs';
-import os from 'node:os';
-import path from 'node:path';
-import esbuild from 'esbuild';
 import { buildRig } from '../../src/shared/rig.ts';
 import { buildUnitSpace } from '../../src/shared/space.ts';
+import { loadAudited } from '../helpers/render-audit.js';
 
-const root = path.join(import.meta.dirname, '../..');
-const built = await esbuild.build({
-  stdin: { contents: `export { store, librarySig } from './public-src/state.js';
-    export { startAudition, setAudition, useAuditionSampler } from './public-src/audition.js';
-    export { runner } from 'preact/hooks';`, resolveDir: root },
-  bundle: true, format: 'esm', platform: 'node', write: false, logLevel: 'silent',
-  alias: { 'socket.io-client': path.join(root, 'tests/helpers/fake-socket-io.js') },
-  plugins: [{ name: 'persistent-hooks', setup(build) {
-    build.onResolve({ filter: /^preact\/hooks$/ }, () => ({ path: 'hooks', namespace: 'audit' }));
-    build.onLoad({ filter: /.*/, namespace: 'audit' }, () => ({ contents: `
-      let current;
-      export function runner() { const slots=[]; return fn => { current={slots, at:0}; try{return fn();}finally{current=null;} }; }
-      export function useMemo(fn,deps) { const i=current.at++, old=current.slots[i];
-        if(old && old.deps.length===deps.length && deps.every((v,n)=>Object.is(v,old.deps[n]))) return old.value;
-        const value=fn(); current.slots[i]={value,deps}; return value; }
-      export function useEffect() {}
-      export function useRef(value) { return useMemo(()=>({current:value}),[]); }
-      export function useState(initial) { return [useMemo(()=>typeof initial==='function'?initial():initial,[]),()=>{}]; }
-    ` }));
-  } }],
-});
-const temporary = fs.mkdtempSync(path.join(os.tmpdir(), 'preview-memo-'));
-fs.writeFileSync(path.join(temporary, 'bundle.mjs'), built.outputFiles[0].text);
-const ui = await import(path.join(temporary, 'bundle.mjs'));
+const ui = await loadAudited(`
+  export { store, librarySig } from './public-src/state.js';
+  export { startAudition, setAudition, useAuditionSampler } from './public-src/audition.js';
+`);
 const profile = { id: 'memo-rgb', channelCount: 3, channelMap: { red: 0, green: 1, blue: 2 } };
 const fixtures = [{ id: 1, profileId: profile.id, address: 1, universe: 0, position: { x: 25, y: 50 } }];
 const rig = buildRig(fixtures, () => profile), space = buildUnitSpace(rig, null);
 const spec = { kind: 'v2.wash', params: {}, palette: ['#FF0000'], brightness: 1 };
 const defaults = () => ({ armed: false, profiles: { [profile.id]: profile }, hardware: { technologies: {}, products: {} }, safety: {}, voices: [], hueStrobe: 'flash' });
 const sample = (sampler) => sampler(100, fixtures, [{ r: 255, g: 255, b: 255 }], rig);
-test.after(() => { ui.setAudition({ active: false, playing: false }); fs.rmSync(temporary, { recursive: true, force: true }); });
+test.after(() => { ui.setAudition({ active: false, playing: false }); });
 
 test('demo ticks keep the sampler and do not serialize unchanged wire fields', () => {
   ui.store.applySnapshot({ versions: {}, state: defaults() });
