@@ -380,3 +380,104 @@ test('an internal universe goes to the WLED and the OpenRGB device on it, and on
   assert.deepStrictEqual([...sent.ddp[0].data], [...frame.subarray(0, 30)]);
   assert.deepStrictEqual(rgb.map((d) => [...d]), [[...frame.subarray(30, 42)]]);
 });
+
+test('contiguous DDP runs coalesce into one packet while gaps and 1440 B chunks stay intact', () => {
+  // tyccouch: 3 contiguous segments (98 + 120 + 82 = 300 RGB LEDs = 900 bytes total).
+  const couchData = Uint8Array.from({ length: 900 }, (_, i) => (i * 7 + 3) & 0xff);
+  const couchRuns = [
+    { at: 0, from: 0, bytes: 294 },
+    { at: 294, from: 294, bytes: 360 },
+    { at: 654, from: 654, bytes: 246 },
+  ];
+  const couchPackets = buildDdpPackets(couchData, { sequence: 4, runs: couchRuns });
+  assert.strictEqual(couchPackets.length, 1, '3 contiguous runs emit 1 UDP packet');
+  assert.strictEqual(couchRuns[0].bytes, 294, 'caller runs are not mutated');
+  const [one] = couchPackets.map(parseDdpPacket);
+  assert.deepStrictEqual([one.push, one.sequence, one.rgbw, one.offset, one.data.length], [true, 4, false, 0, 900]);
+  assert.deepStrictEqual(one.data, Buffer.from(couchData));
+
+  // Same 3-segment strip through ddpRoutes + transmitter: one frame, one UDP datagram.
+  const seg = (id) => strip(8, 3, id);
+  const profiles = { s0: seg('s0'), s1: seg('s1'), s2: seg('s2') };
+  const fixtures = [
+    { id: 34, label: 'Couch 1', address: 1, universe: INTERNAL_UNIVERSE, profileId: 's0',
+      output: { protocol: 'ddp', host: 'tyccouch.local', at: 0, leds: 98 } },
+    { id: 35, label: 'Couch 2', address: 25, universe: INTERNAL_UNIVERSE, profileId: 's1',
+      output: { protocol: 'ddp', host: 'tyccouch.local', at: 98, leds: 120 } },
+    { id: 36, label: 'Couch 3', address: 49, universe: INTERNAL_UNIVERSE, profileId: 's2',
+      output: { protocol: 'ddp', host: 'tyccouch.local', at: 218, leds: 82 } },
+  ];
+  const routes = ddpRoutes(fixtures, (f) => profiles[f.profileId], (f) => f.universe);
+  const { sent, wires } = fakeWires();
+  const tx = createTransmitter({ wires });
+  const frame = Buffer.alloc(512);
+  frame.fill(10, 0, 24);
+  frame.fill(20, 24, 48);
+  frame.fill(30, 48, 72);
+  tx.send(INTERNAL_UNIVERSE, frame, outputs(routes));
+  tx.endFrame(outputs(routes));
+  assert.strictEqual(sent.ddp.length, 1);
+  const wire = buildDdpPackets(sent.ddp[0].data, sent.ddp[0]).map(parseDdpPacket);
+  assert.strictEqual(wire.length, 1, 'multi-segment contiguous WLED leaves in 1 UDP packet');
+  assert.deepStrictEqual([wire[0].offset, wire[0].data.length, wire[0].push], [0, 900, true]);
+  assert.ok(wire[0].data.subarray(0, 294).every((v) => v === 10));
+  assert.ok(wire[0].data.subarray(294, 654).every((v) => v === 20));
+  assert.ok(wire[0].data.subarray(654, 900).every((v) => v === 30));
+
+  // Partial contiguity + gap: first two merge, third stays separate with PUSH on the final packet only.
+  const gappedData = Uint8Array.from({ length: 714 }, (_, i) => i & 0xff);
+  const gapped = buildDdpPackets(gappedData, {
+    sequence: 2,
+    runs: [
+      { at: 0, from: 0, bytes: 294 },
+      { at: 294, from: 294, bytes: 360 },
+      { at: 900, from: 654, bytes: 60 },
+    ],
+  }).map(parseDdpPacket);
+  assert.deepStrictEqual(gapped.map((p) => [p.offset, p.data.length, p.push]), [
+    [0, 654, false],
+    [900, 60, true],
+  ]);
+
+  // Contiguous on device (`at`) but disjoint in buffer (`from`): must NOT merge.
+  const disjointBuf = Uint8Array.from({ length: 24 }, (_, i) => i + 1);
+  const disjoint = buildDdpPackets(disjointBuf, {
+    sequence: 7,
+    runs: [
+      { at: 0, from: 12, bytes: 6 },
+      { at: 6, from: 0, bytes: 6 },
+    ],
+  }).map(parseDdpPacket);
+  assert.deepStrictEqual(disjoint.map((p) => [p.offset, p.push, [...p.data]]), [
+    [0, false, [13, 14, 15, 16, 17, 18]],
+    [6, true, [1, 2, 3, 4, 5, 6]],
+  ]);
+
+  // Contiguous runs crossing MAX_DATA (1440 B) and multi-packet frames (tyccurtain: 2856 RGB LEDs = 8568 B).
+  const wideData = Uint8Array.from({ length: 2000 }, (_, i) => i % 251);
+  const wide = buildDdpPackets(wideData, {
+    sequence: 5,
+    runs: [
+      { at: 0, from: 0, bytes: 1000 },
+      { at: 1000, from: 1000, bytes: 1000 },
+    ],
+  }).map(parseDdpPacket);
+  assert.deepStrictEqual(wide.map((p) => [p.offset, p.data.length, p.push]), [
+    [0, DDP_MAX_DATA, false],
+    [DDP_MAX_DATA, 560, true],
+  ]);
+  assert.deepStrictEqual(Buffer.concat(wide.map((p) => p.data)), Buffer.from(wideData));
+
+  const curtainData = Uint8Array.from({ length: 2856 * 3 }, (_, i) => i % 253);
+  const curtain = buildDdpPackets(curtainData, { sequence: 9 }).map(parseDdpPacket);
+  assert.strictEqual(curtain.length, 6);
+  assert.deepStrictEqual(curtain.map((p) => [p.offset, p.data.length, p.push]), [
+    [0, 1440, false],
+    [1440, 1440, false],
+    [2880, 1440, false],
+    [4320, 1440, false],
+    [5760, 1440, false],
+    [7200, 1368, true],
+  ]);
+  assert.deepStrictEqual(Buffer.concat(curtain.map((p) => p.data)), Buffer.from(curtainData));
+});
