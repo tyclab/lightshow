@@ -23,11 +23,26 @@ export interface DdpRun {
   bytes: number;
 }
 
+// Merge consecutive spans that are contiguous both on the device and in `data`
+// so multi-segment strips leave in the fewest UDP datagrams with identical wire bytes.
+function coalesceRuns(runs: readonly DdpRun[]): DdpRun[] {
+  const merged: DdpRun[] = [];
+  for (const span of runs) {
+    const prev = merged[merged.length - 1];
+    if (prev && prev.at + prev.bytes === span.at && prev.from + prev.bytes === span.from) {
+      prev.bytes += span.bytes;
+    } else {
+      merged.push({ at: span.at, from: span.from, bytes: span.bytes });
+    }
+  }
+  return merged;
+}
+
 // Push only the final packet so segmented devices never display a partly updated frame.
 function buildDdpPackets(data: Uint8Array, { sequence, rgbw = false, runs }: { sequence: number; rgbw?: boolean; runs?: DdpRun[] }): Buffer[] {
   const packets: Buffer[] = [];
   const seq = ((sequence - 1) % 15 + 15) % 15 + 1;
-  const spans = runs && runs.length ? runs : [{ at: 0, from: 0, bytes: data.length }];
+  const spans = runs && runs.length ? coalesceRuns(runs) : [{ at: 0, from: 0, bytes: data.length }];
   for (const span of spans) {
     const count = Math.max(1, Math.ceil(span.bytes / MAX_DATA));
     for (let k = 0; k < count; k++) {

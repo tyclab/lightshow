@@ -1,6 +1,10 @@
 import test from 'node:test';
 import assert from 'node:assert';
-import { getClientState, getLiveState, getRigState, getCatalogs, getDmxSnapshot, universeOf, state } from '../../src/server/state.ts';
+import {
+  getClientState, getLiveState, getRigState, getCatalogs, getDmxSnapshot, universeOf,
+  activeUniverses, wireUniverses, countUniverses, placeAddresslessFixtures, state,
+} from '../../src/server/state.ts';
+import { INTERNAL_UNIVERSE } from '../../src/shared/placement.ts';
 import { conductor } from '../../src/server/conductor.ts';
 import { applyPatch } from '../../src/server/patch.ts';
 import { registerProfile, unregisterProfile } from '../../src/server/profiles.ts';
@@ -95,7 +99,7 @@ test('the snapshot\'s channel counts follow every patch edit, in place or not', 
     state.fixtures[0].address = 101;
     assert.deepStrictEqual(counts(), { 0: 112 }, 'a new address');
     state.fixtures[0].universe = 3;
-    assert.deepStrictEqual(counts(), { 0: 0, 3: 112 }, 'a new universe');
+    assert.deepStrictEqual(counts(), { 3: 112 }, 'a new universe omits the unused default universe');
     delete state.fixtures[0].universe;
     state.artnet.universe = 2;
     assert.deepStrictEqual(counts(), { 2: 112 }, 'no universe of its own: the default one');
@@ -189,5 +193,55 @@ test('a tempo change keeps the clock\'s beat moving forward, in its epoch', asyn
     assert.ok(seen[i].beatPos >= seen[i - 1].beatPos, `read ${i}: ${seen[i - 1].beatPos} → ${seen[i].beatPos}`);
     assert.strictEqual(seen[i].epoch, seen[0].epoch);
     assert.ok(seen[i].at >= seen[i - 1].at);
+  }
+});
+
+test('unused default universe 0 is omitted when no fixture targets it, while inherited fixtures still emit it', () => {
+  const fixtures = state.fixtures, home = state.artnet.universe;
+  const cube = barProfile({ id: 'test-hypercube-288', name: 'HyperTycCube', cells: 288, firstChannel: 1, order: 'RGB' });
+  registerProfile(cube);
+  try {
+    state.artnet.universe = 0;
+
+    // HyperTycCube on universe 2 (288 RGB cells -> universes 2 & 3) plus an addressless WLED on INTERNAL_UNIVERSE.
+    state.fixtures = [
+      { id: 57, label: 'HyperTycCube', profileId: cube.id, universe: 2, address: 1, position: null, maxBrightness: 255, override: null, output: null },
+      { id: 34, label: 'Couch', profileId: 'cameo-root-par-6-12ch', address: 1, position: null, maxBrightness: 255, override: null,
+        output: { protocol: 'ddp', host: 'tyccouch.local' } },
+    ];
+    placeAddresslessFixtures();
+    assert.deepStrictEqual(activeUniverses(), [2, 3, INTERNAL_UNIVERSE], 'empty default universe 0 is omitted');
+    assert.deepStrictEqual(wireUniverses(), [2, 3], 'wire universes carry only universes 2 and 3');
+    assert.deepStrictEqual(getLiveState().universes, [2, 3]);
+    assert.ok(!('0' in getDmxSnapshot()), 'no empty universe 0 entry in DMX snapshot');
+    assert.strictEqual(countUniverses(state.fixtures), 3);
+
+    // Addressless-only rig: no wire universes at all.
+    state.fixtures = [state.fixtures[1]];
+    assert.deepStrictEqual(activeUniverses(), [INTERNAL_UNIVERSE]);
+    assert.deepStrictEqual(wireUniverses(), []);
+    assert.strictEqual(countUniverses(state.fixtures), 1);
+
+    // Empty patch: no active or wire universes.
+    state.fixtures = [];
+    assert.deepStrictEqual(activeUniverses(), []);
+    assert.deepStrictEqual(wireUniverses(), []);
+    assert.strictEqual(countUniverses(state.fixtures), 0);
+
+    // Backward compatibility: a DMX fixture with no explicit universe inherits state.artnet.universe.
+    state.fixtures = [
+      { id: 1, label: 'Legacy PAR', profileId: 'cameo-root-par-6-12ch', address: 1, position: null, maxBrightness: 255, override: null },
+    ];
+    assert.deepStrictEqual(activeUniverses(), [0], 'fixture without universe inherits default universe 0');
+    assert.deepStrictEqual(wireUniverses(), [0]);
+    assert.strictEqual(countUniverses(state.fixtures), 1);
+
+    state.artnet.universe = 5;
+    assert.deepStrictEqual(activeUniverses(), [5], 'tracks changes to default universe');
+    assert.deepStrictEqual(wireUniverses(), [5]);
+  } finally {
+    state.fixtures = fixtures;
+    state.artnet.universe = home;
+    unregisterProfile(cube.id);
   }
 });

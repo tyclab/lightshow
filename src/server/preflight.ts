@@ -298,7 +298,7 @@ function checkSacn(): Check {
   return {
     id: 'sacn', label: 'sACN output', status: OK,
     detail: `${where}, priority ${config.priority}, as "${config.sourceName}". `
-      + `Universes ${mapped.map(([from, to]) => `${from}→${to}`).join(', ')}.`,
+      + (mapped.length ? `Universes ${mapped.map(([from, to]) => `${from}→${to}`).join(', ')}.` : 'No universes patched.'),
   };
 }
 
@@ -635,6 +635,13 @@ function checkPatch(): Check {
       id: 'patch', label: 'Fixture patch', status: FAIL,
       detail: problems.join('; '),
       fix: 'Fix the addressing in Rig → Plan & patch.',
+    };
+  }
+
+  if (!universes.length) {
+    return {
+      id: 'patch', label: 'Fixture patch', status: OK,
+      detail: `${devices.length ? `${deviceCounts(devices)} with no DMX address` : '0 fixtures'}, no overlaps.`,
     };
   }
 

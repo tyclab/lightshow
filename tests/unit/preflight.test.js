@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert';
 
-import { state } from '../../src/server/state.ts';
+import { state, placeAddresslessFixtures } from '../../src/server/state.ts';
 import * as output from '../../src/server/output.ts';
 import {
   checkPatch, checkHardware, checkSacn, checkHue, checkAccess, checkMidi, checkArtnet, checkLiveInput, STATUSES,
@@ -170,6 +170,22 @@ test('Art-Net has nothing to check when every fixture goes to its own device', a
   assert.match(result.detail, /every fixture goes to its own device \(1 on Hue, 1 on DDP, 1 on OpenRGB\)/);
   // The default universe still leaves, empty; the detail says so rather than hiding it.
   assert.match(result.detail, new RegExp(`Only universe ${state.artnet.universe}, with no fixture on it, goes to `));
+});
+
+test('Art-Net and patch checks stay clean when every fixture is placed on internal universes', async () => {
+  const { artnet, patch } = await withRig([
+    fixture({ id: 0, label: 'Lamp', output: { protocol: 'hue', bridge: 'b', lamp: '1' } }),
+    fixture({ id: 1, label: 'Strip', address: 1, output: { protocol: 'ddp', host: '10.0.0.2' } }),
+    fixture({ id: 2, label: 'Keyboard', address: 1, output: { protocol: 'openrgb', host: '10.0.0.3', device: 0, name: 'K', leds: 4 } }),
+  ], async () => {
+    placeAddresslessFixtures();
+    return { artnet: await checkArtnet(unreachable), patch: checkPatch() };
+  });
+
+  assert.strictEqual(artnet.status, STATUSES.INFO);
+  assert.match(artnet.detail, /No universe goes to /);
+  assert.strictEqual(patch.status, STATUSES.OK);
+  assert.strictEqual(patch.detail, '1 Hue lamp, 1 WLED and 1 OpenRGB device with no DMX address, no overlaps.');
 });
 
 test('a fixture on a plain universe keeps the Art-Net poll, and silence is a warning', async () => {

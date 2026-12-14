@@ -221,9 +221,10 @@ function universeOf(fixture: Pick<Fixture, 'universe'>): number {
   return Number.isInteger(fixture.universe) ? fixture.universe as number : state.artnet.universe;
 }
 
-// The default universe always goes out, or a node streaming a moment ago holds its last look.
+// Only universes with at least one patched fixture go out; retired universes receive
+// their dark frame via universes.drainRetired() and transmit.ts route retirement.
 function activeUniverses(): number[] {
-  const active = new Set([state.artnet.universe]);
+  const active = new Set<number>();
   for (const fix of state.fixtures) for (const u of universesOf(universeOf(fix), getProfile(fix))) active.add(u);
   return [...active].sort((a, b) => a - b);
 }
@@ -240,10 +241,9 @@ function placeAddresslessFixtures(fixtures: Fixture[] = state.fixtures,
 }
 
 // Holds edits to the output cap before the render loop; profileOf can be an incoming show's profiles.
-// The default universe counts as used, since new fixtures land on it.
 function countUniverses(fixtures: readonly Pick<Fixture, 'universe' | 'profileId'>[],
   profileOf: (fixture: Pick<Fixture, 'profileId'>) => Profile = getProfile): number {
-  const seen = new Set([state.artnet.universe]);
+  const seen = new Set<number>();
   for (const fix of fixtures) {
     const universe = Number.isInteger(fix.universe) ? fix.universe as number : state.artnet.universe;
     for (const u of universesOf(universe, profileOf(fix))) seen.add(u);
