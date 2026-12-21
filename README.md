@@ -399,6 +399,19 @@ connection logs the client's address (the first `X-Forwarded-For` value when set
 and its `User-Agent`.
 Tokens, the query string and other headers are never logged.
 
+With `homeAssistant.url` set in `config/settings.json`, every Arm (the page, MIDI,
+the API, Home Assistant's own) waits for Home Assistant's light engine: for each
+entry of `homeAssistant.reservations` (`source`, `address`, optional `darken` and
+`keep`) it calls `tyc_lightdesk.reserve` with this server's `control.session` and a
+new arm id, authenticated by `homeAssistant.token` (a long-lived access token,
+stored like the access token and never returned by the settings API). The outputs
+arm only once every entry answers `reserved`. No answer within 5 seconds, a
+refusal or a Disarm meanwhile leaves them disarmed, and the Arm is refused with
+the reason (409 and `control.fault`); an Arm while armed changes nothing and asks
+nothing. `tyc_lightdesk.released` then hears `armed: true`, and `armed: false` at
+every disarm and, within the shutdown's two seconds, at shutdown. Without
+`homeAssistant.url` the outputs arm as before.
+
 </details>
 
 ## Pre-show checks and diagnostics

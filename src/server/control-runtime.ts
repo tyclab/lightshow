@@ -4,10 +4,12 @@ import { state, voices } from './state.ts';
 import { applyPatch } from './patch.ts';
 import { settings } from './settings.ts';
 import { isArmed } from './armed.ts';
+import { reservations } from './arm-reservation.ts';
 import { awaitFrameApplied, identify, isEngineReady } from './engine.ts';
 import { HttpError } from '../errors.ts';
 import { showStore } from './show-store.ts';
 import type { RouteDeps } from './routes/common.ts';
+import type { ArmOrigin } from './apply.ts';
 
 export function configureControls({ integrations, applier }: Pick<RouteDeps, 'integrations' | 'applier'>,
   save: () => void): void {
@@ -15,19 +17,35 @@ export function configureControls({ integrations, applier }: Pick<RouteDeps, 'in
     if (programme === 'auto') integrations.startAutoShow();
     applyPatch({ running: true });
   };
+  const rigReady = (): void => {
+    const rig = showStore.status();
+    if (rig.pending || rig.error) throw new HttpError(409, 'Resolve the rig settings and wait for the renderer before arming outputs');
+  };
+  // Every arm, from any page, remote or Home Assistant itself, waits here for Home Assistant's reservation.
+  const armOutputs = async (origin: ArmOrigin): Promise<void> => {
+    rigReady();
+    if (isArmed()) return;
+    const arm = await reservations.reserve();
+    try {
+      rigReady();
+      applier.applyChanged(settings.update({ outputs: { armed: true } }), origin);
+    } finally {
+      if (arm) void (isArmed() ? reservations.running(arm) : reservations.dropped(arm));
+    }
+    if (!isArmed()) throw new HttpError(503, 'The output state could not be applied');
+  };
   control.configure({
     ready: isEngineReady,
     armed: isArmed,
     blackout: () => state.masterBlackout,
     layers: () => voices.size > 0 || state.heldEnergy !== null || state.energyOverride !== null || !!identify.request()?.ids.length,
     arm(on, origin) {
-      const rig = showStore.status();
-      if (on && (rig.pending || rig.error)) {
-        throw new HttpError(409, 'Resolve the rig settings and wait for the renderer before arming outputs');
-      }
-      applier.applyChanged(settings.update({ outputs: { armed: on } }), origin ?? { via: 'control' });
-      if (!on) applier.disarmed();
-      if (isArmed() !== on) throw new HttpError(503, 'The output state could not be applied');
+      if (on) return armOutputs(origin ?? { via: 'control' });
+      applier.applyChanged(settings.update({ outputs: { armed: false } }), origin ?? { via: 'control' });
+      applier.disarmed();
+      // After the outputs are off: Home Assistant hears that the stream stopped.
+      void reservations.ended();
+      if (isArmed()) throw new HttpError(503, 'The output state could not be applied');
     },
     setBlackout(on) { applyPatch({ masterBlackout: on }); save(); },
     validateStart(programme) {

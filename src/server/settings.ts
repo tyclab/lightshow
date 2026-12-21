@@ -113,10 +113,16 @@ const DEFAULTS: Settings = {
   engine: {
     thread: 'worker',
   },
+  // Blank url: the outputs arm without asking Home Assistant (README, Remote control).
+  homeAssistant: {
+    url: '',
+    token: '',
+    reservations: [],
+  },
 };
 
 // Return only secret-presence flags so the UI can configure credentials without reading them back.
-const SECRET_PATHS = ['server.token'];
+const SECRET_PATHS = ['server.token', 'homeAssistant.token'];
 
 const HUE_SECRET_KEYS = ['username', 'clientKey'] as const;
 
@@ -156,6 +162,16 @@ const hueBridge = z.object({
 }).strict();
 
 export type HueBridgeSettings = z.infer<typeof hueBridge>;
+
+const haName = z.string().min(1).max(255);
+const haReservation = z.object({
+  source: haName,
+  address: haName,
+  darken: haName.optional(),
+  keep: z.boolean().optional(),
+}).strict();
+
+export type HaReservation = z.infer<typeof haReservation>;
 
 const schema = z.object({
   server: z.object({
@@ -254,6 +270,14 @@ const schema = z.object({
   }).strict(),
   engine: z.object({
     thread: z.enum(['worker', 'main']),
+  }).strict(),
+  homeAssistant: z.object({
+    url: z.string().max(2048).refine(
+      (v) => v === '' || /^https?:\/\/[^\s]+$/.test(v),
+      { message: 'must be blank or an http(s) URL' },
+    ),
+    token: z.string().max(4096),
+    reservations: z.array(haReservation).max(16),
   }).strict(),
 }).strict();
 
