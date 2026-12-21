@@ -16,7 +16,8 @@ export interface ControlHooks {
   ready?: () => boolean;
   armed: () => boolean;
   blackout: () => boolean;
-  arm: (on: boolean, origin?: ArmOrigin) => void;
+  /** An arm may wait for Home Assistant's reservation (arm-reservation.ts); a disarm never waits. */
+  arm: (on: boolean, origin?: ArmOrigin) => void | Promise<void>;
   setBlackout: (on: boolean) => void;
   validateStart: (programme: Programme) => void;
   /** True while a layer only Stop clears is on: a voice (pending or hidden too), a held energy effect, Identify. */
@@ -95,8 +96,8 @@ export class GlobalControl {
         case 'stop': hooks.stop(); this.playing = false; break;
         case 'freeze': this.frozen = true; break;
         case 'resume': this.frozen = false; this.heldUnavailable = null; break;
-        case 'arm': hooks.arm(true, origin); break;
-        case 'disarm': hooks.arm(false, origin); break;
+        case 'arm': await hooks.arm(true, origin); break;
+        case 'disarm': await hooks.arm(false, origin); break;
         case 'blackout': hooks.setBlackout(true); break;
         case 'restore': hooks.setBlackout(false); break;
       }

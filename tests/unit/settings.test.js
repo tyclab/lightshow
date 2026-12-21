@@ -44,14 +44,17 @@ test('secrets are never handed back to the client', () => {
     // and the pre-shared key — enough to drive the whole Hue system. One pair
     // per bridge, inside its entry.
     hue: { bridges: [{ ...BRIDGE, username: 'app-key', clientKey: 'abcdef01' }] },
+    homeAssistant: { token: 'ha-access-token' },
   });
 
   const { settings, secrets } = s.redacted();
   assert.strictEqual(settings.server.token, '', 'redacted out');
   assert.deepStrictEqual(settings.hue.bridges, [{ ...BRIDGE, username: '', clientKey: '' }], 'the bridge is there, its keys are not');
-  assert.deepStrictEqual(secrets, { 'server.token': true });
+  assert.strictEqual(settings.homeAssistant.token, '', 'Home Assistant\'s token too');
+  assert.deepStrictEqual(secrets, { 'server.token': true, 'homeAssistant.token': true });
   assert.ok(!JSON.stringify(s.redacted()).includes('abcdef01'), 'nowhere in what a client gets');
   assert.ok(!JSON.stringify(s.redacted()).includes('access-token'));
+  assert.strictEqual(s.get('homeAssistant.token'), 'ha-access-token');
   assert.strictEqual(s.get('server.token'), 'access-token', 'still readable server-side');
   assert.strictEqual(s.get('hue.bridges')[0].clientKey, 'abcdef01');
 });

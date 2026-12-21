@@ -45,6 +45,7 @@ import { configFile } from './server/config-dir.ts';
 import { messageOf } from './errors.ts';
 import { configureControls } from './server/control-runtime.ts';
 import { control } from './server/control.ts';
+import { reservations } from './server/arm-reservation.ts';
 
 // Install fault handlers first so module startup failures are reported before the show begins.
 installProcessSafetyNet();
@@ -241,7 +242,9 @@ function shutdown(signal: string, exitCode = 0): void {
     try { fn(); } catch (err) { console.warn(`[shutdown] ${what}: ${messageOf(err)}`); }
   }
 
-  Promise.resolve(engineDown).catch(() => {}).finally(() => server.close(() => process.exit(exitCode)));
+  // Once the engine has stopped, Home Assistant hears that the stream stopped, while the two seconds allow.
+  Promise.resolve(engineDown).catch(() => {}).then(() => reservations.ended())
+    .finally(() => server.close(() => process.exit(exitCode)));
   setTimeout(() => process.exit(exitCode), 2000).unref();
 }
 

@@ -68,7 +68,7 @@ for (const [label, document] of [['versioned', { formatVersion: 1, values: struc
     assert.deepEqual(store.group('live'), { enabled: true, source: 'input', device: 'Line In', latencyMs: 12, pythonPath: '/opt/venv/bin/python3' });
     assert.deepEqual(store.all(), KEPT, 'every other setting as it was');
     for (const group of GONE) assert.equal(group in store.all(), false, group);
-    assert.deepEqual(store.redacted().secrets, { 'server.token': true });
+    assert.deepEqual(store.redacted().secrets, { 'server.token': true, 'homeAssistant.token': false });
     const written = JSON.parse(fs.readFileSync(store.file, 'utf8'));
     assert.equal(written.formatVersion, 1);
     for (const group of GONE) assert.equal(group in written.values, false, `${group} is gone from the file`);
