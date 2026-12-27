@@ -3,6 +3,7 @@ import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { options } from './config.js';
 import { connectPage, captureCanvas, ppm } from './browser.js';
+import { sleep } from './wait.js';
 import { startTelemetry } from './telemetry.js';
 import { displayHold } from './awake.js';
 import { statusSnapshot, statusWriter } from './status.js';
@@ -33,7 +34,6 @@ Pixel modes never arm outputs. Ctrl+C or stdin 'stop' releases every lease.
 With pixel or room output on Windows, the displays stay awake while outputs are armed.
 Credentials stay in this process and are never sent to the browser.
 `;
-const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
 
 const WAITS = { nodecg: 'no NodeCG connection', lightshow: 'no lightshow connection', 'live-input': 'the lightshow has no live input',
   audio: 'no audio from the lightshow', silence: 'silence', context: 'its graphics context was lost', busy: 'too many live-audio pages',

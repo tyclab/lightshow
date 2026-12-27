@@ -1,4 +1,7 @@
-/** Serialized into the dedicated page. GPU fences avoid blocking its render loop on readback. */
+/**
+ * Serialized into the dedicated page. GPU fences avoid blocking its render loop on readback, and a short timer
+ * paces it, not the display's frames: a readback starts on the asked frame period whatever the display's rate.
+ */
 export async function gpuCapture(options, source, view, valid = () => true) {
   const dispose = (slot) => {
     slot.disposed = true;
@@ -83,12 +86,10 @@ export async function gpuCapture(options, source, view, valid = () => true) {
           const sync = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0); gl.flush(); gl.bindBuffer(gl.PIXEL_PACK_BUFFER, null);
           if (!sync) throw new Error('Capture fence unavailable');
           slot.pending.push({ buffer, sync, at: now });
-          slot.nextCaptureAt = now + period;
+          // On the period's own grid, so a late pass does not slow the rate; more than half a period late starts a new grid.
+          slot.nextCaptureAt = Math.max((slot.nextCaptureAt || now) + period, now + period / 2);
         }
-        if (!selected) await new Promise((resolve) => {
-          const timer = globalThis.setTimeout(() => { globalThis.cancelAnimationFrame(frame); resolve(); }, 50);
-          const frame = globalThis.requestAnimationFrame(() => { globalThis.clearTimeout(timer); resolve(); });
-        });
+        if (!selected) await new Promise((resolve) => globalThis.setTimeout(resolve, 2));
       }
       if (!current()) return { ok: false };
       gl.bindBuffer(gl.PIXEL_PACK_BUFFER, selected.buffer); gl.getBufferSubData(gl.PIXEL_PACK_BUFFER, 0, rgba); gl.bindBuffer(gl.PIXEL_PACK_BUFFER, null);
