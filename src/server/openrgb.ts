@@ -333,8 +333,10 @@ export class OpenRgbConnection {
   opening: Promise<void> | null = null;
   settleOpen: { resolve: () => void; reject: (err: Error) => void } | null = null;
   count: number | null = null;
+  counting: Promise<number> | null = null;
   /** Every device read so far, by the server's number. */
   described = new Map<number, ControllerData>();
+  describing = new Map<number, Promise<ControllerData>>();
   /** The devices in their Direct mode, ready for frames, by the server's number. */
   devices = new Map<number, ControllerData>();
   /** Named references may share an old number while identifying different devices. */
@@ -344,17 +346,21 @@ export class OpenRgbConnection {
   refreshing: Promise<void> | null = null;
   revision = 0;
   clock: () => number;
+  requestTimeoutMs: number;
   /** The mode a device was in before it was put in Direct, to go back to. */
   wasIn = new Map<number, OpenRgbMode>();
   wanted = new Map<string, OpenRgbDeviceRef>();
   backoff = 0;
   retry: ReturnType<typeof setTimeout> | null = null;
 
-  constructor({ host, port = OPENRGB_PORT, reconnect = true, clock = () => performance.now() }: { host: string; port?: number; reconnect?: boolean; clock?: () => number }) {
+  constructor({
+    host, port = OPENRGB_PORT, reconnect = true, clock = () => performance.now(), requestTimeoutMs = REQUEST_TIMEOUT_MS,
+  }: { host: string; port?: number; reconnect?: boolean; clock?: () => number; requestTimeoutMs?: number }) {
     this.host = host;
     this.port = port;
     this.reconnect = reconnect;
     this.clock = clock;
+    this.requestTimeoutMs = requestTimeoutMs;
   }
 
   where(): string { return `OpenRGB at ${this.host}:${this.port}`; }
@@ -393,7 +399,7 @@ export class OpenRgbConnection {
     const mine = Buffer.alloc(4);
     mine.writeUInt32LE(PROTOCOL_VERSION, 0);
     try {
-      const reply = await this.request(0, PACKET.REQUEST_PROTOCOL_VERSION, mine, VERSION_TIMEOUT_MS);
+      const reply = await this.request(0, PACKET.REQUEST_PROTOCOL_VERSION, mine, VERSION_TIMEOUT_MS, { fatalTimeout: false });
       this.version = Math.min(PROTOCOL_VERSION, reply.length >= 4 ? reply.readUInt32LE(0) : 0);
     } catch (err) {
       if (codeOf(err) !== 'ETIMEDOUT') throw err;
@@ -423,7 +429,9 @@ export class OpenRgbConnection {
     this.refreshing = null;
     this.failed.clear();
     this.count = null;
+    this.counting = null;
     this.described.clear();
+    this.describing.clear();
     this.devices.clear();
     this.live.clear();
     this.preparing.clear();
@@ -471,7 +479,13 @@ export class OpenRgbConnection {
   }
 
   /** Send a request and wait for its answer: a packet with the same device and id. */
-  request(device: number, id: number, data: Uint8Array = new Uint8Array(0), timeoutMs = REQUEST_TIMEOUT_MS): Promise<Buffer> {
+  request(
+    device: number,
+    id: number,
+    data: Uint8Array = new Uint8Array(0),
+    timeoutMs = this.requestTimeoutMs,
+    { fatalTimeout = true } = {},
+  ): Promise<Buffer> {
     return new Promise<Buffer>((resolve, reject) => {
       if (!this.socket) return reject(new Error(`${this.where()}: not connected`));
       const entry: Pending = {
@@ -479,7 +493,9 @@ export class OpenRgbConnection {
         timer: setTimeout(() => {
           const at = this.pending.indexOf(entry);
           if (at >= 0) this.pending.splice(at, 1);
-          reject(timedOut(this.where(), timeoutMs));
+          const err = timedOut(this.where(), timeoutMs);
+          if (fatalTimeout) this.lost(err);
+          reject(err);
         }, timeoutMs),
       };
       entry.timer.unref();
@@ -520,7 +536,9 @@ export class OpenRgbConnection {
       this.failed.clear();
       this.preparing.clear();
       this.count = null;
+      this.counting = null;
       this.described.clear();
+      this.describing.clear();
       this.devices.clear();
       this.live.clear();
       this.wasIn.clear();
@@ -537,17 +555,24 @@ export class OpenRgbConnection {
   }
 
   /** How many devices the server has. */
-  async controllerCount(): Promise<number> {
-    if (this.count !== null) return this.count;
+  controllerCount(): Promise<number> {
+    if (this.count !== null) return Promise.resolve(this.count);
+    if (this.counting) return this.counting;
     const revision = this.revision;
-    const reply = await this.request(0, PACKET.REQUEST_CONTROLLER_COUNT);
-    const count = reply.length >= 4 ? reply.readUInt32LE(0) : 0;
-    if (revision === this.revision) this.count = count;
-    return count;
+    const run = (async () => {
+      const reply = await this.request(0, PACKET.REQUEST_CONTROLLER_COUNT);
+      const count = reply.length >= 4 ? reply.readUInt32LE(0) : 0;
+      if (revision === this.revision) this.count = count;
+      return count;
+    })();
+    this.counting = run;
+    const clear = () => { if (this.counting === run) this.counting = null; };
+    run.then(clear, clear);
+    return run;
   }
 
   /** What device `index` is. */
-  async controllerData(index: number, timeoutMs = REQUEST_TIMEOUT_MS): Promise<ControllerData> {
+  async controllerData(index: number, timeoutMs = this.requestTimeoutMs): Promise<ControllerData> {
     const revision = this.revision;
     const count = await this.controllerCount();
     // A count answered before the list changed may take in a device now gone.
@@ -559,22 +584,31 @@ export class OpenRgbConnection {
   }
 
   /** What device `index` is, read once per connection and device list. */
-  async describe(index: number): Promise<ControllerData> {
+  describe(index: number): Promise<ControllerData> {
     const known = this.described.get(index);
-    if (known) return known;
+    if (known) return Promise.resolve(known);
+    const inflight = this.describing.get(index);
+    if (inflight) return inflight;
     const revision = this.revision;
-    const data = await this.controllerData(index);
-    if (revision === this.revision) this.described.set(index, data);
-    return data;
+    const run = (async () => {
+      const data = await this.controllerData(index);
+      if (revision === this.revision) this.described.set(index, data);
+      return data;
+    })();
+    this.describing.set(index, run);
+    const clear = () => { if (this.describing.get(index) === run) this.describing.delete(index); };
+    run.then(clear, clear);
+    return run;
   }
 
   // Compare a fresh list before reusing prepared indices after an unannounced device change.
   refreshDiscovery(): Promise<void> {
     if (this.refreshing) return this.refreshing;
-    const revision = ++this.revision, deadline = performance.now() + REQUEST_TIMEOUT_MS;
+    const revision = ++this.revision;
     const current = () => { if (revision !== this.revision || this.ended) throw new Error(`${this.where()}: discovery superseded`); };
     const changed = () => {
-      this.live.clear(); this.devices.clear(); this.wasIn.clear(); this.failed.clear(); this.described.clear();
+      this.live.clear(); this.devices.clear(); this.wasIn.clear(); this.failed.clear();
+      this.described.clear(); this.counting = null; this.describing.clear();
     };
     const run = (async () => {
       const reply = await this.request(0, PACKET.REQUEST_CONTROLLER_COUNT);
@@ -584,9 +618,7 @@ export class OpenRgbConnection {
       this.count = count;
       const descriptions = new Map<number, ControllerData>();
       for (let index = 0; index < Math.min(MAX_DEVICES, count); index++) {
-        const remaining = deadline - performance.now();
-        if (remaining <= 0) throw timedOut(`${this.where()} discovery`, REQUEST_TIMEOUT_MS);
-        const data = await this.controllerData(index, remaining);
+        const data = await this.controllerData(index);
         current();
         const before = this.described.get(index) ?? this.devices.get(index);
         if (before && (before.name !== data.name || before.type !== data.type || before.leds !== data.leds || before.location !== data.location)) changed();
@@ -596,12 +628,15 @@ export class OpenRgbConnection {
       this.described = descriptions;
     })();
     this.refreshing = run;
-    run.catch((err) => {
+    const clear = () => { if (this.refreshing === run) this.refreshing = null; };
+    run.then(clear, (err) => {
+      clear();
       if (revision !== this.revision || this.ended) return;
-      this.live.clear(); this.devices.clear(); this.wasIn.clear(); this.described.clear(); this.count = null;
+      this.live.clear(); this.devices.clear(); this.wasIn.clear();
+      this.described.clear(); this.describing.clear(); this.counting = null; this.count = null;
       // Replies have no request token; a timed-out scan must not contaminate a later retry.
       if (codeOf(err) === 'ETIMEDOUT') this.lost(err);
-    }).finally(() => { if (this.refreshing === run) this.refreshing = null; });
+    });
     return run;
   }
 
@@ -699,12 +734,14 @@ export class OpenRgbConnection {
       return data;
     })();
     this.preparing.set(key, run);
-    run.catch((err) => {
+    const clear = () => { if (this.preparing.get(key) === run) this.preparing.delete(key); };
+    run.then(clear, (err) => {
+      clear();
       if (revision !== this.revision || this.ended) return;
       const delay = failure ? Math.min(failure.delay * 2, BACKOFF_MAX_MS) : BACKOFF_MIN_MS;
       this.failed.set(key, { until: this.clock() + delay, delay, run });
       if (this.reconnect) logFailure(`${this.where()}: ${messageOf(err)}`);
-    }).finally(() => { if (this.preparing.get(key) === run) this.preparing.delete(key); });
+    });
     return run;
   }
 
@@ -722,7 +759,6 @@ export class OpenRgbConnection {
       if (!socket && !this.retry) this.open().catch(() => {});
       return false;
     }
-    if (this.refreshing) return false;
     const index = this.live.get(key);
     const device = index === undefined ? undefined : this.devices.get(index);
     if (index === undefined || !device) {
@@ -740,7 +776,6 @@ export class OpenRgbConnection {
 
   /** Put device `ref` back as it was found: its colours, and the mode it was in. */
   restore(ref: OpenRgbDeviceRef): void {
-    if (this.refreshing) return;
     const index = this.live.get(deviceKey(ref));
     const device = index === undefined ? undefined : this.devices.get(index);
     if (index === undefined || !device || !this.socket || !this.ready) return;

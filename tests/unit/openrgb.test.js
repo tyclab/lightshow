@@ -100,7 +100,7 @@ const rig = () => [
 ];
 
 async function fakeServer(devices = rig(), { version = 4, answerVersion = true } = {}) {
-  const log = { leds: [], modes: [], packets: [], names: [], described: [], connections: 0, closed: 0 };
+  const log = { leds: [], modes: [], packets: [], names: [], described: [], counts: 0, connections: 0, closed: 0 };
   const sockets = new Set(), heldDescriptions = [];
   let holdDescriptions = false, intercept = null;
   const server = net.createServer((socket) => {
@@ -118,6 +118,7 @@ async function fakeServer(devices = rig(), { version = 4, answerVersion = true }
         }
         buf = buf.subarray(16 + header.length);
         const reply = (d) => socket.write(buildPacket(header.device, header.id, d));
+        if (header.id === PACKET.REQUEST_CONTROLLER_COUNT) log.counts++;
         if (header.id === PACKET.REQUEST_CONTROLLER_DATA) log.described.push(header.device);
         if (intercept?.(header, socket)) continue;
         if (header.id === PACKET.REQUEST_PROTOCOL_VERSION) { if (answerVersion) reply(u32(version)); }
@@ -734,9 +735,9 @@ test('missing OpenRGB devices back off independently while healthy frames remain
       now = due;
       const count = attempts.length;
       connection.send(missing, rgb, 1);
-      assert.strictEqual(connection.send(keyboard, rgb, 1), false, 'uncertain indices pause only during discovery');
+      assert.strictEqual(connection.send(keyboard, rgb, 1), true, 'healthy frames keep going during unchanged discovery');
       await until(() => attempts.length === count + 1 && !connection.preparing.size);
-      assert.strictEqual(connection.send(keyboard, rgb, 1), true, 'unchanged healthy frames resume immediately after discovery');
+      assert.strictEqual(connection.send(keyboard, rgb, 1), true, 'healthy frames continue after discovery');
       assert.strictEqual([...connection.failed.values()][0].delay, Math.min(due + 1000, 30000));
     }
     assert.deepStrictEqual(attempts.filter((a) => a.name === 'Monitor').map((a) => a.now), [0, 1000, 3000, 7000, 15000, 31000, 61000]);
@@ -778,7 +779,7 @@ for (const replaced of [false, true]) test(`retry discovery rebinds OpenRGB indi
   }
 });
 
-for (const inserted of [false, true]) test(`OpenRGB pauses uncertain indices during delayed ${inserted ? 'changed' : 'unchanged'} discovery`, async () => {
+for (const inserted of [false, true]) test(`OpenRGB ${inserted ? 'clears shifted indices' : 'keeps healthy frames flowing'} during delayed discovery`, async () => {
   const server = await fakeServer([{ name: 'Keyboard', leds: 1 }]);
   let now = 0;
   const connection = new OpenRgbConnection({ host: '127.0.0.1', port: server.port, clock: () => now });
@@ -792,24 +793,29 @@ for (const inserted of [false, true]) test(`OpenRGB pauses uncertain indices dur
     server.holdDescriptions();
     now = 1000;
     connection.send(monitor, rgb, 1);
-    assert.strictEqual(connection.send(keyboard, rgb, 1), false, 'pause begins before the first discovery reply');
     await until(() => server.heldDescriptions() > 0);
     const pendingKeyboard = connection.prepare(keyboard);
     let settled = false;
-    pendingKeyboard.then(() => { settled = true; });
+    pendingKeyboard.then(() => { settled = true; }, () => {});
     for (let frame = 0; frame < 44; frame++) {
-      assert.strictEqual(connection.send(keyboard, rgb, 1), false);
-      connection.restore(keyboard);
+      assert.strictEqual(connection.send(keyboard, rgb, 1), !inserted);
+      if (inserted) connection.restore(keyboard);
       await new Promise(setImmediate);
     }
     assert.strictEqual(settled, false, 'prepare cannot return a cached occupant during validation');
-    assert.strictEqual(server.log.leds.length, 0, 'no frames or restores reach uncertain indices');
+    if (inserted) {
+      assert.strictEqual(server.log.leds.length, 0, 'no frames or restores reach shifted indices once count changes');
+    } else {
+      await until(() => server.log.leds.length === 44);
+      assert.ok(server.log.leds.every((p) => p.device === 0 && p.rgb[0] === 100));
+    }
     server.releaseDescriptions();
     await pendingKeyboard;
     await until(() => !connection.refreshing && !connection.preparing.size);
+    const mark = server.log.leds.length;
     for (let frame = 0; frame < 44; frame++) assert.strictEqual(connection.send(keyboard, rgb, 1), true);
-    await until(() => server.log.leds.length === 44);
-    assert.ok(server.log.leds.every((p) => p.device === (inserted ? 1 : 0) && p.rgb[0] === 100));
+    await until(() => server.log.leds.length === mark + 44);
+    assert.ok(server.log.leds.slice(mark).every((p) => p.device === (inserted ? 1 : 0) && p.rgb[0] === 100));
   } finally {
     server.releaseDescriptions();
     connection.end();
@@ -851,23 +857,183 @@ for (const timeout of [false, true]) test(`OpenRGB discovery ${timeout ? 'timeou
   }
 });
 
-test('OpenRGB refresh shares one timeout budget across controller descriptions', async () => {
-  const server = await fakeServer([{ name: 'Keyboard', leds: 1 }, { name: 'Monitor', leds: 1 }]);
+test('OpenRGB refresh gives each controller request its own timeout so slow-but-answering scans keep the connection', async () => {
+  const server = await fakeServer([{ name: 'Keyboard', leds: 1 }, { name: 'Monitor', leds: 1 }, { name: 'Mouse', leds: 1 }]);
   const connection = new OpenRgbConnection({ host: '127.0.0.1', port: server.port });
   const request = connection.request.bind(connection), budgets = [];
-  connection.request = async (device, id, data, timeoutMs) => {
+  connection.request = async (device, id, data, timeoutMs, opts) => {
     if (id === PACKET.REQUEST_CONTROLLER_DATA) {
       budgets.push(timeoutMs);
       if (budgets.length === 1) await new Promise((resolve) => setTimeout(resolve, 30));
     }
-    return request(device, id, data, timeoutMs);
+    return request(device, id, data, timeoutMs, opts);
   };
+  let slow = null;
   try {
     await connection.open();
     await connection.refreshDiscovery();
-    assert.strictEqual(budgets.length, 2);
-    assert.ok(budgets[0] <= 5000 && budgets[1] > 0 && budgets[1] < budgets[0] - 20, 'each next request uses the remaining scan time');
+    assert.deepStrictEqual(budgets, [5000, 5000, 5000], 'each description keeps a full per-request timeout');
+    connection.end();
+
+    // Live slow-but-answering scan exceeding one request timeout keeps the connection; a silent server drops it.
+    let silent = false;
+    server.intercept((header, socket) => {
+      if (header.id !== PACKET.REQUEST_CONTROLLER_DATA) return false;
+      if (silent && header.device === 1) return true;
+      const raw = encodeController(server.devices[header.device], 3);
+      setTimeout(() => { if (!socket.destroyed) socket.write(buildPacket(header.device, header.id, raw)); }, 40).unref();
+      return true;
+    });
+    slow = new OpenRgbConnection({ host: '127.0.0.1', port: server.port, requestTimeoutMs: 90 });
+    const keyboard = { device: 0, name: 'Keyboard' }, rgb = Uint8Array.of(90, 0, 0);
+    await slow.open();
+    await slow.prepare(keyboard);
+    const refresh = slow.refreshDiscovery();
+    for (let f = 0; f < 5; f++) {
+      assert.strictEqual(slow.send(keyboard, rgb, 1), true, 'healthy frames continue during slow scan');
+      await new Promise((resolve) => setTimeout(resolve, 25));
+    }
+    await refresh;
+    assert.ok(slow.socket !== null && slow.ready, 'answering server is never dropped even when total scan exceeds one timeout');
+    assert.strictEqual(server.log.connections, 2);
+
+    silent = true;
+    await assert.rejects(slow.refreshDiscovery(), /did not answer/);
+    assert.strictEqual(slow.socket, null, 'a server that really stops answering closes the connection');
   } finally {
+    connection.end();
+    slow?.end();
+    await server.close();
+  }
+});
+
+test('a timed-out OpenRGB request closes the connection so a late answer cannot satisfy a later request', async () => {
+  const server = await fakeServer([{ name: 'NEW_DEVICE_0', leds: 1 }]);
+  let calls = 0;
+  let sendStale = null;
+  server.intercept((header, socket) => {
+    if (header.id !== PACKET.REQUEST_CONTROLLER_DATA) return false;
+    calls++;
+    if (calls === 1) {
+      const stale = encodeController({ name: 'OLD_DEVICE_0', leds: 1 }, 3);
+      sendStale = () => { if (!socket.destroyed) socket.write(buildPacket(header.device, header.id, stale)); };
+      return true;
+    }
+    return false;
+  });
+  const connection = new OpenRgbConnection({ host: '127.0.0.1', port: server.port, reconnect: false });
+  try {
+    await connection.open();
+    await assert.rejects(connection.controllerData(0, 60), /did not answer/);
+    assert.strictEqual(connection.socket, null, 'timed-out request destroys the socket immediately');
+    sendStale?.();
+    await new Promise((resolve) => setTimeout(resolve, 30));
+    await connection.open();
+    const fresh = await connection.controllerData(0, 500);
+    assert.strictEqual(fresh.name, 'NEW_DEVICE_0', 'fresh connection receives the real answer, never the stale reply');
+    assert.strictEqual(server.log.connections, 2);
+  } finally {
+    connection.end();
+    await server.close();
+  }
+});
+
+test('a late protocol-version reply after handshake timeout does not drop the connection or match later requests', { timeout: 10_000 }, async () => {
+  const server = await fakeServer([{ name: 'Keyboard', leds: 1 }]);
+  server.intercept((header, socket) => {
+    if (header.id !== PACKET.REQUEST_PROTOCOL_VERSION) return false;
+    setTimeout(() => { if (!socket.destroyed) socket.write(buildPacket(0, PACKET.REQUEST_PROTOCOL_VERSION, u32(3))); }, 1150).unref();
+    return true;
+  });
+  const connection = new OpenRgbConnection({ host: '127.0.0.1', port: server.port, reconnect: false });
+  try {
+    await connection.open();
+    assert.strictEqual(connection.version, 0, 'handshake falls back to protocol 0 without closing the socket');
+    assert.ok(connection.socket !== null);
+    await new Promise((resolve) => setTimeout(resolve, 250));
+    assert.strictEqual(await connection.controllerCount(), 1);
+    assert.strictEqual((await connection.controllerData(0)).name, 'Keyboard');
+    assert.strictEqual(server.log.connections, 1, 'same connection stays open after late version reply');
+  } finally {
+    connection.end();
+    await server.close();
+  }
+});
+
+test('one OpenRGB connection reads the device list once across all patched devices, on list updates, and across rearm', async () => {
+  const server = await fakeServer(rig());
+  server.intercept((header, socket) => {
+    if (header.id === PACKET.REQUEST_CONTROLLER_COUNT) {
+      setTimeout(() => { if (!socket.destroyed) socket.write(buildPacket(0, header.id, u32(server.devices.length))); }, 3).unref();
+      return true;
+    }
+    if (header.id === PACKET.REQUEST_CONTROLLER_DATA && header.device < server.devices.length) {
+      const raw = encodeController(server.devices[header.device], 3);
+      setTimeout(() => { if (!socket.destroyed) socket.write(buildPacket(header.device, header.id, raw)); }, 3).unref();
+      return true;
+    }
+    return false;
+  });
+  const connection = new OpenRgbConnection({ host: '127.0.0.1', port: server.port });
+  const refs = rig().map((d, index) => ({ device: index, name: d.name, leds: d.leds })).filter((d) => d.leds > 0);
+  const paint = () => { for (const r of refs) connection.send(r, new Uint8Array(r.leds * 3).fill(42), r.leds); };
+  try {
+    await until(() => refs.every((r) => connection.send(r, new Uint8Array(r.leds * 3).fill(42), r.leds)), { each: paint, what: 'all 10 LED devices ready' });
+    assert.strictEqual(server.log.counts, 1, 'one controller count on connect');
+    assert.strictEqual(server.log.described.length, 11, 'each of 11 controllers read once on connect');
+
+    server.changed();
+    await until(() => !connection.devices.size, { what: 'device list update clears prepared devices' });
+    await until(() => refs.every((r) => connection.send(r, new Uint8Array(r.leds * 3).fill(42), r.leds)), { each: paint, what: 'all 10 devices ready after update' });
+    assert.strictEqual(server.log.counts, 2, 'one controller count after device-list update');
+    assert.strictEqual(server.log.described.length, 22, 'each controller read once after device-list update');
+
+    const modesBefore = server.log.modes.length;
+    connection.rearm();
+    await until(() => refs.every((r) => connection.send(r, new Uint8Array(r.leds * 3).fill(42), r.leds)), { each: paint, what: 'all 10 devices re-armed' });
+    assert.strictEqual(server.log.counts, 2, 'rearm sends no extra controller count');
+    assert.strictEqual(server.log.described.length, 22, 'rearm sends no extra controller descriptions');
+    await until(() => server.log.modes.length >= modesBefore + refs.length, { what: 'Direct mode sent again for each device at rearm' });
+  } finally {
+    connection.end();
+    await server.close();
+  }
+});
+
+test('multiple missing OpenRGB devices share one rediscovery without costing healthy devices a frame', async () => {
+  const server = await fakeServer([{ name: 'Keyboard', leds: 1 }]);
+  let now = 0;
+  const connection = new OpenRgbConnection({ host: '127.0.0.1', port: server.port, clock: () => now });
+  const keyboard = { device: 0, name: 'Keyboard' }, monitor = { device: 6, name: 'Monitor' }, mouse = { device: 10, name: 'Mouse' };
+  const rgb = Uint8Array.of(120, 40, 20);
+  try {
+    await connection.open();
+    connection.send(keyboard, rgb, 1);
+    connection.send(monitor, rgb, 1);
+    connection.send(mouse, rgb, 1);
+    await until(() => connection.devices.size === 1 && connection.failed.size === 2 && !connection.preparing.size);
+
+    server.log.counts = 0;
+    server.log.described.length = 0;
+    server.log.leds.length = 0;
+    server.holdDescriptions();
+    now = 1000;
+    for (let frame = 0; frame < 44; frame++) {
+      assert.strictEqual(connection.send(keyboard, rgb, 1), true, 'healthy keyboard drops no frame during rediscovery');
+      assert.strictEqual(connection.send(monitor, rgb, 1), false);
+      assert.strictEqual(connection.send(mouse, rgb, 1), false);
+      await new Promise(setImmediate);
+    }
+    await until(() => server.heldDescriptions() > 0);
+    server.releaseDescriptions();
+    await until(() => !connection.refreshing && !connection.preparing.size);
+    await until(() => server.log.leds.length === 44);
+    assert.strictEqual(server.log.counts, 1, 'both missing devices share one rediscovery count');
+    assert.strictEqual(server.log.described.length, 1, 'both missing devices share one rediscovery scan');
+    assert.strictEqual(server.log.connections, 1, 'connection stays open');
+    assert.ok(server.log.leds.every((p) => p.device === 0 && p.rgb[0] === 120));
+  } finally {
+    server.releaseDescriptions();
     connection.end();
     await server.close();
   }
