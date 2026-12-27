@@ -3,10 +3,11 @@ import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { options } from './config.js';
 import { connectPage, captureCanvas, ppm } from './browser.js';
-import { sleep } from './wait.js';
 import { startTelemetry } from './telemetry.js';
 import { displayHold } from './awake.js';
 import { statusSnapshot, statusWriter } from './status.js';
+
+const sleep = ms => new Promise(resolve => setTimeout(resolve, Math.ceil(ms)));
 
 const help = `Usage: node cli.js --browser-profile PATH --visualizer-url URL [options]
 URL: a Music Assistant now-playing player page, or the Party Visuals live-audio page
@@ -96,10 +97,11 @@ export async function run(settings, dependencies = {}) {
     let previous;
     return status => { if (status !== previous) { previous = status; log(`${name}: ${status}`); } };
   };
-  const capture = target => () => {
+  // Feeds of one size share a picture: the first to ask sets when it is due.
+  const capture = target => (wait = 0) => {
     const key = `${target.width}x${target.height}:${target.fit}`;
-    const cached = captures.get(key);
-    if (!cached || performance.now() - cached.at > 1000 / (target.fps ?? 44)) captures.set(key, { at: performance.now(), image: captureCanvas(browser, target, controls.visible) });
+    const cached = captures.get(key), now = performance.now();
+    if (!cached || now - cached.due > 1000 / (target.fps ?? 44)) captures.set(key, { due: now + wait, image: captureCanvas(browser, target, controls.visible, wait) });
     return captures.get(key).image;
   };
   const panels = [...(settings.curtain ? [{ name: 'curtain', ...settings }] : []), ...(settings.panels ?? []).map(panel => ({ ...settings, ...panel, name: `panel:${panel.fixtureId}` }))];
@@ -152,7 +154,9 @@ export async function run(settings, dependencies = {}) {
       captures.clear();
       const pumps = feeds.map(([, feed]) => feed.pump);
       await Promise.all(pumps.map(pump => pump.step()));
-      await sleep(pumps.length ? Math.min(250, Math.max(1, Math.min(...pumps.map((pump) => Math.max(pump.nextCaptureAt, pump.retryAt))) - performance.now())) : 250);
+      // A streaming feed is due at once: the page waits out its pacing, and a timer here would add a system tick to every frame.
+      const idle = pumps.length ? Math.min(250, Math.min(...pumps.map((pump) => Math.max(pump.nextCaptureAt, pump.retryAt))) - performance.now()) : 250;
+      await (idle > 0 ? sleep(idle) : new Promise(resolve => setImmediate(resolve)));
     }
   } finally {
     hold?.stop();

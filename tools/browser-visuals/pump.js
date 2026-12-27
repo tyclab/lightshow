@@ -1,4 +1,8 @@
-import { sleep } from './wait.js';
+const sleep = ms => new Promise(resolve => setTimeout(resolve, Math.ceil(ms)));
+// The page waits out up to this much of a frame's pacing; a longer wait starts on the helper's own timer.
+const PAGE_WAIT_MS = 40;
+// A frame may go out this much before its slot, where the server's limit leaves the room.
+const EARLY_MS = 6;
 
 const acceptedCodes = new Set(['DISARMED', 'BUSY', 'INVALID', 'RATE_LIMIT', 'NO_LEASE', 'ACKNOWLEDGEMENT_REQUIRED', 'STALE']);
 
@@ -24,7 +28,7 @@ export class LeasePump {
   constructor({ transport, capture, target, fixtureId, width, height, fps = 44, now = () => performance.now(), wait = sleep, report = () => {}, protocol = panelProtocol, refused = () => {} }) {
     Object.assign(this, { transport, capture, target, fixtureId, width, height, fps, now, wait, report, protocol, refused });
     this.generation = 0; this.lease = null; this.busy = false; this.retryAt = 0; this.failures = 0; this.frames = 0; this.stopped = false;
-    this.nextCaptureAt = 0; this.nextSendAt = 0; this.waiting = null;
+    this.nextCaptureAt = 0; this.nextSendAt = 0; this.sentAt = -Infinity; this.arrival = 0; this.waiting = null;
   }
   async release(lease, connectionId) {
     if (!lease || !this.transport.connected || this.transport.id !== connectionId) return;
@@ -82,18 +86,36 @@ export class LeasePump {
         this.lease = lease;
       }
       failure = 'captureFailures';
+      // A system timer may fire only on its own tick (15.6 ms on Windows): the page, whose timers are exact, waits
+      // out the frame's pacing and hands the picture over when the frame is due.
+      const period = 1000 / Math.min(this.fps, this.lease.claim.maxFps), gap = 1000 / this.lease.claim.maxFps, early = Math.min(period - gap, EARLY_MS);
+      const ahead = this.nextSendAt - this.now();
+      if (ahead > PAGE_WAIT_MS) {
+        await this.wait(ahead - PAGE_WAIT_MS);
+        if (!this.valid(generation, connectionId, key)) { this.telemetry?.count('revokedFrames'); await this.invalidate(); return; }
+      }
       const captureStarted = this.now();
-      const image = await (this.telemetry ? this.telemetry.measure('capture', () => this.capture()) : this.capture());
+      // A picture takes `arrival` at least to get here from the page: it is asked for that much sooner, and as much
+      // sooner again as a frame may go out early, so the usual spread of that time needs no wait on this side.
+      const wait = Math.max(0, Math.max(this.nextSendAt - Math.max(0, this.arrival + early - 1), this.sentAt + gap - this.arrival) - captureStarted);
+      let image;
+      // The readback's own time when the page reports it, so the pacing wait does not read as a slow capture.
+      try { image = await this.capture(wait); }
+      finally { this.telemetry?.sample('capture', image?.took ?? this.now() - captureStarted); }
+      this.arrival = Math.min(Math.max(0, this.now() - captureStarted - wait), this.arrival + 0.1);
+      this.captureThread = image?.thread ?? null;
       if (!this.valid(generation, connectionId, key)) { this.telemetry?.count('revokedFrames'); await this.invalidate(); return; }
       if (this.now() - captureStarted > 500) { failure = 'staleFrames'; throw new Error('Captured frame is stale'); }
       const data = this.protocol.image(this, image, this.lease);
       if (!data) throw new Error('Invalid captured pixels');
-      const delay = this.nextSendAt - this.now();
+      const delay = Math.max(this.nextSendAt - early, this.sentAt + gap) - this.now();
       if (delay > 0) await this.wait(delay);
       if (!this.valid(generation, connectionId, key)) { this.telemetry?.count('revokedFrames'); await this.invalidate(); return; }
       if (this.now() - captureStarted > 500) { failure = 'staleFrames'; throw new Error('Captured frame is stale'); }
-      const period = 1000 / Math.min(this.fps, this.lease.claim.maxFps);
-      this.nextSendAt = this.now() + period;
+      // On the period's own grid, so the time a picture takes to arrive is not added to every frame, but never closer
+      // to this frame than the server's limit; a frame a whole period late starts a new grid, not a burst.
+      const sent = this.sentAt = this.now();
+      this.nextSendAt = sent - this.nextSendAt >= period ? sent + period : Math.max(this.nextSendAt + period, sent + gap);
       failure = 'ackFailures';
       const send = () => this.transport.request(this.protocol.events.frame, this.protocol.frame(this, this.lease, data));
       const response = await (this.telemetry ? this.telemetry.measure('ack', send) : send());
@@ -105,7 +127,7 @@ export class LeasePump {
         this.refused(response?.code);
         return;
       }
-      this.nextCaptureAt = Math.max(captureStarted + period, this.now());
+      this.nextCaptureAt = this.now();
       this.failures = 0; this.frames++; this.report('Streaming');
     } catch (error) {
       // Music Assistant faded the visualizer out under this capture: the source is idle, not failing.

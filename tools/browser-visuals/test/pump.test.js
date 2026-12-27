@@ -84,9 +84,10 @@ test('slow captures skip missed deadlines without bursts of sent frames', async 
     fps: 10, wait: async (ms) => { now += ms; },
     capture: async () => { now += sentAt.length ? 1 : 150; return image(); },
   });
+  // A frame may go out up to 6 ms before its slot; the slots stay one period apart.
   await pump.step(); assert.deepEqual(sentAt, [150]); assert.equal(pump.nextCaptureAt, 160);
-  await pump.step(); assert.deepEqual(sentAt, [150, 250]);
-  await pump.step(); assert.deepEqual(sentAt, [150, 250, 350]);
+  await pump.step(); assert.deepEqual(sentAt, [150, 244]);
+  await pump.step(); assert.deepEqual(sentAt, [150, 244, 344]);
 });
 
 test('negotiated rates avoid adding capture and acknowledgement time to every frame', async () => {
@@ -107,8 +108,30 @@ test('negotiated rates avoid adding capture and acknowledgement time to every fr
       await pump.step();
     }
     assert.ok(Math.abs(sent.length / 3 - expected) <= 1, `${requested}/${offered}: ${sent.length / 3} fps`);
-    assert.ok(sent.every((at, i) => !i || at - sent[i - 1] >= 1000 / Math.min(requested, offered) - 1e-6));
+    assert.ok(sent.every((at, i) => !i || at - sent[i - 1] >= 1000 / offered - 1e-6), 'never closer than the server allows');
+    assert.ok(sent.slice(3).every((at, i) => at - sent[i + 2] >= 1000 / Math.min(requested, offered) - 1e-6), 'on the negotiated period once running');
     assert.equal(pump.busy, false);
+  }
+});
+
+test('the page paces the frames: the capture is told how long until the frame is due, and a late picture does not slow the rate', async () => {
+  // [asked rate, how late the picture arrives after it was due, frames a second expected at least]
+  for (const [fps, late, atLeast] of [[44, 3, 43], [44, 9, 35], [10, 3, 9.5]]) {
+    let now = 0;
+    const sent = [], asked = [], waits = [];
+    const pump = new LeasePump({ fps, fixtureId: 53, width: 2, height: 1, now: () => now, target: () => ({ ok: true, key: 'target' }),
+      wait: async (ms) => { waits.push(ms); now += ms; },
+      capture: async (wait) => { asked.push(wait); now += wait + late; return image(); },
+      transport: { connected: true, id: 'connection', request: async event => {
+        if (event.endsWith('claim')) return { ...claim(), maxFps: 60 };
+        sent.push(now); now += 2; return { ok: true };
+      } },
+    });
+    while (now < 3000) await pump.step();
+    assert.ok(sent.length / 3 >= atLeast && sent.length / 3 <= fps + 1, `${fps} asked, picture ${late} ms late: ${sent.length / 3} frames a second`);
+    assert.ok(sent.every((at, i) => !i || at - sent[i - 1] >= 1000 / 60 - 1e-6), 'never closer than the server allows');
+    assert.ok(asked.every((wait) => wait >= 0 && wait <= 40), 'the page is asked to wait a frame at most');
+    assert.equal(waits.length, fps === 10 ? sent.length - 1 : 0, 'the helper waits on its own timer only for the long part of a slow rate');
   }
 });
 
