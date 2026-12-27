@@ -113,11 +113,12 @@ export async function connectPage(profile, expected, onClose = () => {}, discove
   };
 }
 
-export async function captureCanvas(browser, settings, visible = true) {
-  const result = await browser.action({ mode: 'capture', width: settings.width, height: settings.height, fit: settings.fit, visible, ...(settings.fps ? { fps: settings.fps } : {}) });
+/** `wait`: how long until the caller's next frame is due; the page hands the picture over then. */
+export async function captureCanvas(browser, settings, visible = true, wait = 0) {
+  const result = await browser.action({ mode: 'capture', width: settings.width, height: settings.height, fit: settings.fit, visible, ...(settings.fps ? { fps: settings.fps } : {}), ...(wait > 0 ? { wait } : {}) });
   if (result.idle === true) throw Object.assign(new Error('Visualizer idle'), { idle: true });
   if (!result.ok || result.width !== settings.width || result.height !== settings.height || !Array.isArray(result.data) || result.data.length !== settings.width * settings.height * 3 || !result.data.every(value => Number.isInteger(value) && value >= 0 && value <= 255)) throw new Error('Visualizer canvas unavailable');
-  return { width: result.width, height: result.height, data: Buffer.from(result.data) };
+  return { width: result.width, height: result.height, data: Buffer.from(result.data), ...(Number.isFinite(result.took) ? { took: result.took } : {}), ...(typeof result.thread === 'string' ? { thread: result.thread.slice(0, 40) } : {}) };
 }
 
 export function pageAction(options, matches, gpu = null) {

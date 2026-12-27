@@ -85,7 +85,8 @@ test('asynchronous GPU capture preserves pixels and bounds pending work across r
   for (const [pixel, colour] of [[0, [255, 0, 0]], [3, [0, 255, 0]], [12, [0, 0, 255]], [15, [255, 255, 255]]]) expect(first.data.slice(pixel * 3, pixel * 3 + 3)).toEqual(colour);
   const together = await Promise.all([capture(), capture()]);
   expect(together[0]).toEqual(together[1]);
-  expect(await page.evaluate(() => [...document.querySelector('.now-playing-view').__tyclabGpuCaptures.values()].every(slot => slot.pending.length + slot.buffers.length === 3))).toBe(true);
+  expect(first.thread).toBe('worker');
+  expect(await page.evaluate(() => document.querySelector('.now-playing-view').__tyclabGpuSampler.flying)).toBeLessThanOrEqual(3);
   expect((await capture(4, 4, false)).data.every(value => value === 0)).toBe(true);
   expect(await page.evaluate(() => document.querySelector('.now-playing-view').__tyclabGpuCaptures)).toBeUndefined();
   await page.evaluate(() => {
@@ -106,32 +107,36 @@ test('asynchronous GPU capture preserves pixels and bounds pending work across r
   expect((await capture()).data.slice(0, 3)).toEqual([0, 255, 255]);
   for (let width = 5; width <= 9; width++) expect((await capture(width)).ok).toBe(true);
   expect(await page.evaluate(() => document.querySelector('.now-playing-view').__tyclabGpuCaptures.size)).toBeLessThanOrEqual(4);
+  // The canvas is copied for the worker for at most 100 ms after a feed's last request; after that nothing is.
+  await page.waitForTimeout(150);
   await page.evaluate(() => {
     globalThis.captureSlots = [...document.querySelector('.now-playing-view').__tyclabGpuCaptures.values()];
-    globalThis.captureReadPixels = 0;
-    const original = globalThis.WebGL2RenderingContext.prototype.readPixels;
-    globalThis.WebGL2RenderingContext.prototype.readPixels = function (...args) { globalThis.captureReadPixels++; return original.apply(this, args); };
+    globalThis.captureCopies = 0;
+    const original = globalThis.createImageBitmap;
+    globalThis.createImageBitmap = (...args) => { globalThis.captureCopies++; return original(...args); };
   });
   await page.waitForTimeout(150);
-  expect(await page.evaluate(() => globalThis.captureReadPixels)).toBe(0);
+  expect(await page.evaluate(() => globalThis.captureCopies)).toBe(0);
   await page.evaluate(`(${pageAction.toString()})(${JSON.stringify({ expected, mode: 'cleanup' })}, ${matchesTarget.toString()}, ${gpuCapture.toString()})`);
   expect(await page.evaluate(() => document.querySelector('.now-playing-view').__tyclabGpuCaptures)).toBeUndefined();
-  expect(await page.evaluate(() => globalThis.captureSlots.every(slot => slot.disposed && slot.pending.length === 0))).toBe(true);
+  expect(await page.evaluate(() => globalThis.captureSlots.every(slot => slot.disposed))).toBe(true);
+  expect(await page.evaluate(() => document.querySelector('.now-playing-view').__tyclabGpuSampler)).toBeUndefined();
 });
 
-test('GPU fences time out without synchronous readback and navigation invalidates pending pictures', async ({ page }) => {
+test('on a page without workers GPU fences time out without synchronous readback and navigation invalidates pending pictures', async ({ page }) => {
   const { gpuCapture } = await import('../../tools/browser-visuals/gpu-capture.js');
   const expected = 'http://music.invalid/#/now-playing?player=test&frameless=1';
   await page.route('http://music.invalid/**', route => route.fulfill({ contentType: 'text/html', body: '<div class="now-playing-view"><canvas class="visualizer-layer__canvas" width="64" height="64"></canvas></div>' }));
   await page.goto(expected);
   await page.evaluate(() => {
+    globalThis.Worker = undefined;
     globalThis.originalFence = globalThis.WebGL2RenderingContext.prototype.clientWaitSync;
     globalThis.WebGL2RenderingContext.prototype.clientWaitSync = function () { return this.TIMEOUT_EXPIRED; };
     globalThis.WebGL2RenderingContext.prototype.getBufferSubData = () => { throw new Error('Must not read an unsignalled buffer'); };
   });
   const expression = `(${pageAction.toString()})(${JSON.stringify({ expected, mode: 'capture', width: 4, height: 4, fit: 'cover', visible: true })}, ${matchesTarget.toString()}, ${gpuCapture.toString()})`;
   expect((await page.evaluate(expression)).ok).toBe(false);
-  expect(await page.evaluate(() => [...document.querySelector('.now-playing-view').__tyclabGpuCaptures.values()][0].pending.length)).toBe(3);
+  expect(await page.evaluate(() => [...document.querySelector('.now-playing-view').__tyclabGpuCaptures.values()][0].pending.length)).toBe(6);
   const pending = page.evaluate(expression);
   await page.evaluate(() => { globalThis.location.hash = '/now-playing?player=other&frameless=1'; });
   expect((await pending).ok).toBe(false);

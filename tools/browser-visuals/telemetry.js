@@ -17,13 +17,14 @@ export class PumpTelemetry {
     this.counts = { captureFailures: 0, ackFailures: 0, claimFailures: 0, rejectedFrames: 0, staleFrames: 0, revokedFrames: 0, idlePauses: 0 };
   }
   count(name) { this.counts[name]++; }
+  sample(name, duration) {
+    const sample = this[name];
+    sample.count++; sample.total += duration; sample.max = Math.max(sample.max, duration);
+  }
   async measure(name, operation) {
     const started = this.now();
     try { return await operation(); }
-    finally {
-      const duration = this.now() - started, sample = this[name];
-      sample.count++; sample.total += duration; sample.max = Math.max(sample.max, duration);
-    }
+    finally { this.sample(name, this.now() - started); }
   }
   snapshot() {
     const now = this.now(), intervalMs = now - this.at, frames = this.pump.frames - this.frames;
@@ -34,7 +35,7 @@ export class PumpTelemetry {
       active, reason: active ? null : this.pump.waiting ?? null, intervalMs: round(intervalMs), acceptedFrames: frames,
       fps: active || frames || this.capture.count ? round(frames * 1000 / Math.max(1, intervalMs)) : null,
       requestedFps: this.pump.fps, negotiatedFps: this.pump.lease ? Math.min(this.pump.fps, this.pump.lease.claim.maxFps) : null,
-      captureMs: summary(this.capture), ackMs: summary(this.ack), ...this.counts,
+      captureMs: summary(this.capture), captureThread: this.pump.captureThread ?? null, ackMs: summary(this.ack), ...this.counts,
     };
     this.at = now; this.frames = this.pump.frames; this.reset();
     return record;
