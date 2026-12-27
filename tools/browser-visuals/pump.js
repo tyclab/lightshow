@@ -1,5 +1,6 @@
+import { sleep } from './wait.js';
+
 const acceptedCodes = new Set(['DISARMED', 'BUSY', 'INVALID', 'RATE_LIMIT', 'NO_LEASE', 'ACKNOWLEDGEMENT_REQUIRED', 'STALE']);
-const sleep = ms => new Promise(resolve => setTimeout(resolve, Math.ceil(ms)));
 
 /** The curtain panel's wire protocol: one fixture, a row-major RGB grid. */
 export const panelProtocol = {
