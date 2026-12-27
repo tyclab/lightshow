@@ -594,6 +594,28 @@ test('identify puts back the mode it found a device in, and no mode for one it f
 });
 
 /** The PC on another day: the mouse asleep, so the keyboard comes last, and the two monitors under one name. */
+test('an answer finds its request by device when the server answers two devices out of order', async () => {
+  const server = await fakeServer();
+  // OpenRGB answers a device from that device's own thread: of two requests in flight, either answer may come first.
+  const held = [];
+  server.intercept((header, socket) => {
+    if (header.id !== PACKET.REQUEST_CONTROLLER_DATA) return false;
+    held.push(() => socket.write(buildPacket(header.device, header.id, encodeController(server.devices[header.device], 3))));
+    if (held.length === 2) for (const answer of held.splice(0).reverse()) answer();
+    return true;
+  });
+  const connection = new OpenRgbConnection({ host: '127.0.0.1', port: server.port, reconnect: false });
+  try {
+    await connection.open();
+    const described = await Promise.all([connection.controllerData(0, 500), connection.controllerData(1, 500)]);
+    assert.deepStrictEqual(described.map((d) => d.name), ['Trident Z A', 'Trident Z B'], 'each request got its own device\'s answer');
+    assert.strictEqual(connection.pending.length, 0, 'and nothing is left waiting');
+  } finally {
+    connection.end();
+    await server.close();
+  }
+});
+
 const renumbered = () => [
   ...rig().slice(0, 6),
   { name: 'Monitor', type: 11, leds: 48 }, { name: 'Monitor', type: 11, leds: 48 },

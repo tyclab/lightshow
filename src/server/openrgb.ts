@@ -470,7 +470,7 @@ export class OpenRgbConnection {
     return true;
   }
 
-  /** Send a request and wait for its answer: the next packet with the same device and id. */
+  /** Send a request and wait for its answer: a packet with the same device and id. */
   request(device: number, id: number, data: Uint8Array = new Uint8Array(0), timeoutMs = REQUEST_TIMEOUT_MS): Promise<Buffer> {
     return new Promise<Buffer>((resolve, reject) => {
       if (!this.socket) return reject(new Error(`${this.where()}: not connected`));
@@ -507,8 +507,8 @@ export class OpenRgbConnection {
   onPacket(header: { device: number; id: number }, data: Buffer): void {
     if (header.id === PACKET.DEVICE_LIST_UPDATED) {
       // A description asked for may be of a device the server no longer
-      // lists, which it never answers; replies carry no token, so every one
-      // after it would wait out its timeout. A new connection owes nothing.
+      // lists, which it never answers, or of another one under that number
+      // now: a new connection owes nothing, and asks again at once.
       if (this.pending.some((p) => p.id === PACKET.REQUEST_CONTROLLER_DATA)) {
         this.lost(listChanged(this.where()), { redial: true });
         return;
@@ -527,11 +527,13 @@ export class OpenRgbConnection {
       for (const ref of this.wanted.values()) this.prepare(ref).catch(() => {});
       return;
     }
-    const head = this.pending[0];
-    if (!head || head.id !== header.id || head.device !== header.device) return;
-    this.pending.shift();
-    clearTimeout(head.timer);
-    head.resolve(data);
+    // The server answers a device from that device's own thread, so the
+    // answers for two devices may cross: the oldest request for this one.
+    const at = this.pending.findIndex((p) => p.id === header.id && p.device === header.device);
+    if (at < 0) return;
+    const [asked] = this.pending.splice(at, 1);
+    clearTimeout(asked.timer);
+    asked.resolve(data);
   }
 
   /** How many devices the server has. */
