@@ -20,7 +20,7 @@ function fakeGl(clock, latencyMs) {
   return { gl, state };
 }
 
-test('the page samples the visualizer at the asked rate whatever the display rate and the GPU delay, and stops when nobody asks', async (t) => {
+test('the page captures at the asked rate whatever the display rate and the GPU delay, and reads nothing back when nobody asks', async (t) => {
   let now = 0;
   t.mock.timers.enable({ apis: ['setTimeout'] });
   t.mock.method(performance, 'now', () => now);
@@ -43,10 +43,9 @@ test('the page samples the visualizer at the asked rate whatever the display rat
     assert.ok(got.length >= 38, `${got.length} pictures in a second, of 44 asked for`);
     assert.ok(got.every((picture, i) => !i || picture.value > got[i - 1].value), 'each request got a picture newer than the one before');
     assert.ok(got.slice(2).every((picture, i) => picture.at - got[i + 1].at <= 30), 'at the frame period, not the GPU delay');
-    await advance(600);
     const issued = state.issued;
     await advance(1500);
-    assert.equal(state.issued, issued, 'no readbacks once nobody has asked for half a second');
+    assert.equal(state.issued, issued, 'no readback starts while nobody asks');
     assert.equal((await gpuCapture({ mode: 'cleanup' }, source, view)), null);
   } finally {
     for (const [key, descriptor] of Object.entries(saved)) {
