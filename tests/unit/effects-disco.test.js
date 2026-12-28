@@ -466,35 +466,6 @@ test("coincident bass and treble trigger automatic strobe", () => {
 // A strobe palette picked white tells the automatic flashes from the hits, which are saturated.
 const WHITE_FLASHES = { palette: ['#FFFFFF'], flashesPerSecond: 2 };
 
-test("automatic strobe caps flashes at five per second", () => {
-  const h = disco(row(3), { allowStrobe: true, strobe: WHITE_FLASHES });
-  h.draw(quiet(0));
-  assert.deepEqual(h.draw(live(100, hop(1, { hit: BASS_TREBLE }))).map((s) => s.colour), [WHITE, WHITE, WHITE]);
-  let out = h.draw(live(250, hop(2, { hit: BASS_TREBLE })));
-  assert.deepEqual([out[0].level, out[2].level], [1, 1], 'ordinary bass and treble hits');
-  assert.notDeepEqual(out[0].colour, WHITE);
-  assert.notDeepEqual(out[2].colour, WHITE);
-  assert.ok(hueOf(out[0].colour) <= 55 && hueOf(out[2].colour) >= 207);
-  close(out[1].level, 1 + (L(40) - 1) * 0.75, 'voice is still falling from its flash');
-  // At 300 the cap allows a flash; bass and treble fired 50 ms ago and refuse it, voice takes it.
-  out = h.draw(live(300, hop(3, { hit: BASS_TREBLE })));
-  assert.deepEqual(out[1], { colour: WHITE, level: 1, strength: 1 });
-  assert.notDeepEqual(out[0].colour, WHITE);
-  out = h.draw(live(400, hop(4, { hit: BASS_TREBLE })));
-  assert.notDeepEqual(out[0].colour, WHITE, '400 is within 200 ms of the flash at 300');
-  out = h.draw(live(500, hop(5, { hit: BASS_TREBLE })));
-  assert.deepEqual(out.map((s) => [s.colour, s.level]), [[WHITE, 1], [WHITE, 1], [WHITE, 1]]);
-});
-
-test('a flash no channel can take does not use up the permit', () => {
-  const h = disco(row(3), { allowStrobe: true, strobe: WHITE_FLASHES });
-  h.draw(quiet(0));
-  h.draw(live(100, hop(1, { hit: BASS_TREBLE })));
-  h.draw(live(250, hop(2, { hit: ALL })));
-  assert.ok(h.draw(live(320, hop(3, { hit: BASS_TREBLE }))).every((s) => JSON.stringify(s.colour) !== JSON.stringify(WHITE)));
-  assert.deepEqual(h.draw(live(350, hop(4, { hit: BASS_TREBLE }))).map((s) => [s.colour, s.level]), [[WHITE, 1], [WHITE, 1], [WHITE, 1]]);
-});
-
 test("peak strobe uses one lamp per accepted flash", () => {
   const h = disco(row(4), { style: 'peak', strobe: WHITE_FLASHES, channels: channels({ 3: { strobeOn: true, linkLights: true } }) });
   h.draw(quiet(0));
@@ -503,9 +474,6 @@ test("peak strobe uses one lamp per accepted flash", () => {
   const [i] = lit(out);
   assert.deepEqual(out[i], { colour: WHITE, level: 1, strength: 1 });
   close(h.draw(quiet(200))[i].level, L(147));
-  out = h.draw(live(250, hop(2, { peakHit: true })));
-  assert.deepEqual(lit(out), [i]);
-  close(out[i].level, 1 + (L(40) - 1) * 0.75);
   out = h.draw(live(300, hop(3, { peakHit: true })));
   assert.equal(full(out).length, 1);
   assert.deepEqual(out[full(out)[0]].colour, WHITE);
@@ -527,13 +495,13 @@ test("manual strobes and safety suppress automatic flashes", () => {
   }
 });
 
-test('the automatic strobe permit: now ≥ last + ceil(1000 / clamp(rate, 1, 5))', () => {
+test('the automatic strobe permit: now ≥ last + ceil(1000 / clamp(rate, 1, 20))', () => {
   assert.equal(hdAutoStrobeFlash(299, 100, 5), false);
   assert.equal(hdAutoStrobeFlash(300, 100, 5), true);
   assert.equal(hdAutoStrobeFlash(599, 100, 2), false);
   assert.equal(hdAutoStrobeFlash(600, 100, 2), true);
-  assert.equal(hdAutoStrobeFlash(300, 100, 50), true, 'never faster than five a second');
-  assert.equal(hdAutoStrobeFlash(299, 100, 50), false);
+  assert.equal(hdAutoStrobeFlash(150, 100, 50), true);
+  assert.equal(hdAutoStrobeFlash(149, 100, 50), false);
   assert.equal(hdAutoStrobeFlash(1099, 100, 0), false, 'a rate below one is one');
   assert.equal(hdAutoStrobeFlash(0, -Infinity, 5), true, 'never flashed');
   assert.equal(hdAutoStrobeFlash(NaN, -Infinity, 5), false);

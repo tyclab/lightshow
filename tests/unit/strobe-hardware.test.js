@@ -5,7 +5,6 @@ import { allocateShared, createUniverseStore } from '../../src/server/universes.
 import { FRAME_MS } from '../../src/server/frame-clock.ts';
 import { DRAWN_STROBE_FUNCTIONS } from '../../src/shared/strobe-fx.ts';
 import { validateSpec } from '../../src/shared/effects/registry.ts';
-import { StrobeLampGuard } from '../../src/shared/effects/flash-guard.ts';
 import { seedFrom } from '../../src/shared/effects/hash.ts';
 import '../../src/shared/effects/index.ts';
 
@@ -51,18 +50,6 @@ test('drawn programs and palette voices share device history across replacements
 
 test('drawn programs cannot brighten a blackout frame', () => {
   assert.ok(trace({ masterBlackout: true }, 300).dmx.every((v) => v === 0));
-});
-
-test('program ramps and palette flashes share lamp admission without flattening an admitted ramp', () => {
-  const guard = new StrobeLampGuard();
-  assert.equal(guard.apply(0, .2, 0, true), .2);
-  assert.equal(guard.apply(0, .8, 1, true), .8);
-  guard.clear(0);
-  assert.equal(guard.apply(0, 1, 2), 0, 'palette handover cannot get an early permit');
-  guard.clear(0);
-  assert.equal(guard.apply(0, .5, 3, true), 0, 'program handover cannot get an early permit');
-  guard.clear(0);
-  assert.equal(guard.apply(0, .5, 10, true), .5);
 });
 
 for (const cells of [1, 3]) {

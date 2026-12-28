@@ -35,7 +35,7 @@ test('strobe settings keep the palette visible and close back to the deck', asyn
   const bounds = await swatches.boundingBox();
   const colour = await entry.boundingBox();
   expect(bounds.height).toBeGreaterThanOrEqual(colour.height);
-  await expect(dialog.getByRole('slider', { name: 'Flashes per second', exact: true })).toHaveAttribute('max', '5');
+  await expect(dialog.getByRole('slider', { name: 'Flashes per second', exact: true })).toHaveAttribute('max', '20');
   await dialog.getByRole('button', { name: 'Close the strobe settings' }).click();
   await expect(dialog).not.toBeVisible();
   await expect(gear).toBeFocused();

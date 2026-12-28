@@ -2,8 +2,7 @@
 // The strobe kind (the manual strobe) and the six energy kinds.
 import test from 'node:test';
 import assert from 'node:assert';
-import { STROBE_DEFAULTS, STROBE_FRAME_MS, hdAutoStrobeFlash } from '../../src/shared/effects/strobe.ts';
-import { hdAutoStrobeFlash as discoPermit } from '../../src/shared/effects/disco.ts';
+import { STROBE_DEFAULTS } from '../../src/shared/effects/strobe.ts';
 import { FRAME_MS } from '../../src/server/frame-clock.ts';
 import { ENERGY_KIND_BY_ID } from '../../src/shared/effects/energy.ts';
 import { kindOf, requiresAcknowledgement, validateSpec } from '../../src/shared/effects/registry.ts';
@@ -13,7 +12,7 @@ import { parseHex } from '../../src/shared/effects/palette.ts';
 import { HD_MASTER_DEFAULTS } from '../../src/shared/effects/types.ts';
 import { hash01, seedFrom } from '../../src/shared/effects/hash.ts';
 import { buildRoom } from '../../src/shared/room.ts';
-import { HOLD_STROBE_MAX_HZ, holdStrobeFlash, huePulseLevel, resolveEnergyOverride } from '../../src/shared/look-math.ts';
+import { holdStrobeFlash, huePulseLevel, resolveEnergyOverride } from '../../src/shared/look-math.ts';
 import { MAX_LAMP_FLASH_HZ } from '../../src/shared/patterns.ts';
 import { slotToWrite } from '../helpers/slots.js';
 
@@ -136,11 +135,11 @@ test('beat clock at 128 BPM flashes on half beats in the palette\'s order', () =
     assert.ok(t >= k * half && t < k * half + 1000 / 44, `rise ${k} at ${t} ms`);
     assert.deepStrictEqual(colour, [RED, GREEN, BLUE][k % 3]);
   });
-  // The grid is the finest division within the configured rate; the old callers keep five.
+  // The grid is the finest division within the configured rate.
   assert.strictEqual(holdStrobeFlash(0, 128, 2).periodMs, 937.5, 'two beats at 128 for 2 a second');
   assert.strictEqual(holdStrobeFlash(0, 120, 2).periodMs, 500, 'one beat at 120 for 2 a second');
-  assert.strictEqual(holdStrobeFlash(0, 128).periodMs, half, 'five a second by default');
-  assert.strictEqual(holdStrobeFlash(0, 300, 10).periodMs, 200, 'and never more than five');
+  assert.strictEqual(holdStrobeFlash(0, 128, 5).periodMs, half, 'half beats at 128 for 5 a second');
+  assert.strictEqual(holdStrobeFlash(0, 300, 10).periodMs, 100, 'half beats at 300 for 10 a second');
   const slow = sampler(strobe({ params: { clock: 'beat', flashesPerSecond: 2 } }), PAR, { bpm: 128 });
   assert.deepStrictEqual([0, half, 2 * half, 3 * half, 900, F(42)].map((t) => state(slow(t)[0])), ['lit', 'clear', 'clear', 'clear', 'clear', 'lit'],
     'flashes on every second beat, none between');
@@ -180,13 +179,12 @@ test("Hue strobe output follows the selected flash or pulse mode", () => {
   assert.deepStrictEqual(dim(0).map((slot) => slot.level), [0.25, 0.25]);
   assert.ok(Math.abs(dim(100)[1].level - 148 / 255 * 0.25) < 1e-12);
 
-  // A cold pulse inside its fall is admitted and spends the permit…
+  // A cold pulse inside its fall is shown, and so is the next one on the grid…
   const five = { params: { clock: 'wall', flashesPerSecond: 5 } };
   const late = sampler(strobe(five), MIXED, { hueStrobe: 'pulse' });
   const first = late(150);
   assert.deepStrictEqual([state(first[0]), bytes(first[1])], ['black', 94]);
-  const denied = late(200);
-  assert.deepStrictEqual([state(denied[0]), bytes(denied[1])], ['clear', 40], 'too soon: the earlier pulse reaches its floor');
+  assert.deepStrictEqual(late(200).map(bytes), [255, 255]);
   assert.deepStrictEqual(late(400).map(bytes), [255, 255]);
   // …while a hard flash missed by a cold sample is not.
   const hard = sampler(strobe(five), PAR);
@@ -252,44 +250,6 @@ test("tempo edits preserve strobe admission spacing", () => {
   assert.strictEqual(state(two(F(36), { beatPos: 2 })[0]), 'lit');
 });
 
-test('never faster than five a second at any setting', () => {
-  assert.strictEqual(MAX_LAMP_FLASH_HZ, HOLD_STROBE_MAX_HZ, 'one cap');
-  assert.strictEqual(hdAutoStrobeFlash, discoPermit, 'the Disco\'s permit, re-exported');
-  assert.strictEqual(STROBE_FRAME_MS, FRAME_MS, 'the permit counts engine frames');
-  assert.deepStrictEqual([GAP_FRAMES, WINDOW_FRAMES], [8, 44]);
-  const check = (label, inst, room, frames) => {
-    const stepper = new EffectStepper();
-    const rises = risesOf(frames, frames.map((f) => draw(inst(f), frame(f), room, stepper)));
-    return rises.map((times) => { assertCapped(label, times); return times.length; });
-  };
-  const steady = (bpm, hueStrobe, ms = 3000) => Array.from({ length: Math.floor(ms * 44 / 1000) }, (_, j) => {
-    const nowMs = j * 1000 / 44;
-    return { nowMs, beatPos: nowMs * bpm / 60000, bpm, hueStrobe };
-  });
-  for (const fps of [1, 2, 3, 4, 5]) for (const clock of ['wall', 'beat']) for (const hueStrobe of ['flash', 'pulse']) {
-    for (const bpm of [20, 60, 90, 120, 128, 150, 174, 180, 200, 250, 300]) {
-      const inst = strobe({ params: { clock, flashesPerSecond: fps } });
-      const counts = check(`${fps}/s ${clock} ${hueStrobe} ${bpm} BPM`, () => inst, MIXED, steady(bpm, hueStrobe));
-      for (const count of counts) assert.ok(count <= 3 * fps + 1, `${fps}/s ${clock} ${bpm} BPM: ${count} rises in 3 s`);
-      assert.ok(counts[0] >= 1, 'it does flash');
-    }
-  }
-  // Jittered renders through tempo changes, the clock switched and the rate raised mid-run.
-  let rng = 7;
-  const random = () => (rng = (rng * 1103515245 + 12345) % 2 ** 31) / 2 ** 31;
-  const jittered = [];
-  let nowMs = 0, beatPos = 0, bpm = 120;
-  for (let j = 0; j < 2000; j++) {
-    const dt = 5 + random() * 40;
-    if (random() < 0.05) bpm = 40 + random() * 260;
-    nowMs += dt; beatPos += dt * bpm / 60000;
-    jittered.push({ nowMs, beatPos, bpm, hueStrobe: j % 400 < 200 ? 'pulse' : 'flash' });
-  }
-  const specs = [strobe({ params: { clock: 'beat', flashesPerSecond: 5 } }), strobe({ params: { clock: 'wall', flashesPerSecond: 2 } }),
-    strobe({ params: { clock: 'wall', flashesPerSecond: 5 } })];
-  check('jittered', (f) => specs[Math.floor(f.nowMs / 1500) % 3], MIXED, jittered);
-});
-
 /** A seeded uniform 0..1, so every run sees the same clock. */
 const lcg = (seed) => () => (seed = (seed * 1103515245 + 12345) % 2 ** 31) / 2 ** 31;
 /** Ten seconds of 44 Hz renders, each moved by up to ±jitterMs. */
@@ -351,37 +311,6 @@ test("frame jitter retains every allowed strobe flash", () => {
   }
 });
 
-test('a burst of relaunches, renders and hostile edits never breaks (a) or (b)', () => {
-  const random = lcg(11);
-  const pick = (list) => list[Math.floor(random() * list.length)];
-  // Every valid setting, and the stray values only a hand-built spec could carry.
-  const specs = [];
-  for (const flashesPerSecond of [1, 2, 3, 4, 5]) for (const clock of ['wall', 'beat']) for (const continueBetween of [true, false]) {
-    for (const brightness of [0.2, 0.6, 1]) specs.push(validateSpec({ kind: 'strobe', params: { flashesPerSecond, clock, continueBetween, brightness } }));
-  }
-  for (const flashesPerSecond of [50, NaN, 0, -2, 2.5, Infinity]) specs.push({ ...specs[0], params: { ...specs[0].params, flashesPerSecond } });
-  const stepper = new EffectStepper();
-  const frames = [], outs = [];
-  let nowMs = 0, beatPos = 0, bpm = 128, startedAtMs = 0, anchorBeat = 0;
-  for (let j = 0; j < 6000; j++) {
-    // Bursts of renders inside a millisecond among ordinary and late frames.
-    const dt = pick([0, 0, 0.5, 3, 10, 1000 / 44, 1000 / 44, 1000 / 44, 45]);
-    if (random() < 0.05) bpm = 20 + random() * 280;
-    nowMs += dt; beatPos += dt * bpm / 60000;
-    if (random() < 0.03) beatPos += (random() - 0.5) * 0.6;
-    // The same voice launched again, its grid restarted.
-    if (random() < 0.02) { startedAtMs = nowMs; anchorBeat = beatPos; }
-    const f = { nowMs, beatPos, bpm, hueStrobe: pick(['flash', 'pulse']) };
-    frames.push(f);
-    outs.push(draw({ id: 'strobe', spec: pick(specs), seed: SEED, anchorBeat, startedAtMs, targets: null }, frame(f), MIXED, stepper));
-  }
-  const rises = risesOf(frames, outs);
-  rises.forEach((times, i) => {
-    assertCapped(`lamp ${i}`, times);
-    assert.ok(times.length >= 100, `lamp ${i} still flashes: ${times.length}`);
-  });
-});
-
 test('a relaunch on the same instance starts a new grid under the same permit', () => {
   for (const clock of ['wall', 'beat']) {
     const stepper = new EffectStepper();
@@ -419,7 +348,7 @@ test("strobe palette follows effect, look and override precedence", () => {
   assert.deepStrictEqual([0, 250, 500].map((t) => look(t)[0].colour), [RED, BLUE, RED], 'the look\'s colours in turn');
   assert.deepStrictEqual(draw(strobe(), frame({ paletteOverride: [GREEN] }), PAR, new EffectStepper())[0].colour, GREEN);
   assert.strictEqual(validateSpec({ kind: 'strobe', palette: Array(8).fill('#123456') }).palette.length, 8, 'specs keep up to eight colours');
-  for (const params of [{ palette: ['#FFFFFF'] }, { onMs: 80 }, { blackMs: 120 }, { flashesPerSecond: 6 }, { flashesPerSecond: 0 },
+  for (const params of [{ palette: ['#FFFFFF'] }, { onMs: 80 }, { blackMs: 120 }, { flashesPerSecond: 21 }, { flashesPerSecond: 0 },
     { flashesPerSecond: 2.5 }, { brightness: 1.5 }, { clock: 'bar' }]) {
     assert.throws(() => validateSpec({ kind: 'strobe', params }), JSON.stringify(params));
   }

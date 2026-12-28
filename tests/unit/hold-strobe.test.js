@@ -94,16 +94,16 @@ test('the hold strobe is an energy effect the look resolves per lamp', () => {
   assert.strictEqual(resolveEnergyOverride(HOLD_STROBE, RED, 1), null, 'not one look for every fixture');
 });
 
-test('its flashes fall on the finest division of the beat under five a second', () => {
-  const period = (bpm) => holdStrobeFlash(0, bpm).periodMs;
+test('at five a second its flashes fall on the finest division of the beat under it', () => {
+  const period = (bpm) => holdStrobeFlash(0, bpm, 5).periodMs;
   assert.strictEqual(period(128), 60000 / 128 / 2, 'half beats at 128: 4.3 a second');
   assert.strictEqual(period(174), 60000 / 174, 'beats at 174: 2.9 a second, halves would be 5.8');
   assert.strictEqual(period(300), 200, 'exactly five at 300');
   assert.strictEqual(period(30), 250, 'eighths at 30');
   assert.strictEqual(period(null), 250, '120 without a tempo');
   for (const bpm of [30, 60, 90, 128, 150, 174, 200, 300]) assert.ok(1000 / period(bpm) <= 5 + 1e-9, `${bpm}`);
-  assert.deepStrictEqual(holdStrobeFlash(0.5, 128), { index: 1, sinceMs: 0, periodMs: 60000 / 128 / 2 }, 'the second flash on the half beat');
-  assert.strictEqual(holdStrobeFlash(0.6, 128).index, 1);
-  assert.ok(Math.abs(holdStrobeFlash(0.6, 128).sinceMs - 0.1 * (60000 / 128)) < 1e-9);
+  assert.deepStrictEqual(holdStrobeFlash(0.5, 128, 5), { index: 1, sinceMs: 0, periodMs: 60000 / 128 / 2 }, 'the second flash on the half beat');
+  assert.strictEqual(holdStrobeFlash(0.6, 128, 5).index, 1);
+  assert.ok(Math.abs(holdStrobeFlash(0.6, 128, 5).sinceMs - 0.1 * (60000 / 128)) < 1e-9);
 });
 

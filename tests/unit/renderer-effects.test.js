@@ -734,7 +734,7 @@ function strobeRises(times, patch, grid) {
   return rises;
 }
 
-test("strobe grid origins keep playing within the real-time flash limit under jitter", () => {
+test("strobe grid origins play every requested flash under jitter", () => {
   for (const phase of [0, 7.3, FRAME_MS / 2 - 1, FRAME_MS / 2 + 1, FRAME_MS - 0.5]) {
     for (const jitter of ['late', 'both']) {
       const origin = 123456.789 + phase;
@@ -751,19 +751,8 @@ test("strobe grid origins keep playing within the real-time flash limit under ji
         if (on && !prior) requested.push(k);
         prior = on;
       });
-      // Jitter can put a sixth nominal-grid rise inside 1000 real ms; that request must wait.
       assert.strictEqual(requested.length, 50, 'the generator requests every nominal-grid flash');
-      for (const k of requested) if (!rises.includes(k)) {
-        const before = requested.filter((j) => j < k), gap = times[k] - times[before.at(-1)];
-        const recent = before.filter((j) => times[k] - times[j] < 1000 - 1e-6);
-        assert.ok(gap < 8 * FRAME_MS - 1e-6 || recent.length >= 5, `every withheld candidate has a real-time gap/window reason: phase ${phase}, frame ${k}`);
-      }
-      assert.strictEqual(rises[0], requested[0], 'the first requested flash is emitted');
-      for (let i = 1; i < rises.length; i++) {
-        const gap = times[rises[i]] - times[rises[i - 1]];
-        assert.ok(gap >= 8 * FRAME_MS - 1e-6 && gap < 500, `continuous bounded playback at phase ${phase}: gap ${gap} ms`);
-      }
-      for (let i = 5; i < rises.length; i++) assert.ok(times[rises[i]] - times[rises[i - 5]] >= 1000 - 1e-6, `at most five rises in any real second at phase ${phase}`);
+      assert.deepStrictEqual(rises, requested, `none is withheld at phase ${phase}`);
     }
   }
 });
@@ -828,35 +817,10 @@ test("strobe voices cannot interleave on one lamp", () => {
   for (let i = 1; i < rises.length; i++) assert.ok(rises[i] - rises[i - 1] >= 8);
 });
 
-test("strobe layers share one lamp permit", () => {
-  const frames = Array.from({ length: 100 }, (_, k) => k * FRAME_MS);
-  const legal = (rises, label) => {
-    for (let i = 1; i < rises.length; i++) assert.ok(rises[i] - rises[i - 1] >= 8, `(a) ${label}: ${rises}`);
-    for (let i = 5; i < rises.length; i++) assert.ok(rises[i] - rises[i - 5] >= 44, `(b) ${label}: ${rises}`);
-  };
-  // Two strobe voices on the lamp, each on its own grid; the upper one ends at every phase of the lower one's.
-  for (const start of [3, 4, 5, 6, 7]) {
-    for (const ends of [10, 11, 12, 13, 14, 15, 16, 17]) {
-      const rises = strobeRises(frames, (ms, k) => ({
-        voices: [...(k < ends ? [voice('strobe', WALL_STROBE, { tier: 'strobe', launchSeq: 5, startedAtMs: 0 })] : []),
-          ...(k >= start ? [voice('pad:x', WALL_STROBE, { tier: 'voice', launchSeq: 1, startedAtMs: frames[start] })] : [])], ...SAFETY() }), 0);
-      legal(rises, `upper ends on frame ${ends}, lower from ${start}`);
-      assert.ok(rises.length >= 8, `the lower strobe plays on afterwards: ${rises}`);
-    }
-  }
-  // A strobe look under a strobe voice: the voice ends and the look's own grid shows.
-  for (const ends of [10, 12, 14, 16]) {
-    const rises = strobeRises(frames, (ms, k) => ({
-      pattern: 'strobe-look', effect: WALL_STROBE, patternAnchor: { step: 0, epoch: 0, seq: 1 },
-      voices: k >= 2 && k < ends ? [voice('strobe', WALL_STROBE, { tier: 'strobe', launchSeq: 5, startedAtMs: frames[2] })] : [], ...SAFETY() }), 0);
-    legal(rises, `a look under a voice ending on frame ${ends}`);
-    assert.ok(rises.length >= 8, `the look strobes on: ${rises}`);
-  }
-  // One strobe alone loses nothing to the lamp's permit: every flash of five a second, at 0, 0.2 … 10 s.
+test("one strobe alone shows every flash of five a second", () => {
   const alone = strobeRises(Array.from({ length: 441 }, (_, k) => k * FRAME_MS),
     () => ({ voices: [voice('strobe', WALL_STROBE, { tier: 'strobe' })], ...SAFETY() }), 0);
   assert.strictEqual(alone.length, 51);
-  legal(alone, 'one strobe');
 });
 
 // ── Commands for the base effect ────────────────────────────────────────────

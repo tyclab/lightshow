@@ -3,7 +3,7 @@ import type { BackgroundField } from './background.ts';
 import type { ResolvedGradient } from './palette-model.ts';
 import { FLASH_MS, MIN_SLOT_MS, flashLit, scatter, rampUp, rampDown, randomSwell, swellsIn } from './strobe-fx.ts';
 import { colourMixer } from './color.ts';
-import { HOLD_STROBE_MAX_HZ, HUE_PULSE_MS, HUE_PULSE_FLOOR, huePulseLevel } from './look-math.ts';
+import { HOLD_STROBE_MAX_HZ, HUE_STEP_MS, HUE_PULSE_MS, HUE_PULSE_FLOOR, huePulseLevel } from './look-math.ts';
 import { roomOf, xOf, yOf } from './room.ts';
 import type { StagePlan } from './rig.ts';
 import type { Colour, Expression } from '../types/rig.ts';
@@ -824,10 +824,10 @@ const huePulse = (sinceMs: number, floor?: number): number => huePulseLevel(Math
 
 const isHueSlot = (ctx: PatternContext, i: number): boolean => ctx.hueStrobe !== 'flash' && !!ctx.noFlash && !!ctx.noFlash[i];
 
-function flashEvery(ctx: PatternContext, lamps: number): number {
+function flashEvery(ctx: PatternContext, lamps: number, minMs = HUE_STEP_MS): number {
   const stepMs = stepMsOf(ctx);
   let every = 1;
-  while (every < 16 && stepMs * every * Math.max(1, lamps) < 1000 / MAX_LAMP_FLASH_HZ) every *= 2;
+  while (every < 16 && stepMs * every * Math.max(1, lamps) < minMs) every *= 2;
   return every;
 }
 
@@ -1084,10 +1084,10 @@ const PARTY_PATTERNS = {
   flashes(ctx: PatternContext) {
     const pal = paletteOf(ctx);
     const bed = Math.round(bedOf(ctx) * 0.3);
-    const every = flashEvery(ctx, 1);
-    const stepMs = stepMsOf(ctx) * every;
-    const { event, progress } = eventAt(posOf(ctx), every);
+    const gridOf = (every: number) => ({ stepMs: stepMsOf(ctx) * every, ...eventAt(posOf(ctx), every) });
+    const hueGrid = gridOf(flashEvery(ctx, 1)), lampGrid = gridOf(flashEvery(ctx, 1, MIN_SLOT_MS));
     for (let i = 0; i < ctx.fixtureCount; i++) {
+      const { stepMs, event, progress } = isHueSlot(ctx, i) ? hueGrid : lampGrid;
       const lit = (e: number) => scatter(i, e * 53 + 11) < 0.35;
       const colourOf = (e: number) => pal[Math.floor(scatter(i, e * 53 + 29) * pal.length) % pal.length];
       if (isHueSlot(ctx, i)) {
@@ -1098,7 +1098,9 @@ const PARTY_PATTERNS = {
           ambient(colourOf(event - ago), Math.max(0, bed - huePulse((ago + progress) * stepMs)) / 255));
         continue;
       }
-      const level = lit(event) ? envelope(progress, 0, 0.12, 0.08, 'out') : 0;
+      // Below Hue's step a flash is held for its two frames, or it would fall between them.
+      const hold = stepMs < HUE_STEP_MS ? FLASH_MS / stepMs : 0.12;
+      const level = lit(event) ? envelope(progress, 0, hold, 0.08, 'out') : 0;
       writeFloor(ctx, i, colourOf(event), lift(bed, level), bed);
     }
   },

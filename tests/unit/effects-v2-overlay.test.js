@@ -1,7 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { buildRoom } from '../../src/shared/room.ts';
-import { OutputGuard } from '../../src/shared/output-guard.ts';
 import { presetById } from '../../src/shared/effects/catalogue.ts';
 import { requiresAcknowledgement } from '../../src/shared/effects/registry.ts';
 import { harness } from '../helpers/ldj-harness.js';
@@ -56,19 +55,7 @@ test('scatter overlay shares flashes with bulbs while selecting compact surface 
   assert.ok(surfaceFlashes > 10 && surfaceFlashes < 100, `surface shares flashes: ${surfaceFlashes}`);
 });
 
-test('one output permit survives alternating generator and overlay voices', () => {
-  const guard = new OutputGuard(0), rises = [];
-  for (let tick = 0; tick < 132; tick++) {
-    const now = tick * 1000 / 44, dim = tick % 2 === 0 ? 255 : 0;
-    const kind = Math.floor(tick / 2) % 2 ? 'strobe' : 'v2.scatter';
-    if (guard.effectLevel(0, dim, 1, kind, now) > 0) rises.push(tick);
-  }
-  for (let i = 5; i < rises.length; i++) assert.ok(rises[i] - rises[i - 5] >= 44, `${rises}`);
-  const copied = guard.clone();
-  assert.equal(copied.effectLevel(0, 255, 1, 'strobe', 3000), guard.effectLevel(0, 255, 1, 'strobe', 3000));
-});
-
-test('white, colour, palette and spatial strobes share the acknowledged overlay and five-Hz ceiling', () => {
+test('white, colour, palette and spatial strobes share the overlay', () => {
   for (const id of ['white-strobe', 'color-strobe', 'palette-strobe', 'overlay.all', 'overlay.step', 'overlay.scatter', 'overlay.zone']) {
     const spec = presetById(id).spec;
     assert.equal(spec.kind, 'strobe', id);

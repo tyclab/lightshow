@@ -132,7 +132,7 @@ const candidates = (() => {
     // A drawn strobe function lights between the plain flash's rises, so its lamp picks show in every frame.
     const bases = [defaults, { ...defaults, space: defaults.space === 'plan' ? 'room' : 'plan' },
       ...('fromAnchor' in defaults ? PATHS.map((path) => ({ ...defaults, ...path })) : []),
-      ...(kind === 'strobe' ? [{ ...defaults, function: 'random', space: 'room', flashesPerSecond: 5 }] : [])];
+      ...(kind === 'strobe' ? [{ ...defaults, function: 'ramp-up-down', space: 'room', flashesPerSecond: 5 }] : [])];
     const switched = bases.flatMap((params) => controlsOf(kind).filter((c) => c.type === 'choice' || c.type === 'toggle')
       .flatMap((c) => (c.type === 'toggle' ? [false, true] : c.options.map((o) => o.value)).map((value) => withPath(params, c.path, value))));
     const presets = CATALOGUE.filter((r) => r.spec?.kind === kind && !r.variantOf).map((r) => r.spec.params);

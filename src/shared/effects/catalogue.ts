@@ -258,7 +258,7 @@ const OWN_LOOKS: [id: string, name: string, desc: string][] = [
   ['halves', 'Halves', 'Front against back, then left against right, in A and B, swapping every other time'],
   ['flip', 'Flip', 'The four corners of the room, one diagonal in A and the other in B, swapping every step'],
   ['room-wave', 'Room Wave', 'A wave of the look\'s colours crossing the room once a bar, on a heading that turns every lap'],
-  ['ring-strobe', 'Ring Strobe', 'One lamp at a time round the ring of the room, a flash on every step, never a lamp over five a second'],
+  ['ring-strobe', 'Ring Strobe', 'One lamp at a time round the ring of the room, a flash on every step'],
   ['ring-backlit', 'Ring Backlit', 'The ring strobe with the rest of the room parked on colour B'],
   ['fireworks', 'Fireworks', 'A burst on one lamp on every step, spreading to its neighbours and dying away over a bar'],
   ['flashes', 'Flashes', 'A third of the lamps, drawn afresh on every step, flash hard and are cut'],
@@ -268,8 +268,8 @@ const OWN_ROWS: CataloguePreset[] = OWN_LOOKS.map(([id, name, desc]) =>
   ({ id, name, desc, app: 'own', family: 'own.party', party: true, legacy: true }));
 
 const ENERGY_LABELS: Record<keyof typeof ENERGY_KIND_BY_ID, [name: string, desc: string]> = {
-  'white-strobe': ['White Strobe', 'White strobe overlay, up to five flashes a second'],
-  'color-strobe': ['Colour Strobe', 'Colour A strobe overlay, up to five flashes a second'],
+  'white-strobe': ['White Strobe', 'White strobe overlay'],
+  'color-strobe': ['Colour Strobe', 'Colour A strobe overlay'],
   blinder: ['Blinder', 'White on every emitter at full — the brightest the rig goes'],
   'uv-wash': ['UV Wash', 'Blacklight — UV alone, no strobe'],
   kill: ['Kill', 'Everything out for as long as it is held'],
@@ -284,7 +284,7 @@ const CONTROL_ROWS: CataloguePreset[] = [
     return { id: kind, name, desc, app: 'own', family: 'own.energy', aliases: [alias], spec };
   }),
   // Use a null palette for the hold strobe so look colours show between override selections.
-  { id: 'palette-strobe', name: 'Palette Strobe', desc: 'Flashes in the look\'s colours on the beat over the running look, up to five a second',
+  { id: 'palette-strobe', name: 'Palette Strobe', desc: 'Flashes in the look\'s colours on the beat over the running look',
     app: 'own', family: 'own.energy',
     spec: validateSpec({ kind: 'strobe', palette: null, params: { clock: 'beat', flashesPerSecond: 5, continueBetween: true } }) },
 ];
