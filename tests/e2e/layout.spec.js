@@ -10,7 +10,12 @@ test('header controls stay sticky, unique, unhidden, and free of a header Freeze
   await waitForShowReady(page);
 
   await page.evaluate(() => window.scrollTo(0, 900));
-  await page.waitForTimeout(100);
+  await expect.poll(() => page.evaluate(() => window.scrollY)).toBeGreaterThan(0);
+  const manifest = page.locator('link[rel="manifest"]');
+  await expect(manifest).toHaveAttribute('crossorigin', 'use-credentials');
+  const path = await manifest.getAttribute('href');
+  expect(new URL(path, 'https://example.test/ingress/show/').pathname).toBe('/ingress/show/manifest.webmanifest');
+  await expect(await page.request.get(path)).toBeOK();
 
   const header = page.locator('header.app-header');
   await expect(header).toBeVisible();
@@ -91,26 +96,34 @@ test('live BPM, effect/palette names, arm/disarm, and freeze/resume transitions 
 
   await request.post('/api/picture/source', { data: { source: 'visualizer' } });
   await expect(page.locator('.picture-segment.active.unmet')).toBeVisible();
+  await expect(page.getByRole('searchbox', { name: 'Search effects' })).toHaveCount(0);
+  await expect(page.getByText('Visualizer: outputs disarmed').first()).toBeVisible();
   await assertStable('visualizer unmet alert');
 
   await request.post('/api/picture/source', { data: { source: 'effects' } });
   await expect(page.locator('.picture-segment[data-source="effects"]')).toHaveAttribute('aria-pressed', 'true');
   await assertStable('back to effects');
 
-  await controlAction(request, 'arm');
-  await expect(page.locator('.global-arm')).toHaveClass(/armed/);
+  const arm = page.getByRole('button', { name: 'Arm', exact: true });
+  await expect(arm).toHaveAttribute('aria-pressed', 'false');
+  await arm.click();
+  const disarm = page.getByRole('button', { name: 'Armed, Disarm' });
+  await expect(disarm).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.locator('header').getByText(/^(● )?Armed$/i)).toHaveCount(1);
   await assertStable('armed');
 
-  await controlAction(request, 'disarm');
-  await expect(page.locator('.global-arm')).not.toHaveClass(/armed/);
+  await disarm.click();
+  await expect(arm).toHaveAttribute('aria-pressed', 'false');
   await assertStable('disarmed');
 
   await controlAction(request, 'start', { programme: 'look' });
   await expect(page.locator('.global-play-text')).toHaveText('Stop');
+  await expect(page.locator('.contained-current-label')).toHaveText('Current effect');
   await assertStable('playing');
 
   await controlAction(request, 'freeze');
   await expect(page.locator('.global-resume')).toBeVisible();
+  await expect(page.locator('.contained-hint')).toContainText('frozen');
   await assertStable('frozen (Resume visible)');
 
   await controlAction(request, 'resume');
@@ -123,6 +136,8 @@ test('live BPM, effect/palette names, arm/disarm, and freeze/resume transitions 
 
   await controlAction(request, 'restore');
   await controlAction(request, 'stop');
+  await expect(page.getByRole('button', { name: 'Play selected picture' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Blackout' })).toHaveAttribute('aria-pressed', 'false');
   await assertStable('restored + stopped');
 });
 
@@ -140,7 +155,7 @@ test('first-screen room fits scaled laptop, desktop, tablet, and phone viewports
     await waitForShowReady(page);
     await page.waitForSelector('.stage3d-canvas', { state: 'visible' });
     await page.evaluate(() => window.scrollTo(0, 0));
-    await page.waitForTimeout(80);
+    await expect.poll(() => page.evaluate(() => window.scrollY)).toBe(0);
 
     const btn3d = page.getByRole('button', { name: '3D room' });
     const btn2d = page.getByRole('button', { name: '2D plot' });
@@ -162,6 +177,7 @@ test('first-screen room fits scaled laptop, desktop, tablet, and phone viewports
       };
     });
 
+    expect(metrics3d.scrollbarW, vp.name).toBeGreaterThan(0);
     expect(metrics3d.overflowX, `${vp.name}: no horizontal page overflow`).toBeLessThanOrEqual(1);
     expect(metrics3d.stage.height, `${vp.name}: 3D stage has usable height`).toBeGreaterThanOrEqual(200);
     expect(metrics3d.stage.top, `${vp.name}: 3D stage starts below nav`).toBeGreaterThanOrEqual(metrics3d.navBottom - 1);
@@ -203,12 +219,14 @@ test('first-screen room fits scaled laptop, desktop, tablet, and phone viewports
 test('below-the-fold Show puts Effects first, opens inline tile settings, and unfolding Edit colours preserves Palettes height', async ({ page }) => {
   await page.goto('/#show');
   await waitForShowReady(page);
-  await page.evaluate(() => localStorage.removeItem('lightshow.show.editColours'));
-  await page.reload();
-  await waitForShowReady(page);
 
   await page.locator('.contained-effects').scrollIntoViewIfNeeded();
-  await expect(page.getByRole('searchbox', { name: 'Search effects' })).toBeVisible();
+  const search = page.getByRole('searchbox', { name: 'Search effects' });
+  await search.fill('comet');
+  await expect(page.locator('.contained-row[data-effect="comet"]')).toBeVisible();
+  await search.fill('nonexistent-effect-name');
+  await expect(page.getByText('No matching effects.')).toBeVisible();
+  await search.clear();
 
   const layout = await page.evaluate(() => {
     const box = (sel) => document.querySelector(sel)?.getBoundingClientRect() || null;
@@ -295,7 +313,7 @@ test('popovers close on Escape restoring trigger focus and rapid view/hash navig
 test.describe('Perform touch smoke', () => {
   test.use({ hasTouch: true, viewport: { width: 1024, height: 768 } });
 
-  test('Freeze, Tap, Stop pads, Strobe, and bank pad work via touch with zero overlap or errors', async ({ page }) => {
+  test('Freeze, Tap, Stop pads, Strobe, and bank pad work via touch with zero overlap or errors', async ({ page, request }) => {
     const errors = [];
     page.on('pageerror', (err) => errors.push(err.message));
     page.on('console', (msg) => {
@@ -323,9 +341,16 @@ test.describe('Perform touch smoke', () => {
       }
     }
 
+    const live = async () => (await (await request.get('/api/state/live')).json());
+    const before = (await live()).clock.beatPos;
     await tapBtn.tap();
-    await firstPad.tap();
+    await expect.poll(async () => (await live()).clock.beatPos).toBeGreaterThan(before);
+    await page.getByRole('tab', { name: 'B', exact: true }).tap();
+    const loop = page.locator('.pad-cell[title*="tap to loop"]').first();
+    await loop.tap();
+    await expect(loop).toHaveAttribute('aria-pressed', 'true');
     await stopPadsBtn.tap();
+    await expect(loop).toHaveAttribute('aria-pressed', 'false');
 
     await freezeBtn.tap();
     await expect(freezeBtn).toHaveAttribute('aria-pressed', 'true');
@@ -334,7 +359,63 @@ test.describe('Perform touch smoke', () => {
     await expect(freezeBtn).toHaveAttribute('aria-pressed', 'false');
     await expect(page.locator('.global-resume')).toHaveCount(0);
 
-    await strobeBtn.tap();
+    await strobeBtn.scrollIntoViewIfNeeded();
+    const box = await strobeBtn.boundingBox();
+    const cdp = await page.context().newCDPSession(page);
+    const touchPoints = [{ x: box.x + box.width / 2, y: box.y + box.height / 2 }];
+    const mode = async () => (await (await request.get('/api/strobe')).json()).mode;
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints });
+    await expect.poll(mode).toBe('hold');
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+    await expect.poll(mode).toBeNull();
     expect(errors).toEqual([]);
   });
+});
+
+test('Show text stays readable in both themes and the four status colours remain distinct', async ({ page }) => {
+  await page.goto('/#show');
+  await waitForShowReady(page);
+  const fixed = await page.evaluate(() => {
+    const styles = rules => [...rules].flatMap(rule => rule.cssRules?.length ? styles(rule.cssRules) : [rule]);
+    const show = [...document.styleSheets].flatMap(sheet => styles(sheet.cssRules))
+      .filter(rule => /\.(?:mode-show|show-|contained-)/.test(rule.selectorText));
+    return { count: show.length, selectors: show.filter(rule =>
+      [...rule.style.cssText.matchAll(/([\d.]+)px\b/g)].some(([, value]) => Number(value) > 0)).map(rule => rule.selectorText) };
+  });
+  expect(fixed.count).toBeGreaterThan(0);
+  expect(fixed.selectors).toEqual([]);
+  await page.addScriptTag({ path: 'node_modules/axe-core/axe.min.js' });
+  for (const theme of ['dark', 'light']) {
+    const result = await page.evaluate(async theme => {
+      const root = document.documentElement;
+      root.dataset.theme = theme;
+      const style = getComputedStyle(root);
+      const accents = ['--accent', '--accent-2', '--text-red', '--text-amber'].map(key => style.getPropertyValue(key));
+      const { violations, passes } = await window.axe.run({ runOnly: ['color-contrast'] });
+      return { accents, checked: passes.length, failures: violations.flatMap(v => v.nodes.map(n => [n.target, n.failureSummary])) };
+    }, theme);
+    expect(result.failures, theme).toEqual([]);
+    expect(result.checked).toBeGreaterThan(0);
+    expect(new Set(result.accents).size).toBe(4);
+  }
+});
+
+test('Squid keeps effects available and Visualizer grading only enables its own sliders', async ({ page }) => {
+  await page.goto('/#show');
+  await waitForShowReady(page);
+  const squid = page.getByRole('button', { name: 'Squid' });
+  await squid.click();
+  await expect(squid).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.getByRole('searchbox', { name: 'Search effects' })).toBeVisible();
+  await page.getByRole('button', { name: 'Visualizer' }).click();
+  await page.getByRole('tab', { name: 'Perform' }).click();
+  const grade = page.getByRole('group', { name: 'Picture colour grade' });
+  const enable = grade.getByRole('checkbox');
+  const initial = await enable.isChecked();
+  for (const checked of [!initial, initial]) {
+    await enable.setChecked(checked);
+    await expect(page.getByRole('slider', { name: 'Black point' })).toBeEnabled();
+    await expect(grade.getByRole('slider')).toHaveCount(4);
+    for (const slider of await grade.getByRole('slider').all()) await expect(slider).toBeEnabled({ enabled: checked });
+  }
 });

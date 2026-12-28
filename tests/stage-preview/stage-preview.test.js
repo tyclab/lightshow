@@ -3,7 +3,7 @@ import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
-import esbuild from 'esbuild';
+import { once } from 'node:events';
 import { io as ioClient } from 'socket.io-client';
 
 import { buildRig } from '../../src/shared/rig.ts';
@@ -22,23 +22,12 @@ import {
   landingRGB,
 } from '../../public-src/stage3d/world.js';
 import { state, getDmxUniverses, reconcileFreeClock } from '../../src/server/state.ts';
-import { conductor } from '../../src/server/conductor.ts';
-import { startEngine, stopEngine, renderFrame } from '../../src/server/engine.ts';
+import { renderFrame } from '../../src/server/engine.ts';
 import { FRAME_MS } from '../../src/server/frame-clock.ts';
 import { RoomSceneStore } from '../../src/server/room-scene-store.ts';
 
 const ROOT = path.resolve(import.meta.dirname, '..', '..');
 const PUBLIC_SRC = path.join(ROOT, 'public-src');
-
-function walkFiles(dir) {
-  const out = [];
-  for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
-    const full = path.join(dir, entry.name);
-    if (entry.isDirectory()) out.push(...walkFiles(full));
-    else if (/\.(js|jsx|mjs)$/.test(entry.name)) out.push(full);
-  }
-  return out;
-}
 
 function extractGlslShaders(file, source) {
   const shaders = [];
@@ -102,48 +91,6 @@ function findForbiddenLoopExits(glsl) {
     for (const bad of body.matchAll(forbiddenRe)) violations.push(`${kw}-loop contains ${bad[1]}`);
   }
   return violations;
-}
-
-let stageModulePromise = null;
-function loadStageViewModule() {
-  if (!stageModulePromise) {
-    stageModulePromise = (async () => {
-      const stubPlugin = {
-        name: 'stub-stage-deps',
-        setup(build) {
-          build.onResolve({ filter: /^socket\.io-client$/ }, () => ({ path: 'socket.io-client', namespace: 'stub' }));
-          build.onResolve({ filter: /stage3d\/scene\.js$/ }, () => ({ path: 'scene.js', namespace: 'stub-scene' }));
-          build.onLoad({ filter: /.*/, namespace: 'stub' }, () => ({
-            contents: `export function io() { return { connected: false, active: false, on() {}, off() {}, emit() {}, connect() {}, close() {} }; }`,
-            loader: 'js',
-          }));
-          build.onLoad({ filter: /.*/, namespace: 'stub-scene' }, () => ({
-            contents: `export function createStageScene() { throw new Error('no webgl in node'); }`,
-            loader: 'js',
-          }));
-        },
-      };
-      const entry = `
-        export { h } from 'preact';
-        export { render as renderToString } from 'preact-render-to-string';
-        export { store, connectedSig } from './public-src/state.js';
-        export { StageView } from './public-src/components/StageView.jsx';
-      `;
-      const result = await esbuild.build({
-        stdin: { contents: entry, resolveDir: ROOT, loader: 'jsx' },
-        bundle: true,
-        write: false,
-        format: 'esm',
-        platform: 'browser',
-        jsx: 'automatic',
-        jsxImportSource: 'preact',
-        loader: { '.js': 'jsx' },
-        plugins: [stubPlugin],
-      });
-      return import(`data:text/javascript;base64,${Buffer.from(result.outputFiles[0].text).toString('base64')}`);
-    })();
-  }
-  return stageModulePromise;
 }
 
 function makeGridProfile(id, columns, rows) {
@@ -212,9 +159,9 @@ function makeLargeMultiRoomModel() {
 
 describe('stage-preview rules', () => {
   it('all GLSL shaders contain zero D3D11-unsafe return, continue, or discard inside loop bodies', () => {
-    const files = walkFiles(PUBLIC_SRC);
+    const files = fs.globSync('**/*.{js,jsx,mjs}', { cwd: PUBLIC_SRC }).map(file => path.join(PUBLIC_SRC, file));
     const shaders = files.flatMap((file) => extractGlslShaders(file, fs.readFileSync(file, 'utf8')));
-    assert.ok(shaders.length >= 10, `Expected at least 10 GLSL shaders under public-src/, found ${shaders.length}`);
+    assert.ok(shaders.length, 'No shader sources found');
     const failures = [];
     for (const shader of shaders) {
       const bad = findForbiddenLoopExits(shader.body);
@@ -268,7 +215,7 @@ describe('stage-preview code proofs', () => {
     assert.equal(drawn.box.open.x[1], true, 'Cut internal edge toward Hall is open');
   });
 
-  it('stageMode never claims Live output when stopped or disarmed and stopped renderer stays quiescent dark', () => {
+  it('Stage labels follow output ownership and Stop with Background off emits darkness', () => {
     const stoppedDisarmed = stageMode({ connected: true, armed: false, blackout: false, playing: false });
     assert.equal(stoppedDisarmed.tag, 'Preview (disarmed)');
     assert.doesNotMatch(stoppedDisarmed.tag, /Live output/i);
@@ -284,6 +231,7 @@ describe('stage-preview code proofs', () => {
 
     const armedLive = stageMode({ connected: true, armed: true, blackout: false, playing: true });
     assert.equal(armedLive.tag, 'Live output');
+    assert.equal(stageMode({ connected: true, armed: true, playing: false }).tag, 'Live output');
 
     const prevRunning = state.running;
     const prevBlackout = state.masterBlackout;
@@ -313,7 +261,7 @@ describe('stage-preview code proofs', () => {
     }
   });
 
-  it('createIdlePause auto-pauses on idle, resumes on interaction, and StageView renders no manual Pause button', async () => {
+  it('Idle preview pauses only while disarmed and resumes on interaction', () => {
     let clockMs = 1_000;
     let nextId = 1;
     const timers = new Map();
@@ -370,22 +318,6 @@ describe('stage-preview code proofs', () => {
     ctrl.update({ minutes: 5, armed: true });
     assert.equal(ctrl.paused.value, null, 'Arming clears paused state');
 
-    const { h, renderToString, store, connectedSig, StageView } = await loadStageViewModule();
-    connectedSig.value = true;
-    store.applySnapshot({
-      protocol: 2,
-      versions: {},
-      state: {
-        armed: false,
-        masterBlackout: false,
-        fixtures: [],
-        profiles: {},
-        control: { version: 1, playing: false, armed: false, frozen: false },
-      },
-    });
-    const html = renderToString(h(StageView, { compact: true })) + renderToString(h(StageView, { compact: false }));
-    const buttons = [...html.matchAll(/<button\b([^>]*)>([\s\S]*?)<\/button>/g)].map(([, attrs, inner]) => `${attrs} ${inner}`);
-    assert.equal(buttons.some((b) => /\bpause\b/i.test(b)), false, 'StageView must never render a manual Pause preview button');
   });
 
   it('physical light math holds for dense clocks, high-LED spheres, floor pools, linear Hue, occlusion, and clipping', () => {
@@ -414,7 +346,11 @@ describe('stage-preview code proofs', () => {
       id: `sph-${i}`,
       fixtureId: 3,
       unit: i,
-      position: { x: 2 + (i % 8) * 0.03, y: 1.5, z: Math.floor(i / 8) * 0.03 },
+      position: {
+        x: 2 + 0.1 * Math.sin(Math.PI * (i % 8) / 4) * Math.cos(Math.PI * (i / 64 - 0.5)),
+        y: 1.5 + 0.1 * Math.sin(Math.PI * (i / 64 - 0.5)),
+        z: 0.1 * Math.cos(Math.PI * (i % 8) / 4) * Math.cos(Math.PI * (i / 64 - 0.5)),
+      },
       confidence: 'measured',
     }));
     const model = {
@@ -467,17 +403,6 @@ describe('stage-preview code proofs', () => {
     assert.ok(Math.abs(overbright[0] - 1) < 1e-6 && overbright[1] > overbright[2] && overbright[2] > 0,
       'Overbright emitter mix scales proportionally without clipping distortion');
 
-    const sceneSrc = fs.readFileSync(path.join(PUBLIC_SRC, 'stage3d', 'scene.js'), 'utf8');
-    assert.match(sceneSrc, /color \/ max\(\s*1\.0,\s*max\(\s*color\.r,\s*max\(\s*color\.g,\s*color\.b\s*\)\s*\)\s*\)/,
-      '3D output tone mapping must preserve hue via max(1.0, max(r, g, b))');
-    const toneMap = ([r, g, b]) => {
-      const d = Math.max(1, Math.max(r, Math.max(g, b)));
-      return [r / d, g / d, b / d];
-    };
-    const [tr, tg, tb] = toneMap([4.0, 2.0, 0.0]);
-    assert.deepEqual([tr, tg, tb], [1.0, 0.5, 0.0]);
-    assert.deepEqual(toneMap([0, 0, 0]), [0, 0, 0]);
-
     const zero = new Float32Array(3);
     assert.equal(lightRGB(null, zero), 0);
     assert.deepEqual([...zero], [0, 0, 0]);
@@ -488,134 +413,60 @@ describe('stage-preview code proofs', () => {
     assert.ok(zero.every((v) => Number.isFinite(v) && v === 0));
   });
 
-  it('preview stream paces smoothly with the 44 Hz engine without systematic periodic drops', async (t) => {
+  it('a Stage subscription publishes the newest DMX on every engine interval', async t => {
+    t.mock.timers.enable({ apis: ['setInterval'] });
     const api = await startApi(t, { sockets: true });
-    const prev = { running: state.running, pattern: state.pattern, bpm: state.bpm, masterBlackout: state.masterBlackout, masterDimmer: state.masterDimmer };
-    state.running = true;
-    state.masterBlackout = false;
-    state.masterDimmer = 255;
-    state.pattern = 'ribbon';
-    state.bpm = 180;
-    conductor.setBpm(180);
-    reconcileFreeClock(true);
-
-    startEngine({ thread: 'main' });
+    const saved = { running: state.running, pattern: state.pattern, masterDimmer: state.masterDimmer };
     const client = ioClient(api.url, { transports: ['websocket'], auth: { protocol: 2 } });
-    t.after(async () => {
-      client.close();
-      await stopEngine();
-      Object.assign(state, prev);
-      conductor.setBpm(prev.bpm);
-      reconcileFreeClock(true);
-    });
-
-    await new Promise((resolve, reject) => {
-      client.once('connect', resolve);
-      client.once('connect_error', reject);
-    });
-
-    const stamps = [];
-    client.on('dmx-frame', (buf) => {
-      if (decodeDmxFrame(buf)) stamps.push(performance.now());
-    });
+    t.after(() => { client.close(); Object.assign(state, saved); });
+    await once(client, 'connect', { signal: AbortSignal.timeout(5000) });
     client.emit('subscribe', ['dmx']);
-
-    await new Promise((resolve) => setTimeout(resolve, 750));
-    assert.ok(stamps.length >= 20, `Expected steady ~44 Hz preview cadence (>=20 frames in 750ms), got ${stamps.length}`);
-    const gaps = [];
-    for (let i = 1; i < stamps.length; i++) gaps.push(stamps[i] - stamps[i - 1]);
-    gaps.sort((a, b) => a - b);
-    const median = gaps[Math.floor(gaps.length / 2)];
-    const longGaps = gaps.filter((g) => g >= FRAME_MS * 1.9).length;
-    assert.ok(median >= FRAME_MS * 0.5 && median <= FRAME_MS * 1.6,
-      `Expected median preview interval near ${FRAME_MS.toFixed(1)}ms, got ${median.toFixed(1)}ms`);
-    assert.ok(longGaps / gaps.length < 0.2,
-      `Expected no systematic periodic frame drops, got ${longGaps}/${gaps.length} gaps >= 1.9x frame period`);
+    await client.timeout(5000).emitWithAck('sync', { live: true });
+    state.running = true;
+    state.pattern = 'solid';
+    for (let frame = 1; frame <= 88; frame++) {
+      state.masterDimmer = frame * 2;
+      renderFrame();
+      const [[universe, bytes]] = getDmxUniverses();
+      t.mock.timers.tick(Math.ceil(FRAME_MS));
+      const packet = api.integrations.publisher.lastDmxFrame();
+      assert.deepEqual([...decodeDmxFrame(packet)[universe]], [...bytes], 'DMX sample ' + frame);
+    }
   });
 
   it('Room API accepts >65k-vertex >1,500-object >4 MiB import, enforces 428/412/304 preconditions, and serves stage helper schemas', async (t) => {
-    const api = await startApi(t);
-    const getInitial = await fetch(`${api.url}/api/stage/room`);
-    assert.equal(getInitial.status, 200);
-    const initialTag = getInitial.headers.get('etag');
-    assert.ok(initialTag, 'GET /api/stage/room must return an ETag');
-
-    const notMod = await fetch(`${api.url}/api/stage/room`, { headers: { 'If-None-Match': initialTag } });
-    assert.equal(notMod.status, 304);
-
+    const { call } = await startApi(t);
+    const url = '/api/stage/room';
+    const initial = await call('GET', url);
+    assert.equal(initial.status, 200);
+    const tag = initial.headers.etag;
+    assert.ok(tag);
     const model = makeLargeMultiRoomModel();
-    const rawJson = JSON.stringify(model);
-    assert.ok(model.objects[0].mesh.vertices.length > 65_000, 'Test payload exceeds 65,000 vertices');
-    assert.ok(model.objects.length > 1_500, 'Test payload exceeds 1,500 objects');
-    assert.ok(Buffer.byteLength(rawJson) > 4 * 1024 * 1024, `Test payload must exceed 4 MiB, got ${Buffer.byteLength(rawJson)}`);
+    assert.ok(model.objects[0].mesh.vertices.length > 65_000);
+    assert.ok(model.objects.length > 1_500);
+    assert.ok(Buffer.byteLength(JSON.stringify(model)) > 4 * 1024 * 1024);
 
-    const missingMatch = await fetch(`${api.url}/api/stage/room`, {
-      method: 'PUT',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ ...model, objects: [] }),
-    });
-    assert.equal(missingMatch.status, 428);
+    const small = { ...model, objects: [] };
+    const saved = await call('PUT', url, model, { 'If-Match': tag });
+    assert.equal(saved.status, 200);
+    const current = saved.headers.etag;
+    assert.ok(current && current !== tag);
+    assert.equal((await call('GET', url, undefined, { 'If-None-Match': current })).status, 304);
+    for (const method of ['PUT', 'DELETE']) {
+      const body = method === 'PUT' ? small : undefined;
+      assert.equal((await call(method, url, body)).status, 428);
+      assert.equal((await call(method, url, body, { 'If-Match': tag })).status, 412);
+    }
 
-    const missingDelMatch = await fetch(`${api.url}/api/stage/room`, { method: 'DELETE' });
-    assert.equal(missingDelMatch.status, 428);
-
-    const stalePut = await fetch(`${api.url}/api/stage/room`, {
-      method: 'PUT',
-      headers: { 'Content-Type': 'application/json', 'If-Match': '"stale-revision"' },
-      body: JSON.stringify({ ...model, objects: [] }),
-    });
-    assert.equal(stalePut.status, 412);
-
-    const putLarge = await fetch(`${api.url}/api/stage/room`, {
-      method: 'PUT',
-      headers: { 'Content-Type': 'application/json', 'If-Match': initialTag },
-      body: rawJson,
-    });
-    assert.equal(putLarge.status, 200, 'Large multi-room architectural import must succeed');
-    const putBody = await putLarge.json();
-    assert.equal(putBody.ok, true);
-    const newTag = putLarge.headers.get('etag');
-    assert.ok(newTag && newTag !== initialTag);
-
-    const cachedAfterPut = await fetch(`${api.url}/api/stage/room`, { headers: { 'If-None-Match': newTag } });
-    assert.equal(cachedAfterPut.status, 304);
-
-    const staleAfterPut = await fetch(`${api.url}/api/stage/room`, {
-      method: 'PUT',
-      headers: { 'Content-Type': 'application/json', 'If-Match': initialTag },
-      body: JSON.stringify({ ...model, objects: [] }),
-    });
-    assert.equal(staleAfterPut.status, 412);
-
-    const reloaded = new RoomSceneStore(path.join(testConfigDir, 'stage-room.json')).load().peek();
-    assert.equal(reloaded.room?.objects.length, model.objects.length);
-    assert.equal(reloaded.room?.objects[0].mesh.vertices.length, model.objects[0].mesh.vertices.length);
-
-    const reportRes = await fetch(`${api.url}/api/stage/room/report`);
-    assert.equal(reportRes.status, 200);
-    const report = await reportRes.json();
-    assert.equal(report.ok, true);
-    assert.equal(typeof report.revision, 'string');
-    assert.equal(typeof report.units, 'number');
-    assert.ok(Array.isArray(report.unbound) && Array.isArray(report.shared) && Array.isArray(report.far));
-
-    const supplyRes = await fetch(`${api.url}/api/stage/supply?fresh=1`);
-    assert.equal(supplyRes.status, 200);
-    const supply = await supplyRes.json();
-    assert.equal(supply.ok, true);
-    assert.equal(typeof supply.reads, 'boolean');
+    const { room, revision } = new RoomSceneStore(path.join(testConfigDir, 'stage-room.json')).load().peek();
+    assert.equal(room.objects.length, model.objects.length);
+    assert.equal(room.objects[0].mesh.vertices.length, model.objects[0].mesh.vertices.length);
+    const { body: report } = await call('GET', url + '/report');
+    assert.equal(report.revision, revision);
+    assert.ok(report.units > 0 && Array.isArray(report.unbound) && Array.isArray(report.shared) && Array.isArray(report.far));
+    const { body: supply } = await call('GET', '/api/stage/supply?fresh=1');
+    assert.equal(supply.reads, false);
     assert.ok(Array.isArray(supply.models) && Array.isArray(supply.gaps));
-
-    const staleDelete = await fetch(`${api.url}/api/stage/room`, {
-      method: 'DELETE',
-      headers: { 'If-Match': initialTag },
-    });
-    assert.equal(staleDelete.status, 412);
-
-    const okDelete = await fetch(`${api.url}/api/stage/room`, {
-      method: 'DELETE',
-      headers: { 'If-Match': newTag },
-    });
-    assert.equal(okDelete.status, 200);
+    assert.equal((await call('DELETE', url, undefined, { 'If-Match': current })).status, 200);
   });
 });

@@ -1,99 +1,34 @@
 // Isolated loopback test server for Playwright specs (outputs disabled, synthetic rig + room).
 
-import { spawn } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 
-const ROOT = path.resolve(import.meta.dirname, '..', '..');
-const PORT = Number(process.env.E2E_PORT) || 3999;
+const host = '127.0.0.1';
+const port = Number(process.env.E2E_PORT) || 3999;
 const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'lightshow-e2e-'));
+process.on('exit', () => fs.rmSync(tempDir, { recursive: true, force: true }));
+Object.assign(process.env, {
+  LIGHTSHOW_SUPERVISOR: '0', LIGHTSHOW_WLED_READS: '0',
+  LIGHTSHOW_DATA_DIR: tempDir, LIGHTSHOW_CONFIG_DIR: tempDir, LIGHTSHOW_LOG_DIR: tempDir,
+});
 
-function cleanup() {
-  try { fs.rmSync(tempDir, { recursive: true, force: true }); } catch {}
-}
-
-function makePanelProfile() {
-  const cells = [];
-  for (let y = 0; y < 4; y++) {
-    for (let x = 0; x < 4; x++) {
-      const base = (y * 4 + x) * 3;
-      cells.push({
-        name: `Pixel ${y * 4 + x + 1}`,
-        channelMap: { red: base, green: base + 1, blue: base + 2 },
-        at: { x, y },
-      });
-    }
-  }
-  return {
-    id: 'e2e-panel-4x4',
-    name: 'E2E 4x4 Panel',
-    manufacturer: 'Synthetic',
-    modeName: 'RGB 4x4',
-    channelCount: 48,
-    channelMap: {},
-    cells,
-    grid: { columns: 4, rows: 4 },
-  };
-}
-
-const settings = {
-  formatVersion: 1,
-  values: {
-    server: { host: '127.0.0.1', port: PORT, token: '', publicUrl: '' },
-    artnet: { enabled: false, host: '127.0.0.1', port: 6454, universe: 0, discovery: false, sync: false },
-    sacn: { enabled: false, host: '', priority: 100, sourceName: 'E2E', universeOffset: 1, cid: '', interface: '' },
-    hue: { bridges: [], latencyMs: 0, strobe: 'flash' },
-    midi: { input: '', output: '', controlFeedback: false, clockOutput: '' },
-    live: { enabled: false, source: 'loopback', device: '', latencyMs: 0, pythonPath: '' },
-    outputs: { armed: false, idleDisarmMin: 15, idleStopMin: 60 },
-    safety: { flashLimit: false, hdFlashIntervalMs: 350, photosensitivityAcknowledged: true, strobeMaxLatchSec: 60 },
-    engine: { thread: 'main' },
-  },
-};
-
-const show = {
-  formatVersion: 1,
-  revision: 1,
-  show: {
-    artnet: { enabled: false, host: '127.0.0.1', port: 6454, universe: 0, discovery: false, sync: false },
-    nextFixtureId: 4,
-    profiles: [makePanelProfile()],
-    fixtures: [
-      {
-        id: 1,
-        label: 'Aimed Spot',
-        address: 1,
-        universe: 0,
-        profileId: 'cameo-root-par-6-12ch',
-        maxBrightness: 255,
-        position: { x: 25, y: 50, height: 60 },
-        group: 'front',
-        emission: { kind: 'beam', beamAngle: 35, lumen: 1200 },
-      },
-      {
-        id: 2,
-        label: 'Room Lamp',
-        address: 13,
-        universe: 0,
-        profileId: 'cameo-root-par-6-12ch',
-        maxBrightness: 255,
-        position: { x: 35, y: 50, height: 45 },
-        group: 'room',
-        emission: { kind: 'bulb', lumen: 806 },
-      },
-      {
-        id: 3,
-        label: 'LED Panel',
-        profileId: 'e2e-panel-4x4',
-        maxBrightness: 255,
-        position: { x: 25, y: 20, height: 50 },
-        group: 'back',
-        output: { protocol: 'ddp', host: '127.0.0.1', leds: 16, columns: 4 },
-      },
-    ],
-  },
-};
+const { ddpDeviceProfile } = await import('../../src/server/ddp-device.ts');
+const { BUILTIN_PROFILE_ID } = await import('../../src/server/profiles.ts');
+const artnet = { enabled: false, host, port: 6454, universe: 0, discovery: false, sync: false };
+const settings = { formatVersion: 1, values: {
+  server: { host, port, token: '' }, artnet, sacn: { enabled: false }, engine: { thread: 'main' },
+} };
+const panel = ddpDeviceProfile({ host, label: 'LED Panel', columns: 4, rows: 4 }, 'e2e-panel-4x4');
+const fixtures = [
+  { id: 1, label: 'Aimed Spot', address: 1, profileId: BUILTIN_PROFILE_ID,
+    position: { x: 25, y: 50, height: 60 }, emission: { kind: 'beam', beamAngle: 35, lumen: 1200 } },
+  { id: 2, label: 'Room Lamp', address: 13, profileId: BUILTIN_PROFILE_ID,
+    position: { x: 35, y: 50, height: 45 }, emission: { kind: 'bulb', lumen: 806 } },
+  { id: 3, label: 'LED Panel', profileId: panel.id, position: { x: 25, y: 20, height: 50 },
+    output: { protocol: 'ddp', host, device: 'generic' } },
+];
+const show = { formatVersion: 1, revision: 1, show: { artnet, profiles: [panel], fixtures } };
 
 const roomScene = {
   version: 1,
@@ -165,31 +100,4 @@ fs.writeFileSync(path.join(tempDir, 'settings.json'), JSON.stringify(settings, n
 fs.writeFileSync(path.join(tempDir, 'show.json'), JSON.stringify(show, null, 2));
 fs.writeFileSync(path.join(tempDir, 'stage-room.json'), `${JSON.stringify(roomScene)}\n`);
 
-const child = spawn(process.execPath, [path.join(ROOT, 'server.js')], {
-  cwd: ROOT,
-  stdio: 'inherit',
-  env: {
-    ...process.env,
-    LIGHTSHOW_SUPERVISOR: '0',
-    LIGHTSHOW_WLED_READS: '0',
-    LIGHTSHOW_DATA_DIR: tempDir,
-    LIGHTSHOW_CONFIG_DIR: tempDir,
-    LIGHTSHOW_LOG_DIR: tempDir,
-  },
-});
-
-let exiting = false;
-function stop(signal) {
-  if (exiting) return;
-  exiting = true;
-  if (!child.killed) child.kill(signal);
-}
-
-process.on('SIGINT', () => stop('SIGINT'));
-process.on('SIGTERM', () => stop('SIGTERM'));
-process.on('exit', cleanup);
-
-child.on('exit', (code) => {
-  cleanup();
-  process.exit(code ?? 0);
-});
+await import('../../server.js');

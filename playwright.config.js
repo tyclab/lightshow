@@ -15,6 +15,11 @@ export default defineConfig({
   reporter: process.env.CI ? [['list'], ['github']] : [['list']],
   use: {
     baseURL: `http://127.0.0.1:${PORT}`,
+    channel: 'chromium',
+    launchOptions: {
+      ignoreDefaultArgs: ['--hide-scrollbars'],
+      args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'],
+    },
     trace: 'retain-on-failure',
   },
   projects: [
