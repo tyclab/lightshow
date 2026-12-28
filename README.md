@@ -64,7 +64,7 @@ Behringer X-Touch Compact in **Standard MIDI mode** (Layer A).
 
 Learn binds the next matching control to an action. Reset restores the
 built-in X-Touch Compact map. Custom maps live in `config/midi-map.json`.
-Flashing actions use the same acknowledgement and limits as the browser controls.
+Flashing actions use the same limits as the browser controls.
 
 Motorised fader feedback defaults on; disable `midi.controlFeedback` for an
 echoing loopback.
@@ -224,17 +224,11 @@ unless `removeFixtures: true` is supplied.
 
 ## Safety
 
-The photosensitivity acknowledgement is asked every time the outputs are armed:
-the **Arm** button opens the warning, and confirming it acknowledges and then arms.
-It holds until the disarm; a disarm and a server start end it, so the next arm
-asks again. Disarm stops show streams; direct identification of unpatched
-devices remains available. While disarmed, `GET /api/safety` and the state report
-`photosensitivityAcknowledged: true`. A remote that arms (MIDI, the
-API) gives it with `POST /api/safety/acknowledge` after its arm, or up to 60
-seconds before it.
-Armed without it, effects that need it (rapid-flash effects and strobes) are refused. REST
-returns `409 photosensitivity acknowledgement required`; socket commands
-return `error-msg`. Stop/release remains available.
+Arming asks nothing: rapid-flash effects and strobes play as soon as the outputs
+are armed, within the flash limits below. `GET /api/safety` and the state always
+report `photosensitivityAcknowledged: true`; `POST /api/safety/acknowledge` is
+still answered for remotes that send it. Disarm stops show streams; direct
+identification of unpatched devices remains available.
 
 | Control | Scope |
 |---------|-------|
@@ -249,9 +243,8 @@ output technology and named product, and a fixture can override them: 20 Hz
 for DMX, DDP and OpenRGB and 5 Hz for Hue by default.
 
 A browser visualizer's picture reaches the rig only as a
-pixel-input or room-picture lease: a claim needs armed outputs and the
-acknowledgement. The screen itself shows the page as it renders; the screen
-picture is not flash-limited.
+pixel-input or room-picture lease: a claim needs armed outputs. The screen
+itself shows the page as it renders; the screen picture is not flash-limited.
 
 Disarm when releasing the rig to the house. Blackout alone does not release
 Hue Entertainment, WLED realtime control or OpenRGB ownership. Every restart
@@ -259,8 +252,7 @@ is disarmed; an integration must deliberately re-arm. Disarm leaves programme
 transport and the picture hold unchanged. Outputs left armed with no programme,
 voice or pixel input active for
 `outputs.idleDisarmMin` minutes (15), checked every 10 s, are disarmed as `/api/outputs/disarm`
-would. Surface a 409 safety refusal to the operator instead of retrying it as
-an acknowledgement.
+would.
 
 A disarmed show nobody attends is stopped. While disarmed and `control.playing`
 or `control.layers` is true, `outputs.idleStopMin` minutes (60, in the live
@@ -312,7 +304,7 @@ request uses an acknowledgement callback:
 `data` is a binary `Uint8Array` or Buffer of exactly `width * height * 3` RGB
 bytes. A target must be a full, non-zoned RGB DDP grid with at most 4096 cells.
 
-Outputs must already be armed, with photosensitivity acknowledged.
+Outputs must already be armed.
 Accepted frames renew the two-second timeout; rejected frames do not. Claims
 belong to one socket and cannot survive disconnection or disarm. Rate-limit and
 validation errors return `{ ok: false, code, error }`; repeated message flooding
@@ -321,8 +313,8 @@ dimensions and remaining time, without exposing ownership keys or pixel data.
 
 The pixel modes read the lightshow URL and token file named in the Party Visuals
 configuration (`--nodecg-config`) only in the helper's process; the Lightshow credential never reaches the
-browser. The helper claims only while the outputs are armed, photosensitivity is
-acknowledged and **Visualizer** is the picture source, and it never arms outputs.
+browser. The helper claims only while the outputs are armed and **Visualizer**
+is the picture source, and it never arms outputs.
 With pixel or room output on Windows it keeps the displays awake while the outputs are armed.
 
 With **Visualizer** selected, a sender claims the room picture over the

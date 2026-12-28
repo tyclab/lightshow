@@ -23,10 +23,9 @@ export async function control(request, action, programme) {
   }
 }
 
-/** Arm with the header's button: it asks for the photosensitivity acknowledgement every time. */
+/** Arm with the header's button. */
 export async function armFromHeader(page) {
   await page.locator('.app-header').getByRole('button', { name: 'Arm', exact: true }).click();
-  await page.getByRole('alertdialog', { name: 'Rapid flashing' }).getByRole('button', { name: 'I understand — arm' }).click();
 }
 
 /** A view that is not Show or Perform, opened from the Setup menu by the name it lists. */

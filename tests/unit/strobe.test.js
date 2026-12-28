@@ -594,16 +594,16 @@ test("strobe defaults are published in live state", async (t) => {
   assert.deepEqual(heard.snapshot.state.strobe, { active: null, mode: null, settings: defaults });
 });
 
-test("strobe routes reject unacknowledged launches", async (t) => {
+test("armed, the strobe routes launch with no acknowledgement stored", async (t) => {
   const s = await serve(t);
   armOutputs(t);
-  const defaults = { ...STROBE_DEFAULTS, palette: WHITE };
   for (const route of ['/api/strobe/on', '/api/strobe/burst/400']) {
     const res = await s.call('POST', route);
-    assert.deepEqual([res.status, res.body.ok, typeof res.body.error], [409, false, 'string'], route);
+    assert.deepEqual([res.status, res.body.ok], [200, true], route);
+    assert.deepEqual(ids(), [STROBE_VOICE_ID], route);
+    assert.equal((await s.call('POST', '/api/strobe/off')).status, 200);
+    assert.deepEqual(ids(), []);
   }
-  assert.deepEqual(await s.call('POST', '/api/strobe/off'), { status: 200, body: { ok: true, active: null, mode: null, settings: defaults } });
-  assert.deepEqual(ids(), []);
 });
 
 test("strobe latch routes publish on and off", async (t) => {
@@ -680,12 +680,13 @@ test("palette edits reach the next latched strobe flash", async (t) => {
   await s.call('POST', '/api/strobe/off');
 });
 
-test("energy strobe routes require acknowledgement", async (t) => {
+test("armed, an energy strobe route plays with no acknowledgement stored", async (t) => {
   const s = await serve(t);
   armOutputs(t);
   const res = await s.call('POST', '/api/energy/palette-strobe');
-  assert.deepEqual([res.status, res.body.ok, typeof res.body.error], [409, false, 'string']);
-  assert.deepEqual([ids(), state.energyOverride], [[], null]);
+  assert.deepEqual([res.status, res.body.energyOverride], [200, 'palette-strobe']);
+  assert.equal(state.energyOverride, 'palette-strobe');
+  assert.equal((await s.call('POST', '/api/energy/off')).status, 200);
 });
 
 test("energy strobe endpoints share the manual off control", async (t) => {
@@ -786,15 +787,7 @@ test("cue recall preserves the current strobe state", async (t) => {
 test("strobe pads and voice holds use the strobe lifecycle", async (t) => {
   const s = await serve(t);
   armOutputs(t);
-  const { socket, heard } = await s.page();
-  socket.emit('voice-hold', { action: 'press', token: 'p', pad: { bank: 0, slot: 6 } });
-  socket.emit('voice-hold', { action: 'press', token: 'q', effect: { preset: 'strobe' } });
-  await until(() => heard.errors.length === 2, 'both refused');
-  assert.ok(heard.errors.every((e) => typeof e.message === 'string' && e.message.length > 0));
-  assert.deepEqual(heard.errors.map((e) => [e.source, e.token]).sort(), [['voice-hold', 'p'], ['voice-hold', 'q']], 'each refusal names its press');
-  assert.deepEqual(ids(), []);
-
-  await s.call('POST', '/api/safety/acknowledge');
+  const { socket } = await s.page();
   socket.emit('voice-hold', { action: 'press', token: 'p', pad: { bank: 0, slot: 6 } });
   await until(() => ids().length === 1, 'the pad held');
   let [held] = voices.list();

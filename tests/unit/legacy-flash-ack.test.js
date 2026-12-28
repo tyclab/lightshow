@@ -1,7 +1,6 @@
-// The seven classic programs that strike flashes (strobe-fx flashLit) wait for the photosensitivity
-// acknowledgement as the spec looks marked Rapid flash do; PR #94 left them without it. The rows say
-// so, naming one before the acknowledgement is refused, and the renderer and the preview draw nothing
-// of them until it is given.
+// The seven classic programs that strike flashes (strobe-fx flashLit) are Rapid flash rows, as the spec looks
+// marked Rapid flash are. Since 2026-12-28 the engine asks no confirmation, so naming one is taken; the renderer
+// and the preview still draw nothing of them for an input that says unacknowledged.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createRenderer, withInputDefaults } from '../../src/server/renderer.ts';
@@ -13,9 +12,7 @@ import { applyPatch } from '../../src/server/patch.ts';
 import { state } from '../../src/server/state.ts';
 import { settings } from '../../src/server/settings.ts';
 import { stopEngine } from '../../src/server/engine.ts';
-import { ACKNOWLEDGEMENT_REQUIRED } from '../../src/server/safety.ts';
 import { RAPID_PATTERNS } from '../../src/shared/strobe-fx.ts';
-import { acknowledgeFlashes } from '../helpers/acknowledged.js';
 import { armOutputs } from '../helpers/armed.js';
 import { isArmed } from '../../src/server/armed.ts';
 import { CATALOGUE, CLASSIC_REDIRECTS, presetById, presetIndex } from '../../src/shared/effects/index.ts';
@@ -33,22 +30,14 @@ test('the seven flash programs are Rapid flash rows with the Rapid tag; no other
   }
 });
 
-test('naming one before the acknowledgement is refused, as a spec look is, and the look stays', (t) => {
+test('armed, naming one is taken: no confirmation is asked', (t) => {
   const values = settings._values;
   settings._values = { ...values, safety: { ...values.safety, photosensitivityAcknowledged: false } };
   t.after(() => { settings._values = values; applyPatch({ pattern: 'chase' }); });
-  applyPatch({ pattern: 'chase' });
   armOutputs(t);
   for (const pattern of SEVEN) {
-    assert.throws(() => applyPatch({ pattern }), (err) => err.status === 409 && err.message === ACKNOWLEDGEMENT_REQUIRED, pattern);
-    assert.equal(state.pattern, 'chase');
-  }
-  const restore = acknowledgeFlashes();
-  try {
-    applyPatch({ pattern: 'flash-chase' });
-    assert.equal(state.pattern, 'flash-chase');
-  } finally {
-    restore();
+    applyPatch({ pattern });
+    assert.equal(state.pattern, pattern);
   }
 });
 

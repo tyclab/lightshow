@@ -195,48 +195,22 @@ test('socket energy-hold press/release still works through the shim', async (t) 
   assert.deepEqual(ids(), ['energy:blinder']);
 });
 
-test("energy strobe requests require acknowledgement", async (t) => {
+test("armed, energy strobe requests play with no acknowledgement stored", async (t) => {
   const s = await serve(t);
   armOutputs(t);
   const { socket, heard } = await s.page();
-  const refused = [409, false, 'string'];
-  await s.call('POST', '/api/energy/glow');
   for (const id of ['white-strobe', 'color-strobe', 'palette-strobe']) {
-    const res = await s.call('POST', `/api/energy/${id}`);
-    assert.deepEqual([res.status, res.body.ok, typeof res.body.error], refused, id);
+    assert.deepEqual(await s.call('POST', `/api/energy/${id}`), { status: 200, body: { ok: true, energyOverride: id } });
   }
-  const master = state.masterDimmer;
-  const res = await s.call('POST', '/api/set', { energyOverride: 'white-strobe', masterDimmer: (master + 1) % 256 });
-  assert.deepEqual([res.status, res.body.ok, typeof res.body.error], refused);
-  assert.equal(state.masterDimmer, master, 'refused whole, its master too');
-
-  // A hold down, then the sockets' refusals: each told to the page that asked, the hold's with its token.
-  socket.emit('energy-hold', { action: 'press', token: 'k', effect: 'kill' });
-  await until(() => state.heldEnergy === 'kill', 'the hold');
+  await s.call('POST', '/api/energy/glow');
   socket.emit('set', { energyOverride: 'color-strobe' });
-  socket.emit('energy-hold', { action: 'press', token: 'x', effect: 'white-strobe' });
-  await until(() => heard.errors.length === 2, 'two refusals');
-  assert.deepEqual(heard.errors.map((e) => [e.source, e.token, typeof e.message]), [
-    ['set', undefined, 'string'],
-    ['energy-hold', 'x', 'string'],
-  ]);
-  assert.deepEqual([state.energyOverride, state.heldEnergy, ids().sort()], ['glow', 'kill', ['energy:glow', 'energy:kill:hold']],
-    'the latch and the hold before them play on');
-  const live = (await s.call('GET', '/api/state')).body;
-  assert.deepEqual([live.energyOverride, live.safety.photosensitivityAcknowledged], ['kill', false],
-    'the state shows what plays, and that the strobes wait for the acknowledgement');
-  socket.emit('energy-hold', { action: 'release', token: 'k' });
-  await until(() => state.heldEnergy === null, 'the release');
-
-  // Acknowledged: the page hears it, and the same requests play.
-  await s.call('POST', '/api/safety/acknowledge');
-  await until(() => heard.patches.some((p) => p.d === 'look' && p.set.safety?.photosensitivityAcknowledged === true), 'the page hearing the acknowledgement');
-  assert.deepEqual(await s.call('POST', '/api/energy/white-strobe'), { status: 200, body: { ok: true, energyOverride: 'white-strobe' } });
+  await until(() => state.energyOverride === 'color-strobe', 'the latch set by the socket');
   socket.emit('energy-hold', { action: 'press', token: 'y', effect: 'palette-strobe' });
   await until(() => state.heldEnergy === 'palette-strobe', 'the strobe held');
+  assert.equal((await s.call('GET', '/api/state')).body.safety.photosensitivityAcknowledged, true);
   socket.emit('energy-hold', { action: 'release', token: 'y' });
   await until(() => state.heldEnergy === null, 'its release');
-  assert.equal(heard.errors.length, 2, 'nothing more refused');
+  assert.deepEqual(heard.errors, [], 'nothing refused');
 });
 
 // ── POST /api/voices ────────────────────────────────────────────────────────
@@ -342,15 +316,10 @@ test("invalid voice requests launch nothing", async (t) => {
     assert.equal(res.status, 400, JSON.stringify(body));
     assert.equal(res.body.ok, false);
   }
-  for (const body of [{ preset: 'white-strobe' }, { effect: { kind: 'ldj.StrobeCycle', params: { cadence: 0.25 }, rapidFlash: false } }]) {
-    const res = await s.call('POST', '/api/voices', body);
-    assert.deepEqual([res.status, res.body.ok, typeof res.body.error], [409, false, 'string'], JSON.stringify(body));
-  }
   assert.deepEqual(ids(), ['energy:glow'], 'nothing launched, nothing replaced');
   // A stop needs nothing.
   assert.equal((await s.call('DELETE', '/api/voices')).body.stopped, 1);
 
-  await s.call('POST', '/api/safety/acknowledge');
   const res = await s.call('POST', '/api/voices', { preset: 'white-strobe', mode: 'latched' });
   assert.equal(res.status, 200);
   assert.equal(voices.get(res.body.id).tier, 'voice', 'launched from outside: the voice tier, under the strobe');
@@ -380,15 +349,13 @@ test("voice holds are leased to their owning socket", async (t) => {
   a.socket.emit('voice-hold', { action: 'release', token: 'h1' });
   await until(() => !ids().length, 'the release');
 
-  // A preset by id; then one the acknowledgement keeps back, a pad (the default 0/0, the white strobe, keeps back too) and a bad effect, each told.
+  // A preset by id; then two bad effects, each told.
   a.socket.emit('voice-hold', { action: 'press', token: 'h2', effect: { preset: 'glow' } });
   await until(() => voices.list()[0]?.kind === 'energy.glow', 'the preset held');
-  a.socket.emit('voice-hold', { action: 'press', token: 'h3', effect: { preset: 'white-strobe' } });
-  a.socket.emit('voice-hold', { action: 'press', token: 'h4', pad: { bank: 0, slot: 0 } });
   a.socket.emit('voice-hold', { action: 'press', token: 'h5', effect: { kind: 'no.such' } });
   a.socket.emit('voice-hold', { action: 'press', token: 'h6', effect: { preset: 'glow', kind: 'energy.kill' } });
-  await until(() => a.heard.errors.length === 4, 'four refusals');
-  assert.deepEqual(a.heard.errors.map((e) => e.source), ['voice-hold', 'voice-hold', 'voice-hold', 'voice-hold']);
+  await until(() => a.heard.errors.length === 2, 'two refusals');
+  assert.deepEqual(a.heard.errors.map((e) => e.source), ['voice-hold', 'voice-hold']);
   assert.equal(typeof a.heard.errors[0].message, 'string');
   assert.equal(typeof a.heard.errors[1].message, 'string');
   assert.deepEqual(voices.list().map((v) => v.kind), ['energy.glow'], 'nothing else launched');
@@ -659,15 +626,12 @@ test("worker voices retain lifetime through a busy main thread", async (t) => {
 
 // ── The matrix board ────────────────────────────────────────────────────────
 
-test("matrix routes expose guarded initial state", async (t) => {
+test("matrix routes expose the initial state and refuse an unknown mode", async (t) => {
   const s = await serve(t);
   armOutputs(t);
   t.after(() => { liveMatrix.clear(); liveMatrix.setMode('pulses'); });
-  let res = await s.call('GET', '/api/matrix');
+  const res = await s.call('GET', '/api/matrix');
   assert.deepEqual(res, { status: 200, body: { ok: true, mode: 'pulses', colours: [], voice: null } });
-  res = await s.call('POST', '/api/matrix/press', { colour: '#ff0000' });
-  assert.deepEqual([res.status, res.body.ok], [409, false]);
-  assert.deepEqual((await s.call('GET', '/api/matrix')).body.colours, []);
   for (const body of [{ mode: 'disco' }, {}, { mode: 7 }]) assert.equal((await s.call('PUT', '/api/matrix', body)).status, 400, JSON.stringify(body));
 });
 

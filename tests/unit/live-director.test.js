@@ -12,7 +12,6 @@ import { setupIntegrations } from '../../src/server/integrations.ts';
 import { state } from '../../src/server/state.ts';
 import { applyPatch } from '../../src/server/patch.ts';
 import { settings } from '../../src/server/settings.ts';
-import { safety } from '../../src/server/safety.ts';
 import { setArmedFlag } from '../../src/server/armed.ts';
 
 // The integrations a test builds, their timers stopped after it.
@@ -584,7 +583,7 @@ test('Auto plays what the live input hears, and lets go with the show', () => {
   assert.strictEqual(state.pattern, 'operator-choice', 'and lets go of it with the show');
 });
 
-test('on the server a loud drop strobes only once the photosensitivity acknowledgement is given, and glows until then', (t) => {
+test('on the server a loud drop strobes while armed, with no acknowledgement stored', (t) => {
   let now = 1000;
   t.mock.method(performance, 'now', () => now);
   const r = rig();
@@ -596,13 +595,9 @@ test('on the server a loud drop strobes only once the photosensitivity acknowled
   }
   const drop = { t: 0, type: 'DROP', confidence: 0.45, intensity: 1, duration: 0 };
   const values = settings._values;
-  // The acknowledgement is asked for once the outputs are armed (safety.ts).
+  settings._values = { ...values, safety: { ...values.safety, photosensitivityAcknowledged: false } };
   setArmedFlag(true);
   try {
-    assert.strictEqual(safety.acknowledged(), false);
-    r.handlers.event(drop);
-    assert.strictEqual(state.energyOverride, 'glow', 'no strobe is asked for, so none is refused');
-    settings._values = { ...values, safety: { ...values.safety, photosensitivityAcknowledged: true } };
     r.handlers.event(drop);
     assert.strictEqual(state.energyOverride, 'color-strobe');
   } finally {

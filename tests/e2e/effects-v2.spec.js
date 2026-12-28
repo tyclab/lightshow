@@ -156,24 +156,3 @@ test('changing mapping on an edited draft preserves edits and saves the chosen s
     await request.delete(`/api/effects/${id}`);
   }
 });
-
-test('playing a hidden rapid mapping still requires acknowledgement', async ({ page, request }) => {
-  const { settings } = await (await request.get('/api/settings')).json();
-  // Armed without the acknowledgement, as a remote leaves it; disarmed nothing would ask.
-  await control(request, 'arm');
-  await request.put('/api/settings', { data: { safety: { photosensitivityAcknowledged: false } } });
-  try {
-    await open(page, 'effects');
-    await page.getByLabel('Search effects').fill('Scatter Strobe');
-    await editRow(page, 'v2.scatterStrobe', 'Scatter Strobe').click();
-    const sheet = page.getByRole('dialog', { name: 'Edit effect' });
-    await sheet.getByLabel('Mapping', { exact: true }).selectOption('plan');
-    await sheet.getByRole('button', { name: 'Play', exact: true }).click();
-    await expect(page.getByRole('alertdialog', { name: 'Rapid flashing' })).toBeVisible();
-    expect((await state(request)).pattern).toBe('chase');
-    expect((await state(request)).safety.photosensitivityAcknowledged).toBe(false);
-  } finally {
-    await control(request, 'disarm');
-    await request.put('/api/settings', { data: { safety: { photosensitivityAcknowledged: settings.safety.photosensitivityAcknowledged } } });
-  }
-});

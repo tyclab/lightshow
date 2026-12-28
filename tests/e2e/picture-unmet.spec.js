@@ -73,7 +73,7 @@ const PANEL = { id: 'e2e-squid-panel', name: 'Squid panel', channelCount: 36, ch
 const PANEL_FIXTURE = { id: 10500, label: 'Squid panel', profileId: PANEL.id, position: { x: 50, y: 20 }, geometry: { length: 20, angle: 0 },
   output: { protocol: 'ddp', host: '127.0.0.1', device: 'generic' } };
 
-test('Squid: armed without the acknowledgement its panel is dark and says why, the lamps beside it keep the effect; acknowledged, it plays', async ({ page, request }) => {
+test('Squid: armed, it plays on its panel at once and the lamps beside it keep the effect', async ({ page, request }) => {
   const show = await (await request.get('/api/show')).json();
   expect((await request.post('/api/picture/source', { data: { source: 'squid' } })).status(), 'no panel: refused').toBe(409);
   const added = await request.post('/api/show', { data: { ...show, profiles: [...show.profiles, PANEL], fixtures: [...show.fixtures, PANEL_FIXTURE] } });
@@ -81,30 +81,21 @@ test('Squid: armed without the acknowledgement its panel is dark and says why, t
   try {
     await set(request, { background: BACKGROUND_OFF });
     expect((await request.post('/api/picture/source', { data: { source: 'squid' } })).ok()).toBe(true);
-    expect((await request.put('/api/settings', { data: { safety: { photosensitivityAcknowledged: false } } })).ok()).toBe(true);
     await control(request, 'arm');
     await control(request, 'start', 'look');
     await open(page, 'show');
-    const line = 'Squid: photosensitivity not acknowledged';
-    await expect(segment(page, 'squid')).toHaveAccessibleDescription(line);
-    await expect(segment(page, 'squid')).toHaveClass(/\bunmet\b/);
-    await expect(cardLine(page)).toHaveText(line);
+    await expect(segment(page, 'squid')).not.toHaveClass(/\bunmet\b/);
+    await expect(cardLine(page)).toHaveCount(0);
     await expect(page.locator('.contained-effects .contained-row').first(), 'the list stays under Squid').toBeVisible();
     await expect(tag(page)).toHaveText('Live output');
-    await expect(stageLine(page)).toHaveText(line);
+    await expect(stageLine(page)).toHaveCount(0);
 
     await plotFormat(page);
     const lamps = async () => {
       const all = await plotLights(page);
       return { panel: level(all.find((l) => l.label === PANEL_FIXTURE.label).light), beside: Math.max(...all.filter((l) => l.label !== PANEL_FIXTURE.label).map((l) => level(l.light))) };
     };
-    await expect.poll(async () => (await lamps()).panel, 'the panel is dark').toBe(0);
     await expect.poll(async () => (await lamps()).beside, 'a lamp beside it plays the effect').toBeGreaterThan(100);
-
-    expect((await request.post('/api/safety/acknowledge')).ok()).toBe(true);
-    await expect(cardLine(page)).toHaveCount(0);
-    await expect(stageLine(page)).toHaveCount(0);
-    await expect(segment(page, 'squid')).not.toHaveClass(/\bunmet\b/);
     await expect.poll(async () => (await lamps()).panel, 'the squid plays on its panel').toBeGreaterThan(0);
   } finally {
     await control(request, 'disarm');

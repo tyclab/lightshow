@@ -104,37 +104,6 @@ test('a hold pad lets go when the bank switches under it, and the finger\'s up s
   await expect(under).toHaveAttribute('aria-pressed', 'false');
 });
 
-test('armed, a rapid preset pad asks before the acknowledgement on the deck and on the command bar strip', async ({ page, request }) => {
-  // Armed without the acknowledgement, as a remote leaves it; disarmed nothing asks.
-  await control(request, 'arm');
-  await request.put('/api/settings', { data: { safety: { photosensitivityAcknowledged: false } } });
-  // A1 as a fresh install has it: another spec may have changed it.
-  const { bank: _b, slot: _s, ...before } = (await state(request)).pads.layout.find((p) => p.bank === 0 && p.slot === 0);
-  await request.put('/api/pads/0/0', { data: { ...before, content: { kind: 'preset', id: 'energy.whiteStrobe' }, launch: 'hold' } });
-  try {
-    await open(page, 'perform');
-    const white = await padOf(request, 'energy.whiteStrobe');
-    // A voice another spec left on A1 may light it; the press must change nothing.
-    const litBefore = !!(await state(request)).pads.lit[white.index];
-    const pad = cell(page, white);
-    await expect(pad).toHaveAttribute('data-safety', 'ask');
-    await expect(cell(page, await padOf(request, 'energy.blinder'))).not.toHaveAttribute('data-safety', 'ask');
-    await pad.click();
-    const dialog = page.getByRole('alertdialog', { name: 'Rapid flashing' });
-    await expect(dialog).toBeVisible();
-    await dialog.getByRole('button', { name: 'Cancel' }).click();
-    await expect(dialog).toBeHidden();
-    await expect(pad).toHaveAttribute('aria-pressed', String(litBefore));
-    // G7: the command bar and its strip of bank A went; the deck is where the pads are played.
-    const s = await state(request);
-    expect(!!s.pads.lit[white.index]).toBe(litBefore);
-    expect(s.safety.photosensitivityAcknowledged).toBe(false);
-  } finally {
-    await request.put('/api/pads/0/0', { data: before });
-    await control(request, 'disarm');
-  }
-});
-
 // G7: the command bar went; its typed tempo, beat division and −1/+1 (operator: "Keep on Perform") are Perform's, beside ½ and ×2.
 test('Perform types the tempo, nudges it by one, halves and doubles it, and sets the beat division', async ({ page, request }) => {
   const before = await state(request);
@@ -264,28 +233,17 @@ test('every target on the view is at least 44 px on a touch screen', async ({ pa
   expect(small).toEqual([]);
 });
 
-test('armed, the strobe asks once before the acknowledgement, never after it, and again at the next arm', async ({ page, request }) => {
+test('armed, the strobe plays on the first hold and nothing is asked', async ({ page, request }) => {
   try {
     await open(page, 'perform');
     const strobe = page.locator('.strobe-pad .strobe-hold');
-    // Disarmed, nothing waits and nothing asks.
-    await expect(strobe).not.toHaveAttribute('data-safety', 'ask');
     await control(request, 'arm');
-    await expect(strobe).toHaveAttribute('data-safety', 'ask');
-    await strobe.click();
-    const dialog = page.getByRole('alertdialog', { name: 'Rapid flashing' });
-    await expect(dialog).toContainText('Strobe');
-    await dialog.getByRole('button', { name: 'I understand — play it' }).click();
-    await expect(dialog).toBeHidden();
-    await until(request, (s) => s.safety.photosensitivityAcknowledged === true);
-    await expect(strobe).not.toHaveAttribute('data-safety', 'ask');
-    await strobe.click();
+    await until(request, (s) => s.armed === true);
+    await strobe.focus();
+    await page.keyboard.down('Enter');
+    await until(request, (s) => !!s.strobe?.active);
     await expect(page.getByRole('alertdialog')).toHaveCount(0);
-    await request.post('/api/strobe/off');
-    await control(request, 'disarm');
-    await until(request, (s) => s.armed === false);
-    await control(request, 'arm');
-    await expect(strobe, 'this page gave it for the last arm only').toHaveAttribute('data-safety', 'ask');
+    await page.keyboard.up('Enter');
   } finally {
     await request.post('/api/strobe/off');
     await control(request, 'disarm');
