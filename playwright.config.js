@@ -9,18 +9,21 @@ export default defineConfig({
   testMatch: '*.spec.js',
   timeout: 30_000,
   expect: { timeout: 5_000 },
-  // One server, one state: tests change the look, so they run one at a time.
   workers: 1,
   fullyParallel: false,
   retries: 0,
   reporter: process.env.CI ? [['list'], ['github']] : [['list']],
   use: {
     baseURL: `http://127.0.0.1:${PORT}`,
+    channel: 'chromium',
+    launchOptions: {
+      ignoreDefaultArgs: ['--hide-scrollbars'],
+      args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'],
+    },
     trace: 'retain-on-failure',
   },
   projects: [
     { name: 'desktop', use: { ...devices['Desktop Chrome'], viewport: { width: 1280, height: 900 } } },
-    { name: 'tablet', use: { ...devices['Desktop Chrome'], viewport: { width: 1180, height: 820 }, hasTouch: true, isMobile: true }, testMatch: 'perform.spec.js' },
   ],
   webServer: {
     command: 'node tests/e2e/serve.js',

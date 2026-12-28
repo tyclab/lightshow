@@ -426,7 +426,7 @@ npm run watch:client       # rebuild browser assets on changes
 npm run dev                # watch the server, without supervisor
 npm run lint
 npm run typecheck
-node --test --test-concurrency=3 tests/unit/*.test.js
+npm test
 npm run test:performance   # serial render budgets, after other tests finish
 npm run test:e2e
 ```

@@ -1,4 +1,4 @@
-import { useEffect } from 'preact/hooks';
+import { useLayoutEffect } from 'preact/hooks';
 
 const FOCUSABLE = 'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), '
   + 'textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
@@ -48,7 +48,7 @@ export function trapFocusIn(e, box) {
  * control disappears or is disabled and focus falls to the page.
  */
 export function useFocusTrap(ref, active, onClose, returnTo) {
-  useEffect(() => {
+  useLayoutEffect(() => {
     const box = ref.current;
     if (!active || !box) return undefined;
     const before = document.activeElement;

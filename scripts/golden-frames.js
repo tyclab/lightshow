@@ -176,6 +176,7 @@ const rowsJson = (frames, indent) => Object.entries(frames).map(([id, rows]) => 
 
 // Records the complete show against deterministic demo input, then the paths that baseline does not reach.
 function main() {
+  fs.mkdirSync(new URL('../tests/fixtures/golden/', import.meta.url), { recursive: true });
   const frames = renderGolden(V2_PRESETS.map((p) => p.id), 'synthetic', V2_COMPLETE_BEATS, V2_COMPLETE_OPTIONS);
   fs.writeFileSync(new URL('../tests/fixtures/golden/v2-complete.json', import.meta.url), `{\n${rowsJson(frames, '  ')}\n}\n`);
   const paths = renderPaths(frames);
