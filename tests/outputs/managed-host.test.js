@@ -11,10 +11,11 @@ test('arm refreshes the owner without blocking the room or holding other PCs', a
   const { settings } = await import('../../src/server/settings.ts');
   const { createApplier } = await import('../../src/server/apply.ts');
   const { state } = await import('../../src/server/state.ts');
+  const { applyPatch } = await import('../../src/server/patch.ts');
   const { transmitConfig, isArmed } = await import('../../src/server/output.ts');
   const { BUILTIN_PROFILE_ID } = await import('../../src/server/profiles.ts');
   const { createTransmitter } = await import('../../src/server/transmit.ts');
-  const app = createApplier({ broadcast() {} });
+  const app = createApplier({ applyPatch, broadcast() {} });
   const calls = [];
   const reply = Promise.withResolvers();
   t.mock.method(globalThis, 'fetch', (url, opts) => {
