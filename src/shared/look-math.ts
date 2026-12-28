@@ -39,7 +39,8 @@ function resolveEnergyOverride(id: string | null | undefined, colA: Colour | nul
 
 
 const HOLD_STROBE = 'palette-strobe';
-const HOLD_STROBE_MAX_HZ = 5;
+// The fastest the lamps' outputs carry (hardware.ts).
+const HOLD_STROBE_MAX_HZ = 20;
 const HOLD_FLASH_MS = 100;
 const HOLD_BLACK_MS = 100;
 const HUE_PULSE_MS = 200;

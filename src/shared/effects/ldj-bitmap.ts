@@ -4,7 +4,6 @@ import type { Colour } from '../../types/rig.ts';
 import { meetsPale, mixColours } from '../color.ts';
 import type { ResolvedGradient } from '../palette-model.ts';
 import { tempoOf } from '../look-math.ts';
-import { MAX_LAMP_FLASH_HZ } from '../patterns.ts';
 import { ldjFrameAt } from './ldj-rotation.ts';
 import { hsbToColour, LDJ_RANDOM_HUES } from './palette.ts';
 import { registerKind, strobeRests } from './registry.ts';
@@ -34,8 +33,8 @@ const swollen = (c: Colour, level: number): Colour => {
 const RAINBOW = LDJ_RANDOM_HUES.map((hue) => pack(hsbToColour(hue / 360, 1, 1)));
 // Repeated addition preserves quarter-turn pixels that division would round differently.
 const LAST_T = .99999999, SMOOTH_STEP = .005;
-// At 300 BPM, crossing 48 pixels can exceed the flash limit and needs acknowledgement.
-const RAPID_SPEED = MAX_LAMP_FLASH_HZ * 50.7 * 48 / (22 * 300);
+// At 300 BPM, crossing 48 pixels can flash a lamp more than five times a second: tagged Rapid flash.
+const RAPID_SPEED = 5 * 50.7 * 48 / (22 * 300);
 
 // The weights of a blend's two ends, in float32.
 function blendWeights(t: number): [wa: number, wb: number] {

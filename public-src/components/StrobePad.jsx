@@ -13,7 +13,7 @@ import { useSafetyGate } from './Photosensitivity.jsx';
  */
 const BURST_MS = 2000;
 const MAX_COLOURS = 6;
-const MAX_FLASHES = 5;
+const MAX_FLASHES = 20;
 
 /** What PUT /api/strobe takes, from the sheet's fields: hex colours only, at most six. */
 export function strobeBody(d) {
@@ -94,7 +94,7 @@ export function StrobeSettings({ onClose }) {
               </select>
             </label>
             {program ? (
-              <label class="pad-field"><span>Speed: {draft.speed} (on the beat, never over five flashes a second a lamp)</span>
+              <label class="pad-field"><span>Speed: {draft.speed} (on the beat)</span>
                 <input type="range" aria-label="Strobe speed" min="1" max="255" step="1" value={draft.speed}
                   onInput={(e) => setDraft({ ...draft, speed: Number(e.target.value) })}
                   onChange={(e) => apply({ speed: Number(e.target.value) })} />

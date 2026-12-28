@@ -1,6 +1,3 @@
-import { HOLD_STROBE_MAX_HZ } from '../look-math.ts';
-import { GAP_FRAMES, WINDOW_FRAMES } from './strobe.ts';
-
 // Only bright rises spend the hd.* guard; held light must not consume another admission.
 
 export class HdFlashGuard {
@@ -52,57 +49,6 @@ export class HdFlashGuard {
     const copy = new HdFlashGuard(this.intervalMs);
     for (const [unit, state] of this.units) copy.units.set(unit, { ...state });
     copy.bright = this.bright;
-    return copy;
-  }
-}
-
-// Keep permits per lamp across strobe handovers so replacements cannot reset the rate limit.
-export class StrobeLampGuard {
-  private units = new Map<number | string, { raw: number; out: number; rises: number[]; blocked: boolean }>();
-  private live = 0;
-
-  get liveCount(): number { return this.live; }
-
-  apply(unit: number | string, level01: number, frameIndex: number, continuous = false): number {
-    let s = this.units.get(unit);
-    if (!s) { s = { raw: 0, out: 0, rises: [], blocked: false }; this.units.set(unit, s); }
-    const was = s.raw > 0 || s.blocked;
-    const level = level01 > 0 ? level01 : 0;
-    // Ramps spend one permit when they become bright, sharing history with palette flashes.
-    if (continuous ? level > 0.15 && s.raw <= 0.15 : level > s.raw + 1e-9) {
-      const last = s.rises[s.rises.length - 1];
-      const fifth = s.rises.length >= HOLD_STROBE_MAX_HZ ? s.rises[s.rises.length - HOLD_STROBE_MAX_HZ] : undefined;
-      if (last === frameIndex) s.blocked = false;
-      else if ((last === undefined || frameIndex - last >= GAP_FRAMES - 1e-9) && (fifth === undefined || frameIndex - fifth >= WINDOW_FRAMES - 1e-9)) {
-        s.rises = [...s.rises.slice(1 - HOLD_STROBE_MAX_HZ), frameIndex];
-        s.blocked = false;
-      } else s.blocked = true;
-    }
-    const out = s.blocked ? Math.min(level, s.out) : level;
-    s.raw = level;
-    s.out = out;
-    if (level <= 0) s.blocked = false;
-    const is = s.raw > 0 || s.blocked;
-    if (is !== was) this.live += is ? 1 : -1;
-    return out;
-  }
-
-  // Clearing output retains rise history so a later strobe cannot bypass the limit.
-  clear(unit: number | string): void {
-    const s = this.units.get(unit);
-    if (!s) return;
-    if (s.raw > 0 || s.blocked) this.live--;
-    s.raw = 0; s.out = 0; s.blocked = false;
-  }
-
-  forget(unit: number | string): void { this.clear(unit); this.units.delete(unit); }
-
-  reset(): void { this.units.clear(); this.live = 0; }
-
-  clone(): StrobeLampGuard {
-    const copy = new StrobeLampGuard();
-    for (const [unit, s] of this.units) copy.units.set(unit, { ...s, rises: [...s.rises] });
-    copy.live = this.live;
     return copy;
   }
 }

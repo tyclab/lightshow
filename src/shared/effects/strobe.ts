@@ -40,11 +40,6 @@ export const STROBE_DEFAULTS: StrobeParams = { colourMode: 'palette', selection:
 
 export const STROBE_FRAME_MS = 1000 / 44;
 const CLOCK_SLACK_MS = 1e-6;
-// Allow one frame of timing slack when converting the maximum flash rate to frame gaps.
-export const GAP_FRAMES = Math.ceil((1000 / HOLD_STROBE_MAX_HZ - STROBE_FRAME_MS) / STROBE_FRAME_MS);
-// A rolling second of frames must contain no more than MAX_LAMP_FLASH_HZ rises.
-export const WINDOW_FRAMES = Math.round(1000 / STROBE_FRAME_MS);
-
 export const strobeFrameOf = (nowMs: number): number => Math.round(nowMs / STROBE_FRAME_MS);
 
 export const STROBE_PARAMS_SCHEMA = z.object({
@@ -87,21 +82,11 @@ const schema: ZodType<StrobeParams> = STROBE_PARAMS_SCHEMA;
 const BLACK: Colour = { r: 0, g: 0, b: 0, w: 0, a: 0, uv: 0 };
 const WHITE: Colour = { ...BLACK, r: 255, g: 255, b: 255 };
 
-interface Flash { id: string; startMs: number; colour: Colour }
+interface Flash { id: string; startMs: number; periodMs: number; colour: Colour }
 
-// Remember refused flashes as seen so later renders cannot replay them.
-interface StrobeState { originMs: number; rises: number[]; seen: string | null; shown: Flash | null; ceiling: number[]; selected: Set<number> | null; selectionCycle: number }
+interface StrobeState { originMs: number; seen: string | null; shown: Flash | null; ceiling: number[]; selected: Set<number> | null; selectionCycle: number }
 
 const rateOf = (fps: number) => Number.isFinite(fps) ? Math.max(1, Math.min(HOLD_STROBE_MAX_HZ, fps)) : 1;
-
-// Require both grid spacing and per-lamp frame permits so tempo changes cannot accelerate flashes.
-function permits(s: StrobeState, dueMs: number, frameIndex: number, fps: number): boolean {
-  if (s.shown && !(dueMs - s.shown.startMs >= 1000 / fps - CLOCK_SLACK_MS)) return false;
-  const last = s.rises[s.rises.length - 1];
-  if (last !== undefined && !(frameIndex - last >= GAP_FRAMES)) return false;
-  const fifth = s.rises.length >= HOLD_STROBE_MAX_HZ ? s.rises[s.rises.length - HOLD_STROBE_MAX_HZ] : undefined;
-  return fifth === undefined || frameIndex - fifth >= WINDOW_FRAMES;
-}
 
 function gridFlash(p: StrobeParams, s: StrobeState, frame: EffectFrame, fps: number, atMs: number): Flash | null {
   const palette = p.colourMode === 'white' ? [{ ...WHITE, w: 255 }] : !frame.palette.length ? [NO_PALETTE]
@@ -112,20 +97,18 @@ function gridFlash(p: StrobeParams, s: StrobeState, frame: EffectFrame, fps: num
     const index = Math.floor((atMs - originMs + CLOCK_SLACK_MS) / periodMs);
     if (!Number.isFinite(index)) return null;
     const colour = palette[Math.floor(hash01(frame.seed, 0, index) * palette.length)];
-    return { id: `wall:${originMs}:${periodMs}:${index}`, startMs: originMs + index * periodMs, colour };
+    return { id: `wall:${originMs}:${periodMs}:${index}`, startMs: originMs + index * periodMs, periodMs, colour };
   }
   const shift = frame.bpm > 0 ? (atMs - frame.nowMs + CLOCK_SLACK_MS) * frame.bpm / 60000 : 0;
   const pos = frame.beatPos + shift - frame.anchorBeat;
   if (!Number.isFinite(pos)) return null;
   const flash = holdStrobeFlash(pos, frame.bpm, fps);
   const n = palette.length;
-  return { id: `beat:${frame.anchorBeat}:${holdStrobeDivision(frame.bpm, fps)}:${flash.index}`, startMs: atMs - flash.sinceMs,
+  return { id: `beat:${frame.anchorBeat}:${holdStrobeDivision(frame.bpm, fps)}:${flash.index}`, startMs: atMs - flash.sinceMs, periodMs: flash.periodMs,
     colour: palette[((flash.index % n) + n) % n] };
 }
 
 export const STROBE_PROGRAM_KIND = 'strobe.program';
-
-const PROGRAM_MIN_MS = 1000 / HOLD_STROBE_MAX_HZ;
 
 function renderProgram(p: StrobeParams, s: StrobeState, room: Room, frame: EffectFrame, out: EffectSlot[]): void {
   if (!Number.isFinite(frame.beatPos))
@@ -140,7 +123,7 @@ function renderProgram(p: StrobeParams, s: StrobeState, room: Room, frame: Effec
       continue;
     }
     const lamp = p.selection === 'all' ? i : room.lamps?.lampOf[i] ?? i;
-    const level = strobeLevel(p.function, p.speed, frame.beatPos, frame.bpm, lamp, PROGRAM_MIN_MS) * p.brightness;
+    const level = strobeLevel(p.function, p.speed, frame.beatPos, frame.bpm, lamp) * p.brightness;
     if (level > 0)
       out[i] = { colour: { ...palette[lamp % palette.length] }, level, strength: 1, kind: STROBE_PROGRAM_KIND };
     else if (!p.continueBetween)
@@ -185,17 +168,19 @@ function renderStrobe(p: StrobeParams, s: StrobeState, room: Room, frame: Effect
     s.seen = candidate.id;
     // Mixed rooms use the longer Hue pulse lifetime even when targets select only pars.
     const window = pulse && room.hue.some(Boolean) ? HUE_PULSE_MS : p.onMs;
-    if (atMs - candidate.startMs < window && permits(s, candidate.startMs, frameIndex, fps)) {
-      s.rises = [...s.rises.slice(1 - HOLD_STROBE_MAX_HZ), frameIndex];
+    // Not before the period set here has passed: a beat clock that jitters or changes tempo cannot double a flash.
+    const due = !s.shown || candidate.startMs - s.shown.startMs >= 1000 / fps - CLOCK_SLACK_MS;
+    if (due && atMs - candidate.startMs < window) {
       s.shown = { ...candidate, colour: { ...candidate.colour } };
       s.selected = selectionOf(p, room, frame, s.selectionCycle++);
       rose = true;
     }
   }
-  // A refused flash must not truncate the last admitted flash.
   const flash = s.shown ?? candidate;
   // Microsecond rounding keeps float slack from changing a level at a byte boundary.
   const age = Math.round((frame.nowMs - flash.startMs) * 1000) / 1000;
+  // Above five a second the lit and the dark part share the period, so the flashes stay apart.
+  const onMs = Math.min(p.onMs, flash.periodMs / 2), blackMs = Math.min(p.blackMs, flash.periodMs / 2);
   if (s.ceiling.length > room.n) s.ceiling.length = room.n;
   for (let i = 0; i < room.n; i++) {
     if (s.selected && !s.selected.has(i)) {
@@ -205,8 +190,8 @@ function renderStrobe(p: StrobeParams, s: StrobeState, room: Room, frame: Effect
     }
     const hue = pulse && room.hue[i];
     const want = hue ? huePulseLevel(age) / 255 * p.brightness
-      : age < p.onMs ? p.brightness
-        : age < p.onMs + p.blackMs || !p.continueBetween ? 0 : null;
+      : age < onMs ? p.brightness
+        : age < onMs + blackMs || !p.continueBetween ? 0 : null;
     // Between admissions each lamp may only dim, so edits cannot create extra rises.
     const floor = hue ? HUE_PULSE_FLOOR / 255 * p.brightness : 0;
     const level = want === null ? null : rose ? want : Math.min(want, Math.max(s.ceiling[i] ?? 0, floor));

@@ -84,10 +84,10 @@ export function hdHsbToColour(hue: number, saturation: number): Colour {
   return hdColour(toDegrees(hue), saturation);
 }
 
-/** The automatic strobe's permit: now ≥ last + ceil(1000 / rate), the rate held to 1..5 a second. Never flashed: last = −Infinity. */
+/** The automatic strobe's permit: now ≥ last + ceil(1000 / rate), the rate held to what the lamps' outputs carry. Never flashed: last = −Infinity. */
 export function hdAutoStrobeFlash(nowMs: number, lastFlashMs: number, maxRate: number): boolean {
   if (!Number.isFinite(nowMs) || !Number.isFinite(maxRate) || Number.isNaN(lastFlashMs)) return false;
-  return nowMs >= lastFlashMs + Math.ceil(1000 / clamp(maxRate, 1, 5));
+  return nowMs >= lastFlashMs + Math.ceil(1000 / clamp(maxRate, 1, MAX_LAMP_FLASH_HZ));
 }
 
 /**
@@ -575,7 +575,7 @@ function renderDisco(p: DiscoParams, s: DiscoState, room: Room, f: EffectFrame, 
 // and that is gated where the flash is decided, so the music plays regardless.
 registerKind<DiscoParams, DiscoState>({
   kind: 'hd.disco', level: 'lamp', app: 'hd', schema: discoSchema, defaults: { params: DISCO_DEFAULTS, brightness: 1 }, stateful: true,
-  // The automatic strobe's five-a-second limit is the instance's own (lastFlash), where the style can flash at all.
+  // The automatic strobe's rate is the instance's own (lastFlash), where the style can flash at all.
   pacesOwnFlashes: (p) => (p.style === 'spectrum' && !!p.allowStrobe) || (p.style === 'peak' && !!p.channels?.[3]?.strobeOn),
   gapsApply: (_params, spec) => !strobeRests(spec),
   // Band colours and switches are read on every render: editing them keeps the lamps, their fades and the strobe permit.
