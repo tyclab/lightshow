@@ -145,6 +145,17 @@ function createApplier({ midi, live = null, midiClock = null, applyPatch, broadc
         + '(Arm in the header, or POST /api/control with the action arm)');
     }
     if (!output.setArmed(wanted)) return;
+    const { openRgb, url, token } = settings.group('homeAssistant');
+    if (wanted && openRgb && url && token) {
+      // Prompt the existing owner to read the new state. Only the PC sender waits for its effects to yield.
+      void fetch(`${url.replace(/\/+$/, '')}/api/services/homeassistant/update_entity`, {
+        method: 'POST', headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ entity_id: openRgb.sensor }), signal: AbortSignal.timeout(5000), redirect: 'error',
+      }).then(async response => {
+        await response.body?.cancel();
+        if (!response.ok) throw new Error(`HTTP ${response.status}`);
+      }).catch(() => outputsLog.warn('Could not refresh the armed sensor. The next poll will pick up the change.'));
+    }
     const from = { armed: wanted, via: 'unknown', ...origin };
     if (wanted) {
       outputsLog.info(from, 'armed: the outputs may send');

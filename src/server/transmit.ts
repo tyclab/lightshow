@@ -401,7 +401,7 @@ function createTransmitter({ wires = DEFAULT_WIRES, now = () => performance.now(
     }
     const pendingRgb = new Map<string, OpenRgbRoute>();
     for (const [key, gone] of openrgbSent) {
-      if (wires.openrgb(openrgbTarget(gone), new Uint8Array(gone.leds * 3))) openrgbLit.delete(key);
+      if (wires.openrgb(openrgbTarget(gone, true), new Uint8Array(gone.leds * 3))) openrgbLit.delete(key);
       else if (openrgbLit.has(key)) {
         frameReady = false;
         pendingRgb.set(key, gone);
@@ -522,7 +522,7 @@ function createTransmitter({ wires = DEFAULT_WIRES, now = () => performance.now(
     }
     for (const [key, gone] of openrgbSent) {
       if (current.has(key)) continue;
-      if (wires.openrgb(openrgbTarget(gone), new Uint8Array(gone.leds * 3))) openrgbLit.delete(key);
+      if (wires.openrgb(openrgbTarget(gone, true), new Uint8Array(gone.leds * 3))) openrgbLit.delete(key);
       else if (openrgbLit.has(key)) {
         frameReady = false;
         current.set(key, gone);
@@ -533,8 +533,10 @@ function createTransmitter({ wires = DEFAULT_WIRES, now = () => performance.now(
     openrgbFrames.clear();
   }
 
-  function openrgbTarget(route: OpenRgbRoute): OpenRgbTarget {
-    return { host: route.host, port: route.port, device: route.device, ...(route.name ? { name: route.name } : {}), ...(route.location ? { location: route.location } : {}), leds: route.leds };
+  function openrgbTarget(route: OpenRgbRoute, retiring = false): OpenRgbTarget {
+    const { host, port, device, name, location, leds, waitForEffects } = route;
+    return { host, port, device, ...(name ? { name } : {}), ...(location ? { location } : {}), leds,
+      ...(waitForEffects ? { waitForEffects, retiring } : {}) };
   }
 
   function hangUpOpenRgb(before: Map<string, OpenRgbRoute>, after: Map<string, OpenRgbRoute>): void {

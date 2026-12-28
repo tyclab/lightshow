@@ -278,6 +278,7 @@ const schema = z.object({
     ),
     token: z.string().max(4096),
     reservations: z.array(haReservation).max(16),
+    openRgb: z.object({ host: netHost, sensor: z.string().regex(/^sensor\.[a-z0-9_]+$/) }).strict().optional(),
   }).strict(),
 }).strict();
 

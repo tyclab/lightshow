@@ -404,6 +404,12 @@ nothing. `tyc_lightdesk.released` then hears `armed: true`, and `armed: false` a
 every disarm and, within the shutdown's two seconds, at shutdown. Without
 `homeAssistant.url` the outputs arm as before.
 
+If Home Assistant manages an OpenRGB Effects plugin, set `homeAssistant.openRgb`
+to an object with the patched OpenRGB `host` and the `sensor` entity that polls
+the armed state. Arm requests an immediate sensor refresh. Only that
+PC waits for the plugin to report its effects stopped before streaming.
+Home Assistant restores the profile on its usual poll after Disarm.
+
 </details>
 
 ## Pre-show checks and diagnostics
