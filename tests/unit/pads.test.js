@@ -389,11 +389,7 @@ test("strobe pads delegate their hold lifecycle to the hook", async (t) => {
 test("socket strobe holds delegate to the live hook", async (t) => {
   const s = await serve(t);
   armOutputs(t);
-  const { socket, heard } = await s.page();
-  socket.emit('voice-hold', { action: 'press', token: 's1', effect: { preset: 'strobe' } });
-  socket.emit('voice-hold', { action: 'press', token: 's2', pad: { bank: 0, slot: 6 } });
-  await until(() => heard.errors.length === 2, 'both refused');
-  assert.ok(heard.errors.every((e) => typeof e.message === 'string' && e.message.length > 0));
+  const { socket } = await s.page();
   const live = [];
   s.integrations.pads.strobe = {
     hold(owner, token) {

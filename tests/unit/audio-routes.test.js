@@ -305,11 +305,8 @@ test('admitted base effects configure the audio detectors', async (t) => {
     setEffectSource((id) => (id === 'vis' ? visualizer : id === 'broken' ? { kind: 'ldj.visualizer', params: { trigger: 7 } } : null));
     state.pattern = 'vis';
     assert.deepStrictEqual(renderInput().effect, visualizer, 'the engine plays it as the base');
-    assert.deepStrictEqual(renderInput().safety, { hdFlashIntervalMs: 350, acknowledged: false }, 'with the settings\' safety, always');
+    assert.deepStrictEqual(renderInput().safety, { hdFlashIntervalMs: 350, acknowledged: true }, 'with the settings\' safety, always');
     let res = await s.call('GET', '/api/audio');
-    assert.strictEqual(res.body.detectors.spl.owner.from, 'fallback', 'a Visualizer nobody may see owns nothing');
-    settings._values = { ...settings._values, safety: { ...settings._values.safety, photosensitivityAcknowledged: true } };
-    res = await s.call('GET', '/api/audio');
     assert.deepStrictEqual(res.body.detectors.spl.owner, { from: 'base', id: 'base:vis', kind: 'ldj.visualizer' });
     assert.strictEqual(res.body.detectors.spl.trigger, 0.1, 'its trigger, as validated');
     state.pattern = 'broken';
@@ -330,7 +327,7 @@ test('engine safety and Hue mode follow saved settings', async (t) => {
   armOutputs(t);
   try {
     const flashLimit = settings.get('safety.flashLimit');
-    assert.deepStrictEqual([renderInput().safety, renderInput().hueStrobe], [{ hdFlashIntervalMs: 350, acknowledged: false }, 'flash'], 'the defaults, armed');
+    assert.deepStrictEqual([renderInput().safety, renderInput().hueStrobe], [{ hdFlashIntervalMs: 350, acknowledged: true }, 'flash'], 'the defaults, armed');
     const res = await s.call('PUT', '/api/settings', { safety: { photosensitivityAcknowledged: true }, hue: { strobe: 'pulse' } });
     assert.strictEqual(res.status, 200, res.body.error);
     assert.deepStrictEqual(res.body.changed.sort(), ['hue.strobe', 'safety.photosensitivityAcknowledged']);

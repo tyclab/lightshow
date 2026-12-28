@@ -390,8 +390,8 @@ test('E shows Show with its effects search ready, and does nothing while typing,
   await expect(page).toHaveURL(/#effects\/catalogue$/);
 
   // Under a modal dialog (the keyboard shortcuts).
-  await field.fill('');
-  await page.locator('body').press('?');
+  await field.blur();
+  await page.keyboard.press('?');
   const dialog = page.locator('[aria-modal="true"]');
   await expect(dialog).toBeVisible();
   await dialog.press('e');

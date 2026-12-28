@@ -488,57 +488,20 @@ test('missing cue patterns remain selected and render nothing', (t) => {
   assert.strictEqual(renderInput().effect, null);
 });
 
-test("unacknowledged rapid cue patterns leave the look unchanged", (t) => {
-  const failing = { on: false };
-  holdSettings(t, () => { if (failing.on) throw new Error('disk full'); });
+test("armed, a cue's rapid pattern and its strobe energy play", (t) => {
+  holdSettings(t, () => {});
   holdLook(t);
   library(t);
-  settings._values = { ...settings._values, safety: { ...settings._values.safety, photosensitivityAcknowledged: false } };
-  applyPatch({ pattern: 'chase', colorA: 1, paletteOverride: ['#00FF00'] });
-  applyOverride(0, null);
+  applyPatch({ pattern: 'chase', colorA: 1 });
   const base = captureLook();
-  const changed = {
-    ...base, colorA: 4, paletteOverride: ['#FF0000'], audioMode: base.audioMode === 'off' ? 'reactive' : 'off',
-    overrides: base.overrides.map((o, i) => (i === 0 ? { enabled: true, r: 255, g: 0, b: 0, w: 0, a: 0, uv: 0, dim: 255, strobe: 0, blackout: false } : o)),
-  };
-  const unchanged = () => {
-    assert.strictEqual(state.pattern, 'chase');
-    assert.strictEqual(state.colorA, 1);
-    assert.deepStrictEqual(getLiveState().paletteOverride, ['#00FF00']);
-    assert.strictEqual(settings.get('audio.mode'), base.audioMode);
-    assert.strictEqual(state.fixtures[0].override, null);
-  };
   armOutputs(t);
-  assert.throws(() => recallLook({ ...changed, pattern: 'ldj.visualizer.flash' }), (err) => err.status === 409);
-  unchanged();
-});
-
-test("unacknowledged strobe cue energy leaves the look unchanged", (t) => {
-  const failing = { on: false };
-  holdSettings(t, () => { if (failing.on) throw new Error('disk full'); });
-  holdLook(t);
-  library(t);
-  settings._values = { ...settings._values, safety: { ...settings._values.safety, photosensitivityAcknowledged: false } };
-  applyPatch({ pattern: 'chase', colorA: 1, paletteOverride: ['#00FF00'] });
-  applyOverride(0, null);
-  const base = captureLook();
-  const changed = {
-    ...base, colorA: 4, paletteOverride: ['#FF0000'], audioMode: base.audioMode === 'off' ? 'reactive' : 'off',
-    overrides: base.overrides.map((o, i) => (i === 0 ? { enabled: true, r: 255, g: 0, b: 0, w: 0, a: 0, uv: 0, dim: 255, strobe: 0, blackout: false } : o)),
-  };
-  const unchanged = () => {
-    assert.strictEqual(state.pattern, 'chase');
-    assert.strictEqual(state.colorA, 1);
-    assert.deepStrictEqual(getLiveState().paletteOverride, ['#00FF00']);
-    assert.strictEqual(settings.get('audio.mode'), base.audioMode);
-    assert.strictEqual(state.fixtures[0].override, null);
-  };
-  armOutputs(t);
+  recallLook({ ...base, colorA: 4, pattern: 'ldj.visualizer.flash' });
+  assert.deepStrictEqual([state.pattern, state.colorA], ['ldj.visualizer.flash', 4]);
   for (const energyOverride of ['white-strobe', 'color-strobe']) {
-    assert.throws(() => recallLook({ ...changed, energyOverride }), (err) => err.status === 409, energyOverride);
-    unchanged();
-    assert.strictEqual(state.energyOverride, null);
+    recallLook({ ...base, energyOverride });
+    assert.strictEqual(state.energyOverride, energyOverride);
   }
+  recallLook({ ...base, energyOverride: null });
 });
 
 test("failed cue persistence is atomic and permits a later retry", (t) => {

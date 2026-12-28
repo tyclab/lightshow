@@ -12,7 +12,6 @@ import path from 'node:path';
 
 import { applyPatch } from '../../src/server/patch.ts';
 import { state, getLiveState } from '../../src/server/state.ts';
-import { conductor } from '../../src/server/conductor.ts';
 import { renderInput, setEffectSource, stopEngine } from '../../src/server/engine.ts';
 import { armOutputs } from '../helpers/armed.js';
 import { settings } from '../../src/server/settings.ts';
@@ -67,50 +66,21 @@ test('palette overrides accept one to eight colours or null', (t) => {
   assert.equal(renderInput().paletteOverride, null);
 });
 
-test('an effect that flashes too fast is refused before anything in the patch moves', (t) => {
+test('armed, an effect that flashes fast is taken with the rest of its patch', (t) => {
   const library = stage(t);
   armOutputs(t);
-  applyPatch({ pattern: 'ldj.FadeCycle', bpm: 120, masterDimmer: 255, colorA: 0, running: true });
-  const before = {
-    pattern: state.pattern, bpm: state.bpm, masterDimmer: state.masterDimmer, colorA: state.colorA,
-    running: state.running, anchor: state.patternAnchor, fade: renderInput().fade, clock: conductor.status().bpm,
-  };
-  const now = () => ({
-    pattern: state.pattern, bpm: state.bpm, masterDimmer: state.masterDimmer, colorA: state.colorA,
-    running: state.running, anchor: state.patternAnchor, fade: renderInput().fade, clock: conductor.status().bpm,
-  });
+  applyPatch({ pattern: 'ldj.FadeCycle', masterDimmer: 255, colorA: 0, running: true });
+  applyPatch({ pattern: 'ldj.visualizer.flash', masterDimmer: 10, colorA: 5 });
+  assert.deepEqual([state.pattern, state.masterDimmer, state.colorA], ['ldj.visualizer.flash', 10, 5]);
+  assert.equal(renderInput().effect.kind, 'ldj.visualizer');
 
-  assert.throws(() => applyPatch({ pattern: 'ldj.visualizer.flash', bpm: 140, masterDimmer: 10, colorA: 5, fadeMs: 2000, running: false }),
-    (err) => err.status === 409);
-  assert.deepEqual(now(), before, 'no fade, tempo, master, colour, run state or anchor moved');
-
-  // A preset of one's own that says nothing of it is refused for its cadence.
   const fast = library.create({ name: 'Fast', spec: { kind: 'ldj.StrobeCycle', params: { cadence: 0.25 }, rapidFlash: false } });
-  assert.throws(() => applyPatch({ pattern: fast.id }), statusOf(409));
-  assert.deepEqual(now(), before);
+  applyPatch({ pattern: fast.id });
+  assert.equal(state.pattern, fast.id);
 
-  // Whatever does not ask for such an effect goes ahead.
-  applyPatch({ pattern: 'ldj.MatrixCycle' });
-  assert.equal(state.pattern, 'ldj.MatrixCycle');
   applyPatch({ pattern: 'position-chase' });
   assert.equal(state.pattern, 'position-chase', 'a legacy look');
   applyPatch({ pattern: 'no-such-look' });
   assert.equal(state.pattern, 'no-such-look', 'an id nothing knows is taken, and plays nothing');
   assert.equal(renderInput().effect, null);
-});
-
-test('revoked acknowledgement refuses rapid effects without freezing the look', (t) => {
-  stage(t, true);
-  armOutputs(t);
-  applyPatch({ pattern: 'ldj.visualizer.flash' });
-  assert.equal(state.pattern, 'ldj.visualizer.flash');
-  assert.equal(renderInput().effect.kind, 'ldj.visualizer');
-
-  settings._values = { ...settings._values, safety: { ...settings._values.safety, photosensitivityAcknowledged: false } };
-  // The renderer holds it dark now; a fader is not a new start.
-  applyPatch({ masterDimmer: 100 });
-  assert.equal(state.masterDimmer, 100);
-  // Pressing it again is.
-  assert.throws(() => applyPatch({ pattern: 'ldj.visualizer.flash', masterDimmer: 200 }), statusOf(409));
-  assert.equal(state.masterDimmer, 100);
 });

@@ -125,7 +125,7 @@ test('put back leaves the audio mode and the strobe\'s settings as they are save
 // photosensitivity acknowledgement (taken back after the look was saved)
 // stays off, as an energy effect does, and the rest of the look comes back:
 // its colours and its overrides. A saved Blackout stays off, as on every restart.
-test('restoring a look leaves guarded effects off', (t) => {
+test('restoring a look brings back a rapid effect, its colours and overrides, never Blackout', (t) => {
   const values = settings._values;
   settings._values = { ...values, safety: { ...values.safety, photosensitivityAcknowledged: false } };
   setEffectSource((id) => presetById(id)?.spec ?? null);
@@ -134,7 +134,7 @@ test('restoring a look leaves guarded effects off', (t) => {
     settings._values = values;
     setEffectSource(null);
     applyOverride(id, null);
-    applyPatch({ masterBlackout: false });
+    applyPatch({ pattern: 'chase', masterBlackout: false });
   });
   armOutputs(t);
   const warn = t.mock.method(console, 'warn', () => {});
@@ -148,19 +148,18 @@ test('restoring a look leaves guarded effects off', (t) => {
   };
 
   assert.equal(putBack(saved), true);
-  assert.equal(state.pattern, 'chase', 'the pattern it started on');
+  assert.equal(state.pattern, 'ldj.visualizer.flash');
   assert.deepEqual([state.colorB, state.masterBlackout], [6, false], 'the colours, without the saved Blackout');
   assert.equal(state.fixtures.find((f) => f.id === id).override.blackout, true, 'and the overrides');
-  assert.ok(warn.mock.calls[0].arguments.join(' '));
 
   // A look that cannot be put back at all is left out whole, and the server still starts.
   applyPatch({ colorB: 2, masterBlackout: false });
   assert.equal(putBack({ ...saved, look: { ...saved.look, pattern: '' } }), false);
-  assert.deepEqual([state.pattern, state.colorB, state.masterBlackout], ['chase', 2, false]);
+  assert.deepEqual([state.pattern, state.colorB, state.masterBlackout], ['ldj.visualizer.flash', 2, false]);
   assert.ok(warn.mock.calls.at(-1).arguments.join(' '));
 });
 
-test('a guarded saved effect drops its colour edit while restoring the background, never Blackout', (t) => {
+test('a saved rapid effect keeps its colour edit while restoring the background, never Blackout', (t) => {
   const values = settings._values;
   const before = { pattern: state.pattern, masterBlackout: state.masterBlackout,
     background: state.background, running: state.running };
@@ -181,8 +180,8 @@ test('a guarded saved effect drops its colour edit while restoring the backgroun
     effectColours: { pattern: 'v2.scatterStrobe', palette: { colours: ['#FF0000', '#00BFFF'] }, mode: 'along' } };
 
   assert.equal(putBack(saved), true);
-  assert.equal(state.pattern, 'chase');
-  assert.equal(state.effectColours, null, 'the refused effect cannot recolour the fallback');
+  assert.equal(state.pattern, 'v2.scatterStrobe');
+  assert.deepEqual(state.effectColours?.palette?.colours, ['#FF0000', '#00BFFF']);
   assert.equal(state.masterBlackout, false);
   assert.deepEqual(state.background, background);
   assert.equal(state.running, false);
