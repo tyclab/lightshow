@@ -20,9 +20,9 @@ export const AHEAD_MS = 60_000;
 let ahead: number | null = null;
 
 export const safety = {
-  /** Given at each arm and gone at the disarm; with the outputs disarmed nothing reaches the rig, so nothing waits for it. */
+  /** No confirmation is asked since 2026-12-28: it always counts as given. The flash limits still apply. */
   acknowledged(): boolean {
-    return !isArmed() || settings.get('safety.photosensitivityAcknowledged');
+    return true;
   },
 
   /** The acknowledgement ends with the arm it was given for: at the disarm, and at a start, which is disarmed. */

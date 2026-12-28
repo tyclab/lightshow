@@ -128,39 +128,15 @@ test('keyboard browsing reaches both ends and selecting keeps the global control
   expect(taps).toEqual([]);
 });
 
-test('rapid effects require a successful acknowledgement and cancelling restores the row focus', async ({ page, request }) => {
-  // The isolated test server has no physical outputs; disarmed previews intentionally need no acknowledgement.
+test('armed, a rapid effect plays on the first tap and nothing is asked', async ({ page, request }) => {
   await control(request, 'arm');
-  expect((await request.put('/api/settings', { data: { safety: { photosensitivityAcknowledged: false } } })).ok()).toBe(true);
-  expect((await state(request)).safety.photosensitivityAcknowledged).toBe(false);
   await open(page, 'show');
   await box(page).getByRole('searchbox', { name: 'Search effects' }).fill('v2.scatterStrobe');
   const rapid = row(page, 'v2.scatterStrobe');
   await rapid.click();
-  const dialog = page.getByRole('alertdialog', { name: 'Rapid flashing' });
-  await expect(dialog).toBeVisible();
-  expect((await state(request)).pattern).toBe('chase');
-  await dialog.getByRole('button', { name: 'Cancel', exact: true }).click();
-  await expect(dialog).toHaveCount(0);
-  await expect(rapid).toBeFocused();
-  expect((await state(request)).safety.photosensitivityAcknowledged).toBe(false);
-
-  await page.route('**/api/safety/acknowledge', (route) => route.fulfill({ status: 503, json: { error: 'Temporarily unavailable' } }), { times: 1 });
-  await rapid.click();
-  const [failed] = await Promise.all([
-    page.waitForResponse('**/api/safety/acknowledge'),
-    dialog.getByRole('button', { name: 'I understand — play it' }).click(),
-  ]);
-  expect(failed.status()).toBe(503);
-  await expect(dialog).toHaveCount(0);
-  expect((await state(request)).pattern).toBe('chase');
-  expect((await state(request)).safety.photosensitivityAcknowledged).toBe(false);
-
-  await rapid.click();
-  await dialog.getByRole('button', { name: 'I understand — play it' }).click();
   const after = await until(request, (s) => s.pattern === 'v2.scatterStrobe');
   expect(after.armed).toBe(true);
-  expect(after.safety.photosensitivityAcknowledged).toBe(true);
+  await expect(page.getByRole('alertdialog')).toHaveCount(0);
   await expect(rapid).toHaveAttribute('aria-current', 'true');
 });
 
@@ -413,13 +389,14 @@ test('E shows Show with its effects search ready, and does nothing while typing,
   await expect(field).toHaveValue('e');
   await expect(page).toHaveURL(/#effects\/catalogue$/);
 
-  // Under a modal dialog (the Arm acknowledgement).
-  await page.locator('.app-header').getByRole('button', { name: 'Arm', exact: true }).click();
-  const dialog = page.getByRole('alertdialog', { name: 'Rapid flashing' });
+  // Under a modal dialog (the keyboard shortcuts).
+  await field.blur();
+  await page.keyboard.press('?');
+  const dialog = page.locator('[aria-modal="true"]');
   await expect(dialog).toBeVisible();
   await dialog.press('e');
   await expect(page).toHaveURL(/#effects\/catalogue$/);
-  await dialog.getByRole('button', { name: 'Cancel' }).click();
+  await page.keyboard.press('Escape');
   await expect(dialog).toHaveCount(0);
 
   // Under Visualizer Show's card is one sentence with nothing to choose, the picture arriving or not (G5).

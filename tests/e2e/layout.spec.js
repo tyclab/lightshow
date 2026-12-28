@@ -1,5 +1,5 @@
 import { test, expect } from '@playwright/test';
-import { control, open, reset, set } from './helpers.js';
+import { open, reset, set } from './helpers.js';
 
 // The first screen is the window under the header and the view strip, inside the page's padding; the strobe notice and
 // the room share it, and the room's stage, 3D or 2D, takes what its toolbar leaves (the operator, 2026-12-07: "double
@@ -189,23 +189,10 @@ test('the room fills the first screen under the header at the page font and a 20
   }
 });
 
-// Armed by a remote that acknowledged nothing, the strobe notice stands over the room; the 2D plot stands in for the 3D
-// room when it is chosen or the browser loses its graphics. Either shares the first screen with what the room holds.
-test('the strobe notice and the 2D plot keep the room on the first screen', async ({ page, request }) => {
+// The 2D plot stands in for the 3D room when it is chosen or the browser loses its graphics.
+test('the 2D plot keeps the room on the first screen', async ({ page, request }) => {
   for (const [width, height] of [[1536, 639], [1920, 947], [390, 844]]) {
     await openShow(page, request, width, height);
-    const plain = await showLayout(page);
-    try {
-      await control(request, 'arm');
-      await expect(page.locator('.show-first .perform-gate-button')).toBeVisible();
-      const noticed = await showLayout(page);
-      expect(noticed.notice, `${width}×${height}: the notice shows`).toBeGreaterThan(0);
-      expectArrangement(noticed, `${width}×${height} with the strobe notice`);
-      expect(noticed.stage, `${width}×${height}: the stage gives the notice its room`).toBeLessThan(plain.stage);
-    } finally {
-      await control(request, 'disarm');
-    }
-    await expect(page.locator('.show-first .perform-gate-button')).toHaveCount(0);
     await page.locator('.show-room').getByRole('button', { name: '2D plot', exact: true }).click();
     await expect(page.locator('.show-room .stage-surface')).toBeVisible();
     expectArrangement(await showLayout(page), `${width}×${height} as a 2D plot`);

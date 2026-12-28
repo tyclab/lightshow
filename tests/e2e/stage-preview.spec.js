@@ -195,9 +195,8 @@ for (const format of ['3D', '2D']) {
   });
 }
 
-// Disarmed, nothing waits for the photosensitivity acknowledgement (README, /api/safety), so the editor's stage draws a
-// strobe on the demo beat as the audition does; what it must never do is give the acknowledgement, which an arm would inherit.
-test('a rapid draft is limited on the editor\'s stage as on the rig, and the editor never acknowledges for the operator', async ({ page, request }) => {
+// The editor's stage draws a strobe on the demo beat as the audition does, and writes nothing.
+test('a rapid draft is limited on the editor\'s stage as on the rig, and the editor sends nothing', async ({ page, request }) => {
   await safetySet(request, { photosensitivityAcknowledged: false });
   await set(request, { basePalette: { colours: ['#00FF00'] } });
   const writes = watchControlWrites(page);
@@ -222,8 +221,7 @@ test('a rapid draft is limited on the editor\'s stage as on the rig, and the edi
 });
 
 // The engine's half has its own positive control (Show v3 fixes, G1b): an upper bound alone passes a black feed.
-test('a rapid effect is limited on the disarmed feed as on the rig, and armed after it the acknowledgement is still the operator\'s', async ({ page, request }) => {
-  await safetySet(request, { photosensitivityAcknowledged: false });
+test('a rapid effect is limited on the disarmed feed as on the rig', async ({ page, request }) => {
   await set(request, { pattern: 'ldj.TrueStrobe', basePalette: { colours: ['#00FF00'] } });
   await open(page, 'stage');
   await plotFormat(page);
@@ -240,10 +238,6 @@ test('a rapid effect is limited on the disarmed feed as on the rig, and armed af
   expect(engine, 'the engine, under the same limit').toBeLessThanOrEqual(LIMIT);
   expect(engine, 'and still changing the room\'s light: the strobe is limited, not gone').toBeGreaterThanOrEqual(1);
   expect(drawn, 'which the plot draws').toBeGreaterThanOrEqual(1);
-
-  await control(request, 'arm');
-  expect((await state(request)).safety.photosensitivityAcknowledged, 'armed after the preview, the acknowledgement is still the operator\'s to give').toBe(false);
-  await expect.poll(() => plotLights(page), { message: 'so the armed rig holds the strobe dark' }).toEqual(Array(4).fill('rgb(0,0,0)'));
 });
 
 test('arming during an audition leaves only the feed', async ({ page, context, request }) => {

@@ -282,7 +282,7 @@ test('a start ends a stored photosensitivity acknowledgement', (t) => withSettin
   }
 }));
 
-test('the acknowledgement is asked at every arm: it holds from the arm to the disarm', (t) => withSettings(async () => {
+test('no confirmation is asked at an arm: /api/safety reports the acknowledgement as given throughout', (t) => withSettings(async () => {
   const app = express();
   app.use(express.json());
   const deps = controlDeps(createApplier(subsystems([])));
@@ -294,25 +294,15 @@ test('the acknowledgement is asked at every arm: it holds from the arm to the di
     method, headers: { 'Content-Type': 'application/json' }, body: body === undefined ? undefined : JSON.stringify(body),
   })
     .then(async (res) => ({ status: res.status, body: await res.json() }));
-  const told = async () => [(await call('GET', '/api/safety')).body.photosensitivityAcknowledged, settings.get('safety.photosensitivityAcknowledged')];
+  const told = async () => (await call('GET', '/api/safety')).body.photosensitivityAcknowledged;
 
-  assert.deepEqual(await told(), [true, false], 'disarmed: nothing waits, nothing is stored');
-  // A remote that arms and acknowledges nothing.
+  assert.equal(await told(), true, 'disarmed');
   assert.equal((await sendControl(call, 'arm')).body.control.armed, true);
-  assert.deepEqual(await told(), [false, false], 'armed without it: the strobes are locked');
-  assert.equal((await call('POST', '/api/safety/acknowledge')).body.photosensitivityAcknowledged, true);
-  assert.deepEqual(await told(), [true, true]);
+  assert.equal(await told(), true, 'armed by a remote that acknowledged nothing');
+  assert.equal((await call('POST', '/api/safety/acknowledge')).body.photosensitivityAcknowledged, true, 'the route still answers');
+  assert.equal(settings.get('safety.photosensitivityAcknowledged'), true);
   assert.equal((await sendControl(call, 'disarm')).body.control.armed, false);
-  assert.deepEqual(await told(), [true, false], 'the disarm ended it');
-
-  // The Arm button, and a party start from home automation: acknowledge, then arm.
-  await call('POST', '/api/safety/acknowledge');
-  assert.equal((await sendControl(call, 'arm')).body.control.armed, true);
-  assert.deepEqual(await told(), [true, true], 'given for this arm, it holds through it');
-  assert.equal((await call('POST', '/api/outputs/disarm')).body.armed, false);
-  assert.deepEqual(await told(), [true, false], 'the protective Disarm ends it too');
-  assert.equal((await sendControl(call, 'arm')).body.control.armed, true);
-  assert.deepEqual(await told(), [false, false], 'the next arm asks again');
+  assert.equal(settings.get('safety.photosensitivityAcknowledged'), false, 'the disarm still clears the stored one');
 }));
 
 // G5: Home Assistant's party start (acknowledge, arm, cue recall) keeps the stored source. A stored Visualizer with no

@@ -15,7 +15,6 @@ import { settings } from '../../src/server/settings.ts';
 import { registerProfile, unregisterProfile } from '../../src/server/profiles.ts';
 import { snapshotShow } from '../../src/server/show-store.ts';
 import { setArmed } from '../../src/server/output.ts';
-import { safety } from '../../src/server/safety.ts';
 
 const grid = () => ({
   id: 'test-pixel-input', name: 'Pixel input test', channelCount: 12, channelMap: {}, grid: { columns: 2, rows: 2 },
@@ -262,8 +261,6 @@ test('authenticated sockets enforce ownership, binary frames, disconnect and dis
   assert.equal(next.ok, true);
   setArmed(false); setArmed(true);
   assert.equal((await emit(second, 'frame', { ...frame, leaseId: next.leaseId })).code, 'NO_LEASE', 'even immediate rearm invalidates the previous lease');
-  assert.equal((await emit(second, 'claim', CLAIM)).code, 'ACKNOWLEDGEMENT_REQUIRED', 'and the disarm ended the acknowledgement');
-  safety.acknowledge();
   const fresh = await emit(second, 'claim', CLAIM);
   assert.notEqual(fresh.leaseId, next.leaseId);
   assert.deepEqual(await emit(second, 'release', { fixtureId: 53, leaseId: fresh.leaseId }), { ok: true });

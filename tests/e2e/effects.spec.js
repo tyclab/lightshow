@@ -146,33 +146,23 @@ test('closing an audition releases its own voice and keeps another voice', async
   }
 });
 
-test('rapid draft audition requires acknowledgement and a fresh hold', async ({ page, request }) => {
-  const { settings } = await (await request.get('/api/settings')).json();
+test('armed, a rapid effect auditions on the live rig at the first hold and nothing is asked', async ({ page, request }) => {
   const library = await (await request.get('/api/effects')).json();
   const preset = library.builtin.find((p) => p.id === 'v2.scatterStrobe');
-  const ack = (value) => request.put('/api/settings', { data: { safety: { photosensitivityAcknowledged: value } } });
-  // Armed without the acknowledgement, as a remote leaves it; disarmed nothing would ask.
   await control(request, 'arm');
-  expect((await ack(false)).ok()).toBe(true);
   try {
     await open(page, 'effects');
     await page.getByLabel('Search effects').fill(preset.name);
     await editRow(page, preset.id, preset.name).click();
     const audition = page.getByRole('button', { name: 'Hold on live rig' });
-    await audition.click();
-    await expect(page.getByRole('alertdialog', { name: 'Rapid flashing' })).toBeVisible();
-    expect((await state(request)).voices).toHaveLength(0);
-    await page.getByRole('button', { name: 'I understand — play it' }).click();
-    await expect(audition).not.toHaveAttribute('data-safety', 'ask');
-    expect((await state(request)).voices).toHaveLength(0);
     await audition.focus();
     await page.keyboard.down('Enter');
     await until(request, (s) => s.voices.some((v) => v.kind === 'v2.scatter'));
+    await expect(page.getByRole('alertdialog')).toHaveCount(0);
   } finally {
     await page.keyboard.up('Enter');
     await until(request, (s) => s.voices.length === 0);
     await control(request, 'disarm');
-    expect((await ack(settings.safety.photosensitivityAcknowledged)).ok()).toBe(true);
   }
 });
 

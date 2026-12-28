@@ -129,57 +129,18 @@ test('an active Blackout is filled as the armed Arm button is, hovered or not', 
   }
 });
 
-// The operator, 2026-11-10: the photosensitivity acknowledgement is asked at every arm, and at no other moment.
-test('Arm asks for the photosensitivity acknowledgement every time; Cancel arms nothing, Disarm asks nothing', async ({ page, request }) => {
-  await open(page, 'effects');
-  const header = page.locator('.app-header');
-  const arm = header.getByRole('button', { name: 'Arm', exact: true });
-  const dialog = page.getByRole('alertdialog', { name: 'Rapid flashing' });
-  const posts = [];
-  page.on('request', (r) => { if (r.method() === 'POST' && /\/api\/(safety\/acknowledge|control)$/.test(new URL(r.url()).pathname)) posts.push(r.postDataJSON()?.action ?? 'acknowledge'); });
-  // Disarmed, nothing waits: no notice, and nothing is stored.
-  expect((await state(request)).safety.photosensitivityAcknowledged).toBe(true);
-  expect((await (await request.get('/api/settings')).json()).settings.safety.photosensitivityAcknowledged).toBe(false);
-  await expect(page.locator('[data-safety="ask"]')).toHaveCount(0);
-
-  await arm.click();
-  await expect(dialog).toContainText('Arming acknowledges this until the outputs are disarmed.');
-  expect((await state(request)).armed).toBe(false);
-  await dialog.getByRole('button', { name: 'Cancel' }).click();
-  await expect(dialog).toBeHidden();
-  expect(posts).toEqual([]);
-  expect((await state(request)).armed).toBe(false);
-
-  for (const round of [1, 2]) {
-    posts.length = 0;
-    await arm.click();
-    await dialog.getByRole('button', { name: 'I understand — arm' }).click();
-    await until(request, s => s.armed === true && s.safety.photosensitivityAcknowledged === true);
-    expect(posts, `arm ${round}: the acknowledgement first, then the arm`).toEqual(['acknowledge', 'arm']);
-    expect((await (await request.get('/api/settings')).json()).settings.safety.photosensitivityAcknowledged).toBe(true);
-    await header.getByRole('button', { name: 'Armed, Disarm', exact: true }).click();
-    await until(request, s => s.armed === false);
-    await expect(page.getByRole('alertdialog')).toHaveCount(0);
-    expect((await (await request.get('/api/settings')).json()).settings.safety.photosensitivityAcknowledged, 'the disarm ended it').toBe(false);
-  }
-});
-
-test('armed by a remote that acknowledged nothing, the Strobes locked notice shows and gives it', async ({ page, request }) => {
+test('Arm arms at once and asks nothing; no strobe is locked', async ({ page, request }) => {
   await open(page, 'perform');
-  const notice = page.locator('.perform-gate-button');
-  await expect(notice).toHaveCount(0);
+  const header = page.locator('.app-header');
   try {
-    await control(request, 'arm');
-    await expect(notice).toContainText('Strobes off until acknowledged');
-    expect((await request.post('/api/energy/white-strobe')).status()).toBe(409);
-    await notice.click();
-    await page.getByRole('button', { name: 'I understand — allow them' }).click();
-    await until(request, s => s.safety.photosensitivityAcknowledged === true);
-    await expect(notice).toHaveCount(0);
-    await control(request, 'disarm');
-    await control(request, 'arm');
-    await expect(notice, 'the next arm asks again').toBeVisible();
+    await armFromHeader(page);
+    await until(request, s => s.armed === true);
+    await expect(header.getByRole('button', { name: 'Armed, Disarm', exact: true })).toBeVisible();
+    await expect(page.getByRole('alertdialog')).toHaveCount(0);
+    await expect(page.locator('[data-safety="ask"]')).toHaveCount(0);
+    expect((await request.post('/api/energy/white-strobe')).status()).toBe(200);
   } finally {
+    await request.post('/api/energy/off');
     await control(request, 'disarm');
   }
 });
