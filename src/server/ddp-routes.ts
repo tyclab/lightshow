@@ -1,6 +1,7 @@
-import { footprintOf, stripOf } from '../shared/placement.ts';
+import { footprintOf, isWled, stripOf } from '../shared/placement.ts';
 import { DDP_PORT } from './ddp.ts';
 import { openrgbConflict } from './openrgb-routes.ts';
+import type { LedOrder } from './wled-order.ts';
 import type { DdpOutput, Fixture, Profile } from '../types/rig.ts';
 
 export interface DdpRoute {
@@ -8,8 +9,18 @@ export interface DdpRoute {
   port: number;
   rgbw: boolean;
   parts: { universe: number; from: number; bytes: number }[];
-  runs: { at: number; count: number }[];
+  runs: LedRun[];
   spread?: Spread;
+  /** Set for a WLED that takes its frames in LED order (wled-order.ts): what goes out in place of `runs`. */
+  wired?: Wired;
+}
+
+export interface LedRun { at: number; count: number }
+
+/** A route's LEDs in the lamp's own order: `from[i]` is the place in the route's canvas data of the i-th LED sent. */
+export interface Wired {
+  from: Int32Array;
+  runs: LedRun[];
 }
 
 export interface Spread {
@@ -23,7 +34,8 @@ export interface Spread {
 type ProfileOf = (fixture: Pick<Fixture, 'profileId'>) => Profile;
 type UniverseOf = (fixture: Pick<Fixture, 'universe'>) => number;
 
-function ddpRoutes(fixtures: readonly Fixture[], profileOf: ProfileOf, universeOf: UniverseOf): DdpRoute[] {
+function ddpRoutes(fixtures: readonly Fixture[], profileOf: ProfileOf, universeOf: UniverseOf,
+  orderOf: (host: string) => LedOrder = () => null): DdpRoute[] {
   const routes: DdpRoute[] = [];
   for (const fix of fixtures) {
     const output = fix.output;
@@ -32,10 +44,11 @@ function ddpRoutes(fixtures: readonly Fixture[], profileOf: ProfileOf, universeO
     const parts = footprintOf(universeOf(fix), fix.address, profile)
       .map((part) => ({ universe: part.universe, from: part.first - 1, bytes: part.last - part.first + 1 }));
     const width = pixelWidth(profile) || profile.channelCount;
-    const spread = spreadOf(output, profile, width);
+    const spread = spreadOf(output, profile, width), runs = runsOf(output, profile, width);
+    const order = isWled(fix) ? orderOf(output.host) : null;
     routes.push({
-      host: output.host, port: output.port ?? DDP_PORT, rgbw: width === 4, parts, runs: runsOf(output, profile, width),
-      ...(spread ? { spread } : {}),
+      host: output.host, port: output.port ?? DDP_PORT, rgbw: width === 4, parts, runs,
+      ...(spread ? { spread } : {}), ...(order ? { wired: wiredOf(order, runs) } : {}),
     });
   }
   return routes;
@@ -45,7 +58,39 @@ function pixelsOf(profile: Profile, width: number): number {
   return Math.max(1, Math.round(profile.channelCount / Math.max(1, width)));
 }
 
-function runsOf(output: DdpOutput, profile: Profile, width: number): { at: number; count: number }[] {
+const wirings = new WeakMap<object, Map<string, Wired>>();
+
+/** Runs of canvas cells as runs of the LEDs behind them, worked out once for each order read. */
+function wiredOf(order: NonNullable<LedOrder>, runs: readonly LedRun[]): Wired {
+  const key = runs.map((run) => `${run.at}+${run.count}`).join();
+  const known = wirings.get(order) ?? new Map<string, Wired>();
+  wirings.set(order, known);
+  let wired = known.get(key);
+  if (!wired) known.set(key, wired = wire(order, runs));
+  return wired;
+}
+
+function wire(order: NonNullable<LedOrder>, runs: readonly LedRun[]): Wired {
+  const place = new Map<number, number>();
+  let k = 0;
+  // Of two cells on one LED the later one shows, as in WLED's show().
+  for (const run of runs) for (let i = 0; i < run.count; i++, k++) if (order[run.at + i] >= 0) place.set(order[run.at + i], k);
+  const leds = [...place.keys()].sort((a, b) => a - b), out: LedRun[] = [];
+  for (const led of leds) {
+    const last = out[out.length - 1];
+    if (last && last.at + last.count === led) last.count++;
+    else out.push({ at: led, count: 1 });
+  }
+  return { from: Int32Array.from(leds, (led) => place.get(led) as number), runs: out };
+}
+
+function wiredPixels(pixels: Uint8Array, width: number, { from }: Wired): Uint8Array {
+  const out = new Uint8Array(from.length * width);
+  for (let i = 0; i < from.length; i++) for (let c = 0; c < width; c++) out[i * width + c] = pixels[from[i] * width + c];
+  return out;
+}
+
+function runsOf(output: DdpOutput, profile: Profile, width: number): LedRun[] {
   const at = output.at ?? 0;
   const pixels = pixelsOf(profile, width);
   const leds = output.leds && output.leds > pixels ? output.leds : pixels;
@@ -144,5 +189,7 @@ export {
   spreadOf,
   spreadOwners,
   spreadPixels,
+  wiredOf,
+  wiredPixels,
   pixelWidth,
 };

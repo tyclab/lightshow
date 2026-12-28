@@ -45,7 +45,7 @@ export interface WledLedmap {
 export interface LedmapCell {
   x: number;
   y: number;
-  /** The logical index DDP addresses (row-major over the matrix); WLED maps it to `physical`. */
+  /** The canvas index (row-major over the matrix); which of the two DDP addresses is the lamp's setting (wled-order.ts). */
   logical: number;
   physical: number;
 }
@@ -306,7 +306,7 @@ function readLive(raw: unknown, host: string): WledLive {
   return { lor: lor as number, live: typeof live === 'boolean' ? live : null };
 }
 
-// Address segment LEDs in logical order because WLED applies the physical wiring map.
+// Segments are patched by their canvas LEDs; wled-order.ts holds the lamps that take their frames in LED order.
 function readSegments(raw: unknown, wled: WledInfo, host: string): WledSegment[] {
   const body = (raw && typeof raw === 'object' ? raw : {}) as Record<string, unknown>;
   if (!Array.isArray(body.seg)) throw new HttpError(502, `${host} is not a WLED: its state lists no segments`);

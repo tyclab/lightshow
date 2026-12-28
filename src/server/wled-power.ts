@@ -3,9 +3,10 @@
 import { busLimits, MA_FOR_ESP } from '../shared/wled-power.ts';
 import { channelPlace, hasNoAddress, isWled, stripOf } from '../shared/placement.ts';
 import { messageOf } from '../errors.ts';
-import { pixelWidth, runsOf, spreadOf, spreadOwners } from './ddp-routes.ts';
+import { pixelWidth, runsOf, spreadOf, spreadOwners, wiredOf } from './ddp-routes.ts';
 import { readInfo, wledLedmap, wledRead } from './wled.ts';
 import type { SupplyBus, SupplyCell, SupplyModel } from '../shared/wled-power.ts';
+import type { LedOrder } from './wled-order.ts';
 import type { DdpOutput, Fixture, Profile } from '../types/rig.ts';
 
 /** One LED output of a board as its cfg lists it (hw.led.ins[]); `digital` buses alone are limited (bus_manager.h:192). */
@@ -113,21 +114,21 @@ function unitOfPixel(profile: Profile, width: number): Map<number, number> {
 }
 
 /**
- * A WLED fixture's cells on DDP: each LED transmit sends it (the same spread, `spreadOwners`, and runs, `runsOf`, as
- * ddp-routes.ts), at its logical index, through the board's offset and ledmap to the bus that drives it.
+ * A WLED fixture's cells on DDP: each LED transmit sends it (the same spread, runs and LED order as ddp-routes.ts),
+ * at the index it is sent to, through the board's offset and ledmap to the bus that drives it.
  */
-export function ddpCells(fixture: Fixture & { output: DdpOutput }, profile: Profile, board: BoardPower): SupplyCell[] {
+export function ddpCells(fixture: Fixture & { output: DdpOutput }, profile: Profile, board: BoardPower, order: LedOrder = null): SupplyCell[] {
   const width = pixelWidth(profile) || profile.channelCount;
   const spread = spreadOf(fixture.output, profile, width);
   const units = unitOfPixel(profile, width);
   const owners = spread ? spreadOwners(spread) : Int32Array.from({ length: Math.max(1, Math.round(profile.channelCount / Math.max(1, width))) }, (_, k) => k);
   const white = spread?.white && width === 3 ? new Set(spread.white) : null;
-  const logical: number[] = [];
-  for (const run of runsOf(fixture.output, profile, width)) for (let k = 0; k < run.count; k++) logical.push(run.at + k);
+  const runs = runsOf(fixture.output, profile, width), wired = order ? wiredOf(order, runs) : null;
+  const sent = (wired?.runs ?? runs).flatMap((run) => Array.from({ length: run.count }, (_, k) => run.at + k));
   function* leds(): Generator<[number, number, boolean]> {
-    for (let k = 0; k < owners.length && k < logical.length; k++) {
-      const unit = units.get(owners[k]);
-      if (owners[k] >= 0 && unit !== undefined) yield [unit, logical[k], !!white?.has(owners[k])];
+    for (let i = 0; i < sent.length; i++) {
+      const owner = owners[wired ? wired.from[i] : i] ?? -1, unit = units.get(owner);
+      if (owner >= 0 && unit !== undefined) yield [unit, sent[i], !!white?.has(owner)];
     }
   }
   return counted(fixture.id, board, leds());
@@ -161,6 +162,8 @@ export interface SupplyPatch {
   fixtures: readonly Fixture[];
   profileOf(fixture: Fixture): Profile | null | undefined;
   universeOf(fixture: Fixture): number;
+  /** The order frames go out to a WLED in (wled-order.ts). */
+  orderOf?(host: string): LedOrder;
 }
 
 export interface SupplyTargets {
@@ -224,7 +227,7 @@ export function supplyModels(patch: SupplyPatch, targets: SupplyTargets, boards:
       if (!board) continue;
       if ('error' in board) { if (ddp) gap(host, board.error, fixture.label); continue; }
       if (board.unmodelled) { gap(host, board.unmodelled, fixture.label); continue; }
-      if (ddp) { add(host, ddpCells(fixture as Fixture & { output: DdpOutput }, profile, board)); continue; }
+      if (ddp) { add(host, ddpCells(fixture as Fixture & { output: DdpOutput }, profile, board, patch.orderOf?.(host))); continue; }
       const wire = (universe: number) => targets.dmx(universe).find((target) => target.host.toLowerCase() === host)?.universe ?? -1;
       const list = dmxCells(fixture, profile, patch.universeOf(fixture), board, wire);
       if (list) add(host, list);
