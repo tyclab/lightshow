@@ -691,6 +691,13 @@ describe('auto-and-live-audio', () => {
     assert.equal(switched.body.control.programme, 'auto');
     assert.equal(switched.body.control.playing, true);
 
+    const manual = await api.call('POST', '/api/control', {
+      version: 1, session, revision: switched.body.control.revision, action: 'select', programme: 'look',
+    });
+    assert.equal(manual.status, 200);
+    assert.equal(manual.body.control.programme, 'look');
+    assert.equal(manual.body.control.playing, true);
+
     const stopped = await api.call('POST', '/api/control', { action: 'stop' });
     assert.equal(stopped.status, 200);
   });
