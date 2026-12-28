@@ -20,6 +20,7 @@ export function attachSetupRoutes(app: Express, ctx: RouteContext): void {
 
   app.get('/api/settings', (_req, res) => {
     const { settings: values, secrets } = settings.redacted();
+    const { host, port } = applier.bootValues.server;
     const pendingRestart = applier.pendingRestart();
     res.json({
       ok: true,
@@ -28,7 +29,7 @@ export function attachSetupRoutes(app: Express, ctx: RouteContext): void {
       restartKeys: RESTART_PATHS,
       pendingRestart,
       python: pythonEnv.resolve(),
-      running: applier.bootValues.server,
+      running: { host, port },
       engine: engineStatus(),
       configFile: CONFIG_FILE,
       rig: showStore.status(),
