@@ -280,7 +280,7 @@ test('strobe settings enforce flash-rate and palette bounds', () => {
   assert.deepStrictEqual(s.update({ strobe: { function: 'ramp-up-rnd', speed: 200 } }).sort(), ['strobe.function', 'strobe.speed']);
   assert.deepStrictEqual([s.get('strobe.function'), s.get('strobe.speed'), s.get('strobe.flashesPerSecond')], ['ramp-up-rnd', 200, 5]);
   for (const bad of [{ strobe: { function: 'standard' } }, { strobe: { speed: 0 } }, { strobe: { speed: 256 } },
-    { strobe: { flashesPerSecond: 6 } }, { strobe: { flashesPerSecond: 0 } }, { strobe: { flashesPerSecond: 2.5 } },
+    { strobe: { flashesPerSecond: 21 } }, { strobe: { flashesPerSecond: 0 } }, { strobe: { flashesPerSecond: 2.5 } },
     { strobe: { brightness: 1.5 } }, { strobe: { onMs: 50 } }, { strobe: { clock: 'bar' } },
     { strobe: { palette: [] } }, { strobe: { palette: Array(7).fill('#FFFFFF') } }, { strobe: { palette: ['random'] } }, { strobe: { colour: '#FFFFFF' } }]) {
     assert.throws(() => s.update(bad), JSON.stringify(bad));

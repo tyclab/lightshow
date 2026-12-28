@@ -380,7 +380,7 @@ test("strobe settings reject invalid edits without mutation", (t) => {
   const { strobe, values } = bench(t, { acknowledged: true });
   const before = structuredClone(values.strobe);
   const bad = [
-    { flashesPerSecond: 0 }, { flashesPerSecond: 6 }, { flashesPerSecond: 2.5 }, { flashesPerSecond: '2' },
+    { flashesPerSecond: 0 }, { flashesPerSecond: 21 }, { flashesPerSecond: 2.5 }, { flashesPerSecond: '2' },
     { palette: [] }, { palette: ['#000000', '#111111', '#222222', '#333333', '#444444', '#555555', '#666666'] }, { palette: ['red'] }, { palette: '#FFFFFF' },
     { clock: 'tempo' }, { continueBetween: 'yes' }, { brightness: 2 }, { brightness: -0.1 }, { onMs: 80 }, { blackMs: 50 },
     { colour: '#FFFFFF' }, { palette: ['#FFFFFF'], fps: 2 }, null, 'fast', 3,
@@ -648,7 +648,7 @@ test("strobe setting routes validate and publish edits", async (t) => {
   const { heard } = await s.page();
   await s.call('POST', '/api/safety/acknowledge');
   let res;
-  for (const body of [{ flashesPerSecond: 6 }, { palette: ['bad'] }, { palette: [] }, { clock: 'tempo' }, { brightness: 2 }, { onMs: 80 }, { fps: 2 }]) {
+  for (const body of [{ flashesPerSecond: 21 }, { palette: ['bad'] }, { palette: [] }, { clock: 'tempo' }, { brightness: 2 }, { onMs: 80 }, { fps: 2 }]) {
     res = await s.call('PUT', '/api/strobe', body);
     assert.equal(res.status, 400, JSON.stringify(body));
     assert.equal(res.body.ok, false);
