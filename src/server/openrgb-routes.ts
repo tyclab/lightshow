@@ -6,6 +6,7 @@ export const OPENRGB_PORT = 6742;
 
 export interface OpenRgbRoute {
   host: string;
+  waitForEffects?: boolean;
   port: number;
   device: number;
   name?: string;
@@ -19,7 +20,7 @@ export interface OpenRgbRoute {
 type ProfileOf = (fixture: Pick<Fixture, 'profileId'>) => Profile;
 type UniverseOf = (fixture: Pick<Fixture, 'universe'>) => number;
 
-function openrgbRoutes(fixtures: readonly Fixture[], profileOf: ProfileOf, universeOf: UniverseOf): OpenRgbRoute[] {
+function openrgbRoutes(fixtures: readonly Fixture[], profileOf: ProfileOf, universeOf: UniverseOf, managedHost?: string): OpenRgbRoute[] {
   const routes: OpenRgbRoute[] = [];
   for (const fix of fixtures) {
     const output = fix.output;
@@ -29,6 +30,7 @@ function openrgbRoutes(fixtures: readonly Fixture[], profileOf: ProfileOf, unive
       .map((part) => ({ universe: part.universe, from: part.first - 1, bytes: part.last - part.first + 1 }));
     const map = profile.cells && profile.cells.length ? profile.cells[0].channelMap : profile.channelMap;
     routes.push({
+      ...(managedHost && output.host.toLowerCase() === managedHost.toLowerCase() ? { waitForEffects: true } : {}),
       host: output.host, port: output.port ?? OPENRGB_PORT, device: output.device, ...(output.name ? { name: output.name } : {}),
       ...(output.location ? { location: output.location } : {}), leds: output.leds, parts,
       width: pixelWidth(profile) || profile.channelCount,

@@ -8,7 +8,7 @@ import { createDiscovery, interfaces, isBroadcastTarget } from './artnet-nodes.t
 import { isLoopback } from './loopback.ts';
 import * as hue from './hue.ts';
 import { isArmed, setArmedFlag } from './armed.ts';
-import { defaultHueBridgeId } from './settings.ts';
+import { defaultHueBridgeId, settings } from './settings.ts';
 import { ddpRoutes } from './ddp-routes.ts';
 import { openrgbRoutes } from './openrgb-routes.ts';
 import type { ArtnetDestination, FrameLevels, SacnOutput, SendOptions, TransmitConfig, Wire } from './transmit.ts';
@@ -84,7 +84,7 @@ function transmitConfig(): TransmitConfig {
     sacn: { ...sacn },
     delayMs: hueLatencyMs > 0 && hue.anyEnabled() ? hueLatencyMs : 0,
     ddp: ddpRoutes(state.fixtures, getProfile, universeOf),
-    openrgb: openrgbRoutes(state.fixtures, getProfile, universeOf),
+    openrgb: openrgbRoutes(state.fixtures, getProfile, universeOf, settings.get('homeAssistant.openRgb')?.host),
     hue: {
       bridges: hueHolds.size ? [] : hue.streamConfigs({ resolve: isArmed() }),
       lamps: hueRoutes(state.fixtures, getProfile, universeOf, defaultHueBridgeId(hue.getConfigs()), sectionChannels),
