@@ -105,5 +105,5 @@ function main() {
     `  ${JSON.stringify(id)}: [\n${rows.map((row) => `    ${JSON.stringify(row)}`).join(',\n')}\n  ]`).join(',\n') + '\n}\n'));
 }
 
-// Imported by the golden test, which must never rewrite what it checks.
+// The alias comparison imports the rig without writing any files.
 if (process.argv[1] === fileURLToPath(import.meta.url)) main();

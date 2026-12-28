@@ -547,7 +547,7 @@ main {
 /* =============================================================
    SHOW VIEW — the room, the looks, the switches a party needs
    ============================================================= */
-/* No px here (tests/unit/show-css.test.js): rem is the app's 14px root font, and the arrangement follows the view's
+/* The rem unit follows the app's 14px root font, and the arrangement follows the view's
    own width (container `show`) at 35em and 68.75em. The room fills the first screen; what follows it takes its own
    height, and the page scrolls. Floors of content, not of a screen: the stage keeps 15rem, a list four rows. */
 main.mode-show { --show-top: .71rem; --show-bottom: 3rem; padding-block: var(--show-top) var(--show-bottom); }
