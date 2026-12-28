@@ -274,6 +274,7 @@ test('below-the-fold Show puts Effects first, opens inline tile settings, and un
   await expect(sheet).toBeVisible();
   await page.keyboard.press('Escape');
   await expect(sheet).toHaveCount(0);
+  await expect(editBtn).toBeFocused();
 });
 
 test('popovers close on Escape restoring trigger focus and rapid view/hash navigation settles across reload', async ({ page }) => {
