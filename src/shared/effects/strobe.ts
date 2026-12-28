@@ -173,7 +173,9 @@ function renderStrobe(p: StrobeParams, s: StrobeState, room: Room, frame: Effect
     const window = pulse && room.hue.some(Boolean) ? Math.min(HUE_PULSE_MS, candidate.periodMs) : litMs(p, candidate);
     // Not before the period set here has passed: a beat clock that jitters or changes tempo cannot double a flash.
     const due = !s.shown || candidate.startMs - s.shown.startMs >= 1000 / fps - CLOCK_SLACK_MS;
-    if (due && atMs - candidate.startMs < window) {
+    // A launch between two frames can name the flash before its own start: that one is over.
+    const over = frame.nowMs - candidate.startMs >= candidate.periodMs;
+    if (due && !over && atMs - candidate.startMs < window) {
       s.shown = { ...candidate, colour: { ...candidate.colour } };
       s.selected = selectionOf(p, room, frame, s.selectionCycle++);
       rose = true;
