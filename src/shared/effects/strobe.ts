@@ -2,7 +2,7 @@ import { z } from 'zod';
 import type { ZodType } from 'zod';
 import type { Colour } from '../../types/rig.ts';
 import type { Room } from '../room.ts';
-import { HOLD_BLACK_MS, HOLD_FLASH_MS, HOLD_STROBE_MAX_HZ, HUE_PULSE_FLOOR, HUE_PULSE_MS, holdStrobeDivision, holdStrobeFlash, huePulseLevel } from '../look-math.ts';
+import { HOLD_BLACK_MS, HOLD_FLASH_MS, HOLD_STROBE_MAX_HZ, HUE_PULSE_FLOOR, HUE_PULSE_MS, HUE_STEP_MS, holdStrobeDivision, holdStrobeFlash, huePulseLevel } from '../look-math.ts';
 import { DRAWN_STROBE_FUNCTIONS, strobeLevel } from '../strobe-fx.ts';
 import { hash01 } from './hash.ts';
 import { NO_PALETTE } from './palette.ts';
@@ -123,7 +123,7 @@ function renderProgram(p: StrobeParams, s: StrobeState, room: Room, frame: Effec
       continue;
     }
     const lamp = p.selection === 'all' ? i : room.lamps?.lampOf[i] ?? i;
-    const level = strobeLevel(p.function, p.speed, frame.beatPos, frame.bpm, lamp) * p.brightness;
+    const level = strobeLevel(p.function, p.speed, frame.beatPos, frame.bpm, lamp, room.hue[i] ? HUE_STEP_MS : 0) * p.brightness;
     if (level > 0)
       out[i] = { colour: { ...palette[lamp % palette.length] }, level, strength: 1, kind: STROBE_PROGRAM_KIND };
     else if (!p.continueBetween)
@@ -152,6 +152,9 @@ function selectionOf(p: StrobeParams, room: Room, frame: EffectFrame, cycle: num
   return new Set(room.lamps ? chosen.flatMap((i) => [...room.lamps!.slots[i]]) : chosen);
 }
 
+/** How long a flash is lit: half its period above five a second. */
+const litMs = (p: StrobeParams, flash: Flash): number => Math.min(p.onMs, flash.periodMs / 2);
+
 function renderStrobe(p: StrobeParams, s: StrobeState, room: Room, frame: EffectFrame, out: EffectSlot[]): void {
   if (!Number.isFinite(frame.nowMs)) return;
   if (p.function !== 'palette') {
@@ -167,7 +170,7 @@ function renderStrobe(p: StrobeParams, s: StrobeState, room: Room, frame: Effect
   if (candidate.id !== s.seen) {
     s.seen = candidate.id;
     // Mixed rooms use the longer Hue pulse lifetime even when targets select only pars.
-    const window = pulse && room.hue.some(Boolean) ? HUE_PULSE_MS : p.onMs;
+    const window = pulse && room.hue.some(Boolean) ? Math.min(HUE_PULSE_MS, candidate.periodMs) : litMs(p, candidate);
     // Not before the period set here has passed: a beat clock that jitters or changes tempo cannot double a flash.
     const due = !s.shown || candidate.startMs - s.shown.startMs >= 1000 / fps - CLOCK_SLACK_MS;
     if (due && atMs - candidate.startMs < window) {
@@ -179,8 +182,9 @@ function renderStrobe(p: StrobeParams, s: StrobeState, room: Room, frame: Effect
   const flash = s.shown ?? candidate;
   // Microsecond rounding keeps float slack from changing a level at a byte boundary.
   const age = Math.round((frame.nowMs - flash.startMs) * 1000) / 1000;
-  // Above five a second the lit and the dark part share the period, so the flashes stay apart.
-  const onMs = Math.min(p.onMs, flash.periodMs / 2), blackMs = Math.min(p.blackMs, flash.periodMs / 2);
+  // Above five a second no rest is left between the flashes: dark until the next one, and a Hue pulse falls within the period.
+  const onMs = litMs(p, flash), rests = flash.periodMs >= p.onMs + p.blackMs;
+  const pulseAge = age * HUE_PULSE_MS / Math.min(HUE_PULSE_MS, flash.periodMs);
   if (s.ceiling.length > room.n) s.ceiling.length = room.n;
   for (let i = 0; i < room.n; i++) {
     if (s.selected && !s.selected.has(i)) {
@@ -189,9 +193,9 @@ function renderStrobe(p: StrobeParams, s: StrobeState, room: Room, frame: Effect
       continue;
     }
     const hue = pulse && room.hue[i];
-    const want = hue ? huePulseLevel(age) / 255 * p.brightness
+    const want = hue ? huePulseLevel(pulseAge) / 255 * p.brightness
       : age < onMs ? p.brightness
-        : age < onMs + blackMs || !p.continueBetween ? 0 : null;
+        : !rests || age < p.onMs + p.blackMs || !p.continueBetween ? 0 : null;
     // Between admissions each lamp may only dim, so edits cannot create extra rises.
     const floor = hue ? HUE_PULSE_FLOOR / 255 * p.brightness : 0;
     const level = want === null ? null : rose ? want : Math.min(want, Math.max(s.ceiling[i] ?? 0, floor));

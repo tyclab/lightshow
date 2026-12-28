@@ -41,6 +41,8 @@ function resolveEnergyOverride(id: string | null | undefined, colA: Colour | nul
 const HOLD_STROBE = 'palette-strobe';
 // The fastest the lamps' outputs carry (hardware.ts).
 const HOLD_STROBE_MAX_HZ = 20;
+// The shortest flash step a Hue lamp follows: five a second.
+const HUE_STEP_MS = 200;
 const HOLD_FLASH_MS = 100;
 const HOLD_BLACK_MS = 100;
 const HUE_PULSE_MS = 200;
@@ -166,6 +168,7 @@ export {
   resolveEnergyOverride,
   HOLD_STROBE,
   HOLD_STROBE_MAX_HZ,
+  HUE_STEP_MS,
   HOLD_FLASH_MS,
   HOLD_BLACK_MS,
   HUE_PULSE_MS,
