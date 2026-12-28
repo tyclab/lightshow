@@ -79,7 +79,7 @@ test('show controls on an isolated rig', { timeout: 20000 }, async t => {
       assert.ok(now.blackout && now.playing);
     }
     await act('restore');
-    assert.ok(frame().some(x => x > 0));
+    await t.waitFor(() => assert.equal(frame()[3], 255));
   });
 
   await t.test('disarming never stops playback', async () => {
@@ -90,7 +90,7 @@ test('show controls on an isolated rig', { timeout: 20000 }, async t => {
     }
   });
 
-  await t.test('Freeze holds a picture, blocks pads, and is never recalled by a cue', async () => {
+  await t.test('Freeze holds a picture, blocks pads, and is never recalled by a cue', async t => {
     await act('freeze');
     const before = frame();
     assert.ok(before.some(Boolean));
@@ -104,8 +104,8 @@ test('show controls on an isolated rig', { timeout: 20000 }, async t => {
     await act('select', 'look');
     assert.ok(frame().every(x => x === 0));
     await act('resume');
-    assert.ok(frame().some(Boolean));
-    assert.notDeepEqual(frame(), before);
+    // Resume can precede the next permitted rise after the held picture went dark.
+    await t.waitFor(() => assert.deepEqual(frame().slice(3, 6), [0, 85, 255]));
     assert.equal((await post('cues/by-name/Snapshot/recall')).status, 200);
     const recalled = await read();
     assert.ok(recalled.playing && !recalled.frozen);
