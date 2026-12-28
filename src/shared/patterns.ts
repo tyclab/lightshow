@@ -1087,7 +1087,7 @@ const PARTY_PATTERNS = {
     const gridOf = (every: number) => ({ stepMs: stepMsOf(ctx) * every, ...eventAt(posOf(ctx), every) });
     const hueGrid = gridOf(flashEvery(ctx, 1)), lampGrid = gridOf(flashEvery(ctx, 1, MIN_SLOT_MS));
     for (let i = 0; i < ctx.fixtureCount; i++) {
-      const { stepMs, event, progress } = ctx.noFlash?.[i] ? hueGrid : lampGrid;
+      const { stepMs, event, progress } = isHueSlot(ctx, i) ? hueGrid : lampGrid;
       const lit = (e: number) => scatter(i, e * 53 + 11) < 0.35;
       const colourOf = (e: number) => pal[Math.floor(scatter(i, e * 53 + 29) * pal.length) % pal.length];
       if (isHueSlot(ctx, i)) {

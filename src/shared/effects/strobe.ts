@@ -123,7 +123,7 @@ function renderProgram(p: StrobeParams, s: StrobeState, room: Room, frame: Effec
       continue;
     }
     const lamp = p.selection === 'all' ? i : room.lamps?.lampOf[i] ?? i;
-    const level = strobeLevel(p.function, p.speed, frame.beatPos, frame.bpm, lamp, room.hue[i] ? HUE_STEP_MS : 0) * p.brightness;
+    const level = strobeLevel(p.function, p.speed, frame.beatPos, frame.bpm, lamp, frame.hueStrobe === 'pulse' && room.hue[i] ? HUE_STEP_MS : 0) * p.brightness;
     if (level > 0)
       out[i] = { colour: { ...palette[lamp % palette.length] }, level, strength: 1, kind: STROBE_PROGRAM_KIND };
     else if (!p.continueBetween)
