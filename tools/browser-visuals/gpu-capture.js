@@ -23,7 +23,9 @@ export async function gpuCapture(options, source, view, valid = () => true) {
   const stopSampler = () => {
     const sampler = view?.__tyclabGpuSampler;
     if (!sampler) return;
-    sampler.dead = true; sampler.worker.terminate(); globalThis.URL.revokeObjectURL(sampler.url);
+    sampler.dead = true;
+    sampler.worker.onerror = sampler.worker.onmessage = null;
+    sampler.worker.terminate(); globalThis.URL.revokeObjectURL(sampler.url);
     delete view.__tyclabGpuSampler;
   };
   const clear = () => {
@@ -35,6 +37,13 @@ export async function gpuCapture(options, source, view, valid = () => true) {
   const { width, height, fit } = options;
   if (!options.visible) { clear(); return { ok: true, width, height, data: new Array(width * height * 3).fill(0) }; }
   if (typeof globalThis.WebGL2RenderingContext !== 'function') return null;
+  // Recover on this pull, before a failed capture would put the feed back into retry backoff.
+  // Never keep restarting a worker that cannot deliver its first picture.
+  const prior = view.__tyclabGpuSampler;
+  if (prior?.flying >= FLYING && performance.now() - prior.heard > SILENT_MS) {
+    if (!prior.delivered) view.__tyclabGpuNoWorker = 'silent';
+    clear();
+  }
   const cache = view.__tyclabGpuCaptures ??= new Map(), key = `${width}x${height}:${fit}`;
   let slot = cache.get(key);
   if (slot && (slot.source !== source || slot.sourceWidth !== source.width || slot.sourceHeight !== source.height || slot.gl?.isContextLost())) {
@@ -139,7 +148,7 @@ export async function gpuCapture(options, source, view, valid = () => true) {
         } catch { bitmap.close(); globalThis.postMessage({ at, failed: true }); }
       };
     };
-    // A worker that cannot be made or stops answering: this page reads back on its own thread from now on.
+    // A worker that fails to start falls back to the page for the rest of this view.
     const unthreaded = (why) => {
       view.__tyclabGpuNoWorker = why; stopSampler();
       for (const [name, entry] of [...cache]) if (!entry.gl) { entry.disposed = true; cache.delete(name); }
@@ -150,13 +159,15 @@ export async function gpuCapture(options, source, view, valid = () => true) {
           const now = performance.now();
           const wanted = [...cache.values()].filter((entry) => !entry.gl && !entry.disposed && entry.source === source && now < entry.wantedUntil && entry.current());
           if (sampler.dead || !wanted.length) return;
-          if (sampler.flying >= FLYING && now - sampler.heard > SILENT_MS) { unthreaded('silent'); return; }
           const period = Math.min(...wanted.map((entry) => entry.period));
           if (now >= sampler.nextStart && sampler.flying < FLYING) {
+            if (!sampler.flying) sampler.heard = now; // Idle time says nothing about the worker.
             sampler.flying++;
             const jobs = wanted.map((entry) => ({ id: entry.id, width: entry.width, height: entry.height, fit: entry.fit }));
             globalThis.createImageBitmap(source).then((bitmap) => {
-              if (sampler.dead) bitmap.close(); else sampler.worker.postMessage({ at: now, bitmap, jobs }, [bitmap]);
+              if (sampler.dead) { bitmap.close(); return; }
+              try { sampler.worker.postMessage({ at: now, bitmap, jobs }, [bitmap]); }
+              catch { bitmap.close(); unthreaded('failed'); }
             }, () => { sampler.flying--; });
             // On the period's own grid, so a late pass does not slow the rate; more than half a period late starts a new grid.
             sampler.nextStart = Math.max(sampler.nextStart + period, now + period / 2);
@@ -173,7 +184,10 @@ export async function gpuCapture(options, source, view, valid = () => true) {
         let sampler = view.__tyclabGpuSampler;
         if (!sampler) {
           const url = globalThis.URL.createObjectURL(new globalThis.Blob([`(${work.toString()})()`], { type: 'text/javascript' }));
-          sampler = view.__tyclabGpuSampler = { worker: new globalThis.Worker(url), url, flying: 0, heard: started, warm: false, nextStart: -Infinity, loop: null, dead: false };
+          let worker;
+          try { worker = new globalThis.Worker(url); }
+          catch (error) { globalThis.URL.revokeObjectURL(url); throw error; }
+          sampler = view.__tyclabGpuSampler = { worker, url, flying: 0, heard: started, warm: false, delivered: false, nextStart: -Infinity, loop: null, dead: false };
           sampler.worker.onerror = () => unthreaded('error');
           sampler.worker.onmessage = ({ data }) => {
             sampler.flying--; sampler.heard = performance.now(); sampler.warm = true;
@@ -195,6 +209,7 @@ export async function gpuCapture(options, source, view, valid = () => true) {
           await new Promise((resolve) => globalThis.setTimeout(resolve, now < due ? Math.max(1, due - now) : 2));
         }
         const picture = slot.ready;
+        sampler.delivered = true;
         slot.ready = null; slot.taken = picture.at;
         return { ok: true, width, height, data: Array.from(picture.data), took: Math.round(picture.took * 10) / 10, thread: 'worker' };
       } catch { unthreaded('unavailable'); return { ok: false }; }
