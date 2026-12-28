@@ -1,4 +1,5 @@
 import net from 'node:net';
+import { setTimeout as delay } from 'node:timers/promises';
 import { HttpError, codeOf, messageOf } from '../errors.ts';
 import { OPENRGB_PORT } from './openrgb-routes.ts';
 
@@ -14,7 +15,7 @@ import { OPENRGB_PORT } from './openrgb-routes.ts';
  *   8–11   what the packet is (PACKET)
  *   12–15  how many bytes of data follow
  *
- * The server answers a request with the same device and packet id. The
+ * The server answers controller requests with the same device and packet id. The
  * client asks the server's protocol version (40), names itself (50), counts
  * the devices (0) and reads each one (1: its name, type, modes, zones and
  * LEDs); it paints a device with UPDATELEDS (1050: a count and that many
@@ -41,6 +42,8 @@ export const PACKET = {
   REQUEST_PROTOCOL_VERSION: 40,
   SET_CLIENT_NAME: 50,
   DEVICE_LIST_UPDATED: 100,
+  PLUGIN_LIST: 200,
+  PLUGIN_SPECIFIC: 201,
   RGBCONTROLLER_UPDATELEDS: 1050,
   RGBCONTROLLER_UPDATEMODE: 1101,
 } as const;
@@ -128,7 +131,7 @@ function parseUpdateLeds(data: Buffer): { count: number; rgb: Uint8Array } {
   return { count, rgb };
 }
 
-/** Reads a controller's description field by field; throws past its end. */
+/** Reads an SDK description field by field; throws past its end. */
 class Reader {
   buf: Buffer;
   at: number;
@@ -156,6 +159,35 @@ class Reader {
     const start = this.need(length);
     return this.buf.toString('utf8', start, start + length).replace(/\0+$/, '');
   }
+}
+
+function effectsIndex(data: Buffer): number | null {
+  const r = new Reader(data);
+  if (r.u32() !== data.length) throw new Error('Invalid OpenRGB plugin list size');
+  let index: number | null = null;
+  for (let left = r.u16(); left > 0; left--) {
+    const name = r.string();
+    r.string(); r.string(); // description and version
+    const id = r.u32();
+    r.u32(); // plugin protocol
+    if (name === 'OpenRGB Effects Plugin') index = id;
+  }
+  if (r.at !== data.length) throw new Error('Invalid OpenRGB plugin list');
+  return index;
+}
+
+function effectsRunning(data: Buffer): boolean {
+  const r = new Reader(data);
+  if (r.u32() !== 0 || r.u32() !== data.length - 4) throw new Error('Invalid OpenRGB effect list header');
+  let running = false;
+  for (let left = r.u16(); left > 0; left--) {
+    r.string(); r.string(); // translated class and description, possibly repeated for layers
+    const active = data[r.need(1)];
+    if (active > 1) throw new Error('Invalid OpenRGB effect status');
+    if (active) running = true;
+  }
+  if (r.at !== data.length) throw new Error('Invalid OpenRGB effect list');
+  return running;
 }
 
 /** One of a device's modes: its index, its name, whether it takes a colour a LED, and its bytes to send back. */
@@ -323,6 +355,8 @@ export class OpenRgbConnection {
   host: string;
   port: number;
   reconnect: boolean;
+  readonly waitForEffects: boolean;
+  private effectsActive = false;
   socket: net.Socket | null = null;
   ready = false;
   ended = false;
@@ -354,11 +388,12 @@ export class OpenRgbConnection {
   retry: ReturnType<typeof setTimeout> | null = null;
 
   constructor({
-    host, port = OPENRGB_PORT, reconnect = true, clock = () => performance.now(), requestTimeoutMs = REQUEST_TIMEOUT_MS,
-  }: { host: string; port?: number; reconnect?: boolean; clock?: () => number; requestTimeoutMs?: number }) {
+    host, port = OPENRGB_PORT, reconnect = true, waitForEffects = false, clock = () => performance.now(), requestTimeoutMs = REQUEST_TIMEOUT_MS,
+  }: { host: string; port?: number; reconnect?: boolean; waitForEffects?: boolean; clock?: () => number; requestTimeoutMs?: number }) {
     this.host = host;
     this.port = port;
     this.reconnect = reconnect;
+    this.waitForEffects = waitForEffects;
     this.clock = clock;
     this.requestTimeoutMs = requestTimeoutMs;
   }
@@ -394,8 +429,9 @@ export class OpenRgbConnection {
     });
   }
 
-  /** Ask the server's protocol version (an old one never answers: 0), and give it our name. */
+  /** Negotiate the protocol, name the client and wait for a managed host to yield. */
   async handshake(): Promise<void> {
+    const socket = this.socket;
     const mine = Buffer.alloc(4);
     mine.writeUInt32LE(PROTOCOL_VERSION, 0);
     try {
@@ -405,7 +441,19 @@ export class OpenRgbConnection {
       if (codeOf(err) !== 'ETIMEDOUT') throw err;
       this.version = 0;
     }
+    if (this.ended || socket !== this.socket) return;
     this.write(buildPacket(0, PACKET.SET_CLIENT_NAME, Buffer.from(`${CLIENT_NAME}\0`, 'utf8')));
+    // The host's automation owns the effects. Only this connection waits for it, before even selecting Direct.
+    if (!this.waitForEffects) return;
+    const plugin = effectsIndex(await this.request(0, PACKET.PLUGIN_LIST));
+    if (plugin === null) return;
+    while (!this.ended && socket === this.socket) {
+      const active = effectsRunning(await this.request(plugin, PACKET.PLUGIN_SPECIFIC, Buffer.alloc(4)));
+      if (this.ended || socket !== this.socket) return;
+      this.effectsActive = active;
+      if (!active) return;
+      await delay(200, undefined, { ref: false });
+    }
   }
 
   became(): void {
@@ -425,6 +473,7 @@ export class OpenRgbConnection {
     if (!socket) return;
     this.socket = null;
     this.ready = false;
+    this.effectsActive = false;
     this.revision++;
     this.refreshing = null;
     this.failed.clear();
@@ -478,7 +527,7 @@ export class OpenRgbConnection {
     return true;
   }
 
-  /** Send a request and wait for its answer: a packet with the same device and id. */
+  /** Plugin replies use device zero even when the request names another plugin index. */
   request(
     device: number,
     id: number,
@@ -489,7 +538,7 @@ export class OpenRgbConnection {
     return new Promise<Buffer>((resolve, reject) => {
       if (!this.socket) return reject(new Error(`${this.where()}: not connected`));
       const entry: Pending = {
-        device, id, resolve, reject,
+        device: id === PACKET.PLUGIN_SPECIFIC ? 0 : device, id, resolve, reject,
         timer: setTimeout(() => {
           const at = this.pending.indexOf(entry);
           if (at >= 0) this.pending.splice(at, 1);
@@ -689,6 +738,10 @@ export class OpenRgbConnection {
 
   /** A show begins: each device is put in its Direct mode again before its next frame, found where it was. */
   rearm(): void {
+    if (this.waitForEffects && this.socket) {
+      this.lost(new Error('OpenRGB arm superseded'), { redial: true });
+      return;
+    }
     this.devices.clear();
   }
 
@@ -712,6 +765,8 @@ export class OpenRgbConnection {
     revision = this.revision;
     const run = (async () => {
       await this.open();
+      // Another arm can replace the socket even between an already resolved open and this turn.
+      if (!this.ready || this.ended) throw new Error(`${this.where()}: preparation superseded`);
       const pendingRefresh = refresh ?? (failure ? this.refreshDiscovery() : this.refreshing);
       revision = this.revision;
       if (pendingRefresh) await pendingRefresh;
@@ -746,14 +801,17 @@ export class OpenRgbConnection {
   }
 
   /**
-   * One frame of device `ref`'s LEDs. False when nothing went: still
-   * connecting (started here, when not already under way or waiting out a
-   * back-off), the device not found or read yet, or the socket too far behind.
+   * True after a write, or on retirement when the host has already taken back its lights.
+   * A device still connecting, missing or behind waits for the next frame.
    */
-  send(ref: OpenRgbDeviceRef, rgb: Uint8Array, leds: number): boolean {
+  send(ref: OpenRgbDeviceRef, rgb: Uint8Array, leds: number, retiring = false): boolean {
     const key = deviceKey(ref);
-    this.wanted.set(key, ref);
     if (this.ended) return false;
+    if (retiring && this.effectsActive) {
+      this.wanted.delete(key);
+      return true;
+    }
+    this.wanted.set(key, ref);
     const socket = this.socket;
     if (!socket || !this.ready) {
       if (!socket && !this.retry) this.open().catch(() => {});
@@ -794,20 +852,23 @@ export interface OpenRgbTarget extends OpenRgbDeviceRef {
   host: string;
   port: number;
   leds: number;
+  waitForEffects?: boolean;
+  retiring?: boolean;
 }
 
 const connections = new Map<string, OpenRgbConnection>();
 const keyOf = (host: string, port: number) => `${host.toLowerCase()}:${port}`;
 
-/** Send one frame of a device's LEDs, three bytes each. False when nothing left (see OpenRgbConnection.send). */
+/** Send a frame or settle a retiring route (see OpenRgbConnection.send). */
 function sendOpenRgb(target: OpenRgbTarget, rgb: Uint8Array): boolean {
   const key = keyOf(target.host, target.port);
   let connection = connections.get(key);
-  if (!connection) {
-    connection = new OpenRgbConnection({ host: target.host, port: target.port });
+  if (!connection || connection.waitForEffects !== !!target.waitForEffects) {
+    connection?.end();
+    connection = new OpenRgbConnection({ host: target.host, port: target.port, waitForEffects: target.waitForEffects });
     connections.set(key, connection);
   }
-  return connection.send(target, rgb, target.leds);
+  return connection.send(target, rgb, target.leds, target.retiring);
 }
 
 /** The outputs were armed: every open connection puts its devices in Direct again before their next frame. */
