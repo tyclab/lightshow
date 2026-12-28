@@ -3,7 +3,7 @@ import { sendSacn, sendSacnDiscovery, MIN_UNIVERSE, MAX_UNIVERSE, DISCOVERY_INTE
 import { sendDdp } from './ddp.ts';
 import type { DdpRun } from './ddp.ts';
 import { isInternalUniverse } from '../shared/placement.ts';
-import { spreadPixels } from './ddp-routes.ts';
+import { spreadPixels, wiredPixels } from './ddp-routes.ts';
 import type { DdpRoute } from './ddp-routes.ts';
 import type { OpenRgbTarget } from './openrgb.ts';
 import { openrgbKey, openrgbHostKey, openrgbPixels } from './openrgb-routes.ts';
@@ -492,7 +492,8 @@ function createTransmitter({ wires = DEFAULT_WIRES, now = () => performance.now(
           cursor += part.bytes;
         }
         const nativeWidth = route.rgbw ? 4 : 3;
-        const leds = route.spread ? spreadPixels(own, nativeWidth, route.spread) : own;
+        const canvas = route.spread ? spreadPixels(own, nativeWidth, route.spread) : own;
+        const leds = route.wired ? wiredPixels(canvas, nativeWidth, route.wired) : canvas;
         if (nativeWidth === width) data.set(leds, at);
         else for (let from = 0, to = at; from < leds.length; from += 3, to += 4) {
           data[to] = leds[from]; data[to + 1] = leds[from + 1]; data[to + 2] = leds[from + 2];
@@ -551,6 +552,7 @@ function createTransmitter({ wires = DEFAULT_WIRES, now = () => performance.now(
   }
 
   function ledBytes(route: DdpRoute, width = route.rgbw ? 4 : 3): number {
+    if (route.wired) return route.wired.from.length * width;
     if (route.spread) return route.spread.leds * width;
     return route.parts.reduce((sum, part) => sum + part.bytes, 0) / (route.rgbw ? 4 : 3) * width;
   }
@@ -558,7 +560,7 @@ function createTransmitter({ wires = DEFAULT_WIRES, now = () => performance.now(
   function byteRuns(route: DdpRoute, from: number, width = route.rgbw ? 4 : 3): DdpRun[] {
     const out: DdpRun[] = [];
     let cursor = from;
-    for (const run of route.runs) {
+    for (const run of (route.wired ?? route).runs) {
       out.push({ at: run.at * width, from: cursor, bytes: run.count * width });
       cursor += run.count * width;
     }

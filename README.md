@@ -183,6 +183,12 @@ its LEDs, its segment and its ledmap again.
 A read that would change the fixture's cell count or its grid changes
 nothing until it is confirmed.
 
+A board with "Respect LED Maps" (`if.live.rlm`) off takes a stream in the order of
+its LEDs. The server reads that setting and the board's ledmap when it starts, when
+a WLED joins the patch and at every arm, and sends such a board its LEDs alone, in
+that order. A board that does not answer keeps the order read before and is asked
+again every 5 s.
+
 A board in WLED live override (`lor` 1 or 2) keeps its own effect and ignores the
 show. While the outputs are armed the server reads each patched WLED every 10 s
 and names such a board under Settings → Check and in `/api/health`

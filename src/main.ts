@@ -29,6 +29,7 @@ import { createIdleDisarm, idlePlaying } from './server/idle-disarm.ts';
 import { createIdleStop } from './server/idle-stop.ts';
 import { isArmed } from './server/armed.ts';
 import { startWledWatch, wledBoards } from './server/wled-watch.ts';
+import { startWledOrders, wledOrderOf } from './server/wled-order.ts';
 import { dmxTargetsOf, startSupply } from './server/wled-power.ts';
 import { isBroadcastTarget } from './server/artnet-nodes.ts';
 import { getProfile } from './server/profiles.ts';
@@ -175,11 +176,14 @@ startWledWatch({ boards: () => wledBoards(state.fixtures), armed: isArmed });
 // Read-only too: another app streaming on a bridge is reported, never stopped.
 startHueAreaWatch();
 // Read-only: each WLED's current limiter for the Stage preview, kept in memory; the tests' servers read no board.
-startSupply({
-  patch: () => ({ fixtures: state.fixtures, profileOf: getProfile, universeOf }),
+const wledReads = process.env.LIGHTSHOW_WLED_READS !== '0';
+const supply = startSupply({
+  patch: () => ({ fixtures: state.fixtures, profileOf: getProfile, universeOf, orderOf: wledOrderOf }),
   targets: () => dmxTargetsOf({ artnet: { ...state.artnet, routes: artnetDiscovery.routes() }, sacn: getSacnConfig(), broadcast: isBroadcastTarget, loopback: isLoopback }),
-  reads: process.env.LIGHTSHOW_WLED_READS !== '0',
+  reads: wledReads,
 });
+// Read-only: the order each WLED takes its frames in. A lamp that changed it has its limiter read again too.
+if (wledReads) startWledOrders({ hosts: () => wledBoards(state.fixtures).map((board) => board.host), changed: () => void supply.refresh() });
 
 const PORT = settings.get('server.port');
 
