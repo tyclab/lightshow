@@ -1,5 +1,5 @@
-// The order a WLED takes a frame in. With `if.live.rlm` on, WLED 16.0.1 sends each realtime pixel through its ledmap
-// (FX.h:952-954), so a frame goes out in canvas order. With it off, pixel k is LED k: the frame goes out in LED order,
+// The order a WLED takes a frame in. With `if.live.rlm` on, WLED 16.1.0 sends each realtime pixel through its ledmap
+// (FX.h:960-962), so a frame goes out in canvas order. With it off, pixel k is LED k: the frame goes out in LED order,
 // without the canvas cells that have no LED. The lamp's own setting and ledmap decide; nothing here is saved.
 
 import { isArmed, onArmedChange } from './armed.ts';
@@ -17,7 +17,7 @@ export async function readOrder(host: string, { fetchImpl = fetch }: { fetchImpl
   const info = await wledInfo(host, { fetchImpl });
   const ledmap = await wledLedmap(host, info, { fetchImpl });
   if (!ledmap) return null;
-  // As deserializeMap and show() read it (FX_fcn.cpp:2060-2153, 1716-1726): a cell past the map is its own LED.
+  // As deserializeMap and show() read it (FX_fcn.cpp:2092-2187, 1747-1758): a cell past the map is its own LED.
   return Array.from({ length: info.leds }, (_, cell) => {
     const led = cell < ledmap.map.length ? ledmap.map[cell] : cell;
     return led < info.leds ? led : -1;
