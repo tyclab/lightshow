@@ -1,4 +1,4 @@
-// Stage supply estimates, for the Stage preview only: read from each board (/json/cfg, /json/state, /json/info and its ledmap) into a SupplyModel (src/shared/wled-power.ts), kept in memory and never written to the patch or an output. Citations are WLED 16.0.1's, by file and line.
+// Stage supply estimates, for the Stage preview only: read from each board (/json/cfg, /json/state, /json/info and its ledmap) into a SupplyModel (src/shared/wled-power.ts), kept in memory and never written to the patch or an output. Citations are WLED 16.1.0's, by file and line.
 
 import { busLimits, MA_FOR_ESP } from '../shared/wled-power.ts';
 import { channelPlace, hasNoAddress, isWled, stripOf } from '../shared/placement.ts';
@@ -9,7 +9,7 @@ import type { SupplyBus, SupplyCell, SupplyModel } from '../shared/wled-power.ts
 import type { LedOrder } from './wled-order.ts';
 import type { DdpOutput, Fixture, Profile } from '../types/rig.ts';
 
-/** One LED output of a board as its cfg lists it (hw.led.ins[]); `digital` buses alone are limited (bus_manager.h:192). */
+/** One LED output of a board as its cfg lists it (hw.led.ins[]); `digital` buses alone are limited (bus_manager.h:200). */
 export interface BoardBus { start: number; length: number; digital: boolean; ledma: number; maxpwr: number; white: boolean; aw: number }
 
 export interface BoardPower {
@@ -17,9 +17,9 @@ export interface BoardPower {
   global: number;
   brightness: number;
   buses: BoardBus[];
-  /** if.live.rlm: realtime LEDs go through the ledmap (FX.h:952-954). */
+  /** if.live.rlm: realtime LEDs go through the ledmap (FX.h:960-962). */
   ledmap: number[] | null;
-  /** if.live.offset, added to every realtime LED (udp.cpp:666-670). */
+  /** if.live.offset, added to every realtime LED (udp.cpp:735-739). */
   offset: number;
   dmx: { universe: number; address: number; mode: number };
   /** Why the board's sums cannot be modelled; null when they can. */
@@ -39,14 +39,14 @@ export interface SupplySnapshot {
 
 const int = (value: unknown, fallback = 0) => (Number.isInteger(value) ? value as number : fallback);
 const part = (value: unknown) => (value && typeof value === 'object' ? value : {}) as Record<string, unknown>;
-// bus_manager.h:179-184 and 192-193, digital types: the white channel, and which types are digital at all.
+// bus_manager.h:187-192 and 200-201, digital types: the white channel, and which types are digital at all.
 const WHITE = new Set([18, 19, 20, 21, 28, 29, 30, 31, 32, 34]);
 const isDigital = (type: number) => (type >= 16 && type <= 39) || (type >= 48 && type <= 63);
 const DMX_MULTIPLE_RGB = 4;
 const LEDS_PER_UNIVERSE = 170;
 const UNIVERSE = 512;
 
-/** A board's power settings from its JSON (cfg.cpp:173-242 reads what serializeConfig, 944-1004 and 1132-1149, writes). */
+/** A board's power settings from its JSON (cfg.cpp:176-245 reads what serializeConfig, 971-1031 and 1159-1176, writes). */
 export function readBoardPower({ cfg, state, info, ledmap = null }: { cfg: unknown; state: unknown; info: unknown; ledmap?: number[] | null }): BoardPower {
   const hw = part(part(part(cfg).hw).led), live = part(part(part(cfg).if).live), light = part(part(cfg).light);
   const global = int(hw.maxpwr);
@@ -59,11 +59,11 @@ export function readBoardPower({ cfg, state, info, ledmap = null }: { cfg: unkno
   const arch = String(part(info).arch ?? '').toLowerCase();
   const dmx = part(live.dmx);
   const gc = part(light.gc), gamma = (key: string) => typeof gc[key] === 'number' && gc[key] !== 1;
-  // FX_fcn.cpp:1713 gamma-corrects realtime pixels unless no-gc; FX_fcn.cpp:1800 corrects the master brightness.
+  // FX_fcn.cpp:1745 gamma-corrects realtime pixels unless no-gc; FX_fcn.cpp:1832 corrects the master brightness.
   const unmodelled = live.mso === true ? 'it sends realtime data to its main segment only (if.live.mso)'
     : gamma('col') && live['no-gc'] !== true ? 'it applies its colour gamma to realtime data'
       : gamma('bri') ? 'it applies a gamma to its brightness' : null;
-  // led.cpp:58-63: the master brightness, scaled by light.scale-bri; udp.cpp:437 forces 255 for realtime with maxbri.
+  // led.cpp:58-63: the master brightness, scaled by light.scale-bri; udp.cpp:489 forces 255 for realtime with maxbri.
   const scaled = (bri: number) => Math.min(255, Math.floor((bri * int(light['scale-bri'], 100)) / 100));
   return {
     esp: arch === 'esp8266' ? MA_FOR_ESP.esp8266 : MA_FOR_ESP.esp32,
@@ -135,7 +135,7 @@ export function ddpCells(fixture: Fixture & { output: DdpOutput }, profile: Prof
 }
 
 /**
- * A DMX fixture's cells on a WLED in DMX mode 4, one RGB triple per LED (e131.cpp:308-358): in its first universe LED i
+ * A DMX fixture's cells on a WLED in DMX mode 4, one RGB triple per LED (e131.cpp:310-360): in its first universe LED i
  * reads from the board's address on, `addr + 3i`; in each later one from channel 1, after the first universe's
  * (512 - addr + 1) / 3 LEDs and 170 per universe between. Null when the board is in another mode or a cell is not a
  * red-green-blue triple there.

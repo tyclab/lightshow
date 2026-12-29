@@ -1,11 +1,11 @@
-// Stage model of WLED's automatic brightness limiter as WLED 16.0.1 computes it: integer steps as in wled00/bus_manager.cpp (bare line numbers below are that file's) and color_fade in wled00/colors.cpp.
+// Stage model of WLED's automatic brightness limiter as WLED 16.1.0 computes it: integer steps as in wled00/bus_manager.cpp (bare line numbers below are that file's) and color_fade in wled00/colors.cpp.
 
 /** One digital LED output of a board. */
 export interface SupplyBus {
   length: number;
   /** mA per LED at full; 255 is WLED's WS2815 model; 0 leaves the bus unlimited. */
   ledma: number;
-  /** The bus's own limit in mA as initializeABL sets it (lines 1458-1479); 0 for none. */
+  /** The bus's own limit in mA as initializeABL sets it (lines 1482-1503); 0 for none. */
   limit: number;
   white: boolean;
   /** The auto-white mode its pixels pass through (lines 102-120): RGBW_MODE_* of wled00/const.h. */
@@ -23,7 +23,7 @@ export interface SupplyCell {
 
 export interface SupplyModel {
   host: string;
-  /** MA_FOR_ESP of its chip (wled00/bus_manager.h:521-526). */
+  /** MA_FOR_ESP of its chip (wled00/bus_manager.h:529-534). */
   esp: number;
   /** hw.led.maxpwr, one limit for the board; 0 when each bus has its own. */
   global: number;
@@ -37,7 +37,7 @@ export interface SupplyModel {
 const AW = { manual: 0, accurate: 2, dual: 3, max: 4 };
 export const MA_FOR_ESP = { esp8266: 80, esp32: 120 };
 
-/** Each bus's limit when the board has no global one (initializeABL, lines 1458-1479). */
+/** Each bus's limit when the board has no global one (initializeABL, lines 1482-1503). */
 export function busLimits(buses: readonly { length: number; ledma: number; maxpwr: number }[], esp: number): number[] {
   const limited = buses.filter((bus) => bus.ledma > 0 && bus.maxpwr > 0).length;
   if (!limited) return buses.map(() => 0);
@@ -59,7 +59,7 @@ export function busCurrent(bus: SupplyBus, colorSum: number): number {
 
 /**
  * The brightness each bus is shown at, 1-255, from their currents (read and written from `at`): applyABL with a global
- * limit (lines 1482-1520), else each bus's applyBriLimit (lines 208-227).
+ * limit (lines 1507-1544), else each bus's applyBriLimit (lines 208-227).
  */
 export function limitedBrightness(model: Pick<SupplyModel, 'global' | 'esp' | 'buses'>, currents: ArrayLike<number>,
   out: number[] | Uint8Array, at = 0): void {
@@ -94,13 +94,15 @@ export function autoWhite(c: number[], mode: number): void {
   if (mode === AW.accurate) { c[0] = r - w; c[1] = g - w; c[2] = b - w; }
 }
 
-/** color_fade(c, amount, true) (colors.cpp:73-100), in place on [r, g, b, w]: rounded, a lit channel kept above zero. */
+/**
+ * color_fade(c, amount, true) (colors.cpp:74-100), in place on [r, g, b, w]: each channel times amount / 256, rounded
+ * down, plus 1 where the channel is at least (max(r, g, b) >> 1) + 1; white is held against that value of r, g and b too.
+ */
 export function fadeVideo(c: number[], amount: number): void {
   if (amount === 255) return;
-  if (amount === 0 || (!c[0] && !c[1] && !c[2] && !c[3])) { c[0] = c[1] = c[2] = c[3] = 0; return; }
-  const keep = (Math.max(c[0], c[1], c[2]) >> 2) + 1;
-  for (let k = 0; k < 3; k++) c[k] = ((c[k] * amount + 0x7f) >> 8) | (c[k] > keep ? 1 : 0);
-  c[3] = ((c[3] * amount + 0x7f) >> 8) | (c[3] ? 1 : 0);
+  if (amount === 0) { c[0] = c[1] = c[2] = c[3] = 0; return; }
+  const keep = (Math.max(c[0], c[1], c[2]) >> 1) + 1;
+  for (let k = 0; k < 4; k++) c[k] = ((c[k] * amount) >> 8) + (c[k] >= keep ? 1 : 0);
 }
 
 /** What one LED adds to its bus's sum (BusDigital::setPixelColor, lines 284-292), from the bytes it is sent. */

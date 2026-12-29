@@ -8,6 +8,7 @@ import { createTransmitter } from '../../src/server/transmit.ts';
 import { readInfo, wledProfile, wledSpan } from '../../src/server/wled.ts';
 import { createWledOrders, readOrder } from '../../src/server/wled-order.ts';
 import { readBoardPower, supplyModels } from '../../src/server/wled-power.ts';
+import { fadeVideo, ledSum } from '../../src/shared/wled-power.ts';
 
 // tycwled's curtain/ledmap.json: 68 × 42 cells, 1,560 of them on an LED.
 const ledmap = JSON.parse(readFileSync(new URL('../fixtures/ledmaps/curtain.json', import.meta.url), 'utf8'));
@@ -50,7 +51,7 @@ function sent({ fixture, profile }, bytes, order) {
   return out;
 }
 
-/** What each LED shows: WLED 16.0.1 keeps the realtime pixels as sent and maps them in show() while rlm is on. */
+/** What each LED shows: WLED 16.1.0 keeps the realtime pixels as sent and maps them in show() while rlm is on. */
 function shown(packets, rlm) {
   const pixels = Buffer.alloc(CELLS * 3), leds = Array(LEDS).fill('unlit');
   for (const { offset, data } of packets.map(parseDdpPacket)) pixels.set(data, offset);
@@ -142,4 +143,29 @@ test('The Stage supply model counts the same LEDs on each output in both orders'
   const canvas = byCell(model(true, null));
   assert.deepEqual([0, 1, 2].map(bus => canvas.filter(cell => cell[1] === bus).length), [520, 520, 520]);
   assert.deepEqual(byCell(model(false, await readOrder(host, lamp(false)))), canvas);
+});
+
+test('The Stage supply model dims each LED as WLED 16.1.0 does before it sums the current', () => {
+  // [r, g, b, w], a brightness, and what color_fade(c, brightness, true), cut from WLED 16.1.0's wled00/colors.cpp and
+  // compiled, returned for them. Beside a red of 200 a channel gains 1 from (200 >> 1) + 1 = 101 on, white too.
+  const fades = [
+    [[255, 255, 255, 0], 128, [128, 128, 128, 0]],
+    [[200, 101, 100, 0], 128, [101, 51, 50, 0]],
+    [[200, 0, 0, 101], 128, [101, 0, 0, 51]],
+    [[200, 0, 0, 100], 128, [101, 0, 0, 50]],
+    [[100, 0, 0, 255], 128, [51, 0, 0, 128]],
+    [[0, 0, 0, 9], 128, [0, 0, 0, 5]],
+    [[2, 1, 0, 1], 200, [2, 0, 0, 0]],
+    [[255, 128, 127, 255], 1, [1, 1, 0, 1]],
+    [[255, 128, 127, 255], 254, [254, 128, 126, 254]],
+    [[255, 128, 127, 255], 0, [0, 0, 0, 0]],
+    [[255, 128, 127, 255], 255, [255, 128, 127, 255]],
+  ];
+  const bus = { length: 1, ledma: 55, limit: 0, white: false, aw: 0 };
+  for (const [from, brightness, to] of fades) {
+    const bytes = [...from];
+    fadeVideo(bytes, brightness);
+    assert.deepEqual(bytes, to, `[${from}] at ${brightness}`);
+    assert.equal(ledSum(bus, [...from], brightness), to[0] + to[1] + to[2] + to[3]);
+  }
 });
